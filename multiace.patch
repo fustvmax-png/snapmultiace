@@ -5895,10 +5895,10 @@ index e8894df..8cd2e63 100644
 +                        std::string convert_summary;
 +                        if (multiace_convert_bambu_3mf(config_loaded, model,
 +                                                       plate_data, project_presets,
-+                                                       filename.u8string(),
++                                                       filename.string(),
 +                                                       convert_summary)) {
 +                            multiace_convert_summary = convert_summary;
-+                            multiace_convert_stem = path.stem().u8string();
++                            multiace_convert_stem = path.stem().string();
 +                        } else if (!convert_summary.empty()) {
 +                            multiace_convert_summary = convert_summary;
 +                        }
@@ -6044,7 +6044,7 @@ index e8894df..8cd2e63 100644
 +    // converted to the U1; the stock dialog preselects
 +    // geometry-only on a non-empty plate, which would skip the
 +    // conversion. Geometry-only stays in File > Import.
-+    LoadType load_type = multiace_peek_bambu_3mf(file_path.u8string())
++    LoadType load_type = multiace_peek_bambu_3mf(file_path.string())
 +        ? LoadType::OpenProject
 +        : determine_load_type(filename, (not_empty_plate && load_setting_ask_when_relevant) ? OPTION_PROJECT_LOAD_BEHAVIOUR_ALWAYS_ASK : "");
  
