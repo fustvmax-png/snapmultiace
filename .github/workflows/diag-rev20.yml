@@ -1,0 +1,28 @@
+name: diag-rev20
+on:
+  push:
+    branches: [test-snapmaker-durable-etape3-20261229]
+    paths: [.github/workflows/diag-rev20.yml]
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: overlay-repo
+      - uses: actions/checkout@v5
+        with:
+          repository: Snapmaker/OrcaSlicer
+          ref: v2.4.3
+          path: snap-src
+      - name: Diag patch reject
+        run: |
+          git -C snap-src apply --reject --whitespace=nowarn ../overlay-repo/multiace.patch || true
+          echo '=== REJ FILES ==='
+          find snap-src -name '*.rej' -print
+          echo '=== REJ CONTENT ==='
+          find snap-src -name '*.rej' -exec cat {} +
+          echo '=== UPSTREAM Http.cpp 420-480 ==='
+          sed -n '420,480p' snap-src/src/slic3r/Utils/Http.cpp
+          echo '=== PATCH Http diff ==='
+          awk '/^diff --git a\/src\/slic3r\/Utils\/Http.cpp/{f=1} /^diff --git/{if(f && $0 !~ /Http.cpp/) f=0} f' overlay-repo/multiace.patch
