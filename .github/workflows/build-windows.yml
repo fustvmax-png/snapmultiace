@@ -168,9 +168,7 @@ jobs:
         working-directory: snap-src/build
         run: |
           if (-not (Test-Path 'SnapMultiACE/SnapMultiACE.exe')) { Write-Error 'SnapMultiACE.exe missing from install tree (exe rename failed)'; Get-ChildItem SnapMultiACE -Filter *.exe; exit 1 }
-          & 'C:/Program Files/7-Zip/7z.exe' a -tzip SnapMultiACE-Windows-x64-portable.zip SnapMultiACE
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $files = Get-ChildItem SnapMultiACE_Windows_Installer_*.exe,SnapMultiACE-Windows-x64-portable.zip
+          $files = Get-ChildItem SnapMultiACE_Windows_Installer_*.exe
           $files | ForEach-Object { "$(Get-FileHash $_.FullName -Algorithm SHA256 | Select-Object -ExpandProperty Hash)  $($_.Name)" } | Set-Content SHA256SUMS.txt
           Get-Content SHA256SUMS.txt
       - name: Upload artifacts
@@ -179,8 +177,6 @@ jobs:
           name: SnapMultiACE-Windows-x64
           path: |
             snap-src/build/SnapMultiACE_Windows_Installer_*.exe
-            snap-src/build/SnapMultiACE-Windows-x64-portable.zip
-            snap-src/build/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
