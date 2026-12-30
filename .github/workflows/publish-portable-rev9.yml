@@ -11,8 +11,29 @@ jobs:
       - name: Telecharger Portable rev9 depuis Drive et joindre a la Release
         run: |
           set -eux
-          pip install -q gdown
-          gdown "https://drive.google.com/uc?id=1HJFfvYfvctERC6MinWUjvrAwKihPlklW" -O SnapMultiACE-U1-Slicer-rev9_Windows-x64-portable.zip
+          python3 - <<'PY'
+          import re, urllib.request, urllib.parse, http.cookiejar, shutil
+          fid='1HJFfvYfvctERC6MinWUjvrAwKihPlklW'
+          out='SnapMultiACE-U1-Slicer-rev9_Windows-x64-portable.zip'
+          cj=http.cookiejar.CookieJar()
+          op=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+          op.addheaders=[('User-Agent','Mozilla/5.0')]
+          url='https://drive.google.com/uc?export=download&id='+fid
+          with op.open(url) as r:
+              ct=r.headers.get_content_type()
+              print('first',r.status,ct,r.geturl())
+              if ct!='text/html':
+                  with open(out,'wb') as f: shutil.copyfileobj(r,f)
+              else:
+                  html=r.read().decode('utf-8','ignore')
+                  print(html[:2000])
+                  m=re.search(r'name="uuid" value="([^"]+)"',html)
+                  if not m: raise SystemExit('uuid introuvable, fichier Drive non public ?')
+                  q=urllib.parse.urlencode({'id':fid,'export':'download','confirm':'t','uuid':m.group(1)})
+                  with op.open('https://drive.usercontent.google.com/download?'+q) as r2, open(out,'wb') as f:
+                      print('second',r2.status,r2.headers.get_content_type())
+                      shutil.copyfileobj(r2,f)
+          PY
           ls -lh SnapMultiACE-U1-Slicer-rev9_Windows-x64-portable.zip
           test "$(stat -c%s SnapMultiACE-U1-Slicer-rev9_Windows-x64-portable.zip)" -gt 50000000
           test "$(head -c2 SnapMultiACE-U1-Slicer-rev9_Windows-x64-portable.zip)" = "PK"
