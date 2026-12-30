@@ -132,6 +132,7 @@ Tailscale). Aucun compte, aucun envoi vers un service tiers.
 - **paxx12** — firmware de la U1.
 - Logique Preflight d'origine : **Dragg30000** (MultiACE Bridge, GPL-3.0),
   pour l'historique du projet MultiACE U1.
+ - **Bruno** (@Brunofly51) — merci pour les tests du slicer et sa participation.
 
 ### 📄 Licence
 
@@ -248,6 +249,7 @@ third-party service.
 - **paxx12** — U1 firmware.
 - Original Preflight logic: **Dragg30000** (MultiACE Bridge, GPL-3.0), from
   the MultiACE U1 project history.
+ - **Bruno** (@Brunofly51) — thanks for testing the slicer and for his contributions. 
 
 ### 📄 Licence
 
