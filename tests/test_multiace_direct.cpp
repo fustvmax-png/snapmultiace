@@ -1,6 +1,6 @@
 // Step 3 pure-core tests: direct launch without Preflight confirmation.
 // Assignment formats for the printer code, launch guards, prepared-file
-// checks, prefs mark. Offline only; real launch needs the tester's U1.
+// checks, prefs mark. Offline only; real launch needs Fabrice's U1.
 #include "../overlay/src/libslic3r/MultiAceDirect.hpp"
 #include <cassert>
 #include <iostream>

@@ -37,7 +37,7 @@ int main() {
     assert(a[0] == 4); // manual ACE2 slot1, not the identical ACE1 red
     assert(a[1] == 2);
     assert(check_assignment(2, lanes, a).ok);
-    assert(!check_assignment(2, lanes, {4, 4}).ok); // same spool twice
+    assert(check_assignment(2, lanes, {4, 4}).ok); // rev13: same spool twice allowed
     assert(!check_assignment(2, lanes, {4, 99}).ok);
 
     // Head feeder target stays a feeder in the forced plan.
@@ -134,9 +134,10 @@ int main() {
         assert(ua[1] == -1 && ua[2] == -1 && ua[4] == -1);
         assert(ua[0] >= 0 && ua[3] >= 0 && ua[7] >= 0);
         assert(check_assignment_used(8, lanes, ua, three.indices).ok);
-        // Duplicate spool among used refused; unused attributed refused.
+        // Rev13: duplicate spool among used allowed; unused
+        // attributed still refused.
         auto dup = ua; dup[3] = dup[0];
-        assert(!check_assignment_used(8, lanes, dup, three.indices).ok);
+        assert(check_assignment_used(8, lanes, dup, three.indices).ok);
         auto bad = ua; bad[1] = 0;
         assert(!check_assignment_used(8, lanes, bad, three.indices).ok);
         // Forced plan keeps original indexes, skips unused.
@@ -148,7 +149,7 @@ int main() {
         assert(ten.indices.size() == 3 && ten.indices.size() <= lanes.size());
     }
 
-    // Rev7 thumbnail recolor, complete zones (the tester 2026-12-29:
+    // Rev7 thumbnail recolor, complete zones (Fabrice 2026-12-29:
     // some colors changed, others not / not totally). Synthetic
     // multi-color image: plate frame + transparent corner, zones
     // inside. Every zone pixel must move to its target family;

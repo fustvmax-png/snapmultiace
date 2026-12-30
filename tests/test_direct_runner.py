@@ -4,7 +4,19 @@
 Fake printer code + fake printer: no network, no real U1. Covers
 Multi manual swap, Head feeder target, empty/busy/stale refusals,
 prefs refusal, unknown upload (no blind resend), .ufp thumbnail,
-Normal identity. Run: python3 test_direct_runner.py
+Normal identity, rev11 send-without-printing (print=false,
+file waiting, assignment/options kept, busy allowed, no prefs
+POST), and rev13 same spool for several present colors (Head /
+Multi / Normal, direct and waiting send: duplicate filaments
+collapsed onto their representative before the printer code,
+tool references rewritten in a copy, original untouched,
+unknown tool reference refused before upload), rev16 waiting
+send registered in the MultiACE Print Hub queue, and rev18
+waiting send visible in Print Hub AND printer files (same
+prepared bytes/name, root copy first then queue copy, both
+print=false, definite failure deletes both, unknown outcome
+deletes/retries nothing, never auto-launches).
+Run: python3 test_direct_runner.py
 """
 import importlib.util
 import json
@@ -19,6 +31,7 @@ RUNNER = os.path.join(HERE, "..", "overlay", "resources", "multiace",
 spec = importlib.util.spec_from_file_location("direct_runner", RUNNER)
 R = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(R)
+RealPrinter = R.Printer  # tests replace R.Printer with FakePrinter
 
 PNG1 = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8"
         "AAwMCAO+ip1sAAAAASUVORK5CYII=")
@@ -50,10 +63,13 @@ class FakeCore:
                          slicer_types, num_aces, live_slots, head_ctx,
                          mode, meta, remap_override=None, head_plan=None,
                          head_assignment=None):
+        with open(src_path, encoding="utf-8") as f:
+            src_text = f.read()
         self.seen = {"mode": mode, "remap": remap_override,
                      "head_plan": head_plan,
                      "head_assignment": head_assignment,
-                     "num_aces": num_aces}
+                     "num_aces": num_aces, "src_path": src_path,
+                     "src_text": src_text}
         with open(tmp_a, "w", encoding="utf-8") as f:
             f.write("; multiACE processed: test\n")
             f.write("ACE_SWAP_HEAD HEAD=0 ACE=1 SLOT=0 INITIAL=1\n")
@@ -94,6 +110,12 @@ class FakePrinter:
         self.live_changed = False
         self.uploaded = []
         self.prefs_sent = []
+        self.queue_posts = []
+        self.deleted = []
+        self.queue_refused = False
+        self.queue_unknown = False
+        self.queue_error_body = False
+        self.queue_upload_refused = False
         FakePrinter.instances.append(self)
 
     def check_free(self):
@@ -109,17 +131,40 @@ class FakePrinter:
         return {"live_slots": slots, "head_ctx": {"mode": "multi"}}
 
     def post_json(self, path, value, timeout=60):
+        if path == "/queue":
+            self.queue_posts.append(value)
+            if self.queue_refused:
+                raise R.DirectError(
+                    "la U1 a répondu 400 sur http://x/multiace/api/queue",
+                    stage="network")
+            if self.queue_unknown:
+                raise R.DirectError("U1 injoignable (timeout)",
+                                    stage="network")
+            if self.queue_error_body:
+                return {"ok": False, "error": "slots inconnus"}
+            return {"ok": True}
         if self.prefs_refused:
             raise R.DirectError("refusé", stage="network")
         self.prefs_sent.append((path, value))
         return {"ok": True}
 
-    def upload_start(self, path, name, progress=None):
+    def delete_printer_file(self, rel_path):
+        self.deleted.append(rel_path)
+        return True
+
+    def upload_start(self, path, name, progress=None, start_print=True,
+                     folder=None):
         if self.upload_unknown:
             raise R.DirectError("envoi interrompu", fallback=False,
                                 stage="upload_unknown")
-        self.uploaded.append((path, name, os.path.getsize(path)))
-        return {"result": {"print_started": True}}
+        if self.queue_upload_refused and folder == "multiace_queue":
+            raise R.DirectError("envoi refusé par la U1 (400)",
+                                stage="upload_http")
+        self.uploaded.append((path, name, os.path.getsize(path),
+                              start_print, folder))
+        item = {"path": (folder + "/" + name) if folder else name}
+        return {"result": {"print_started": bool(start_print),
+                           "item": item}}
 
 
 def job(folder, mode="multi", assignment=None, options=None):
@@ -188,6 +233,7 @@ def main():
         printer = FakePrinter.instances[-1]
         assert printer.prefs_sent and printer.prefs_sent[0][1]["bed_mesh"]
         assert printer.uploaded and printer.uploaded[0][1] == "piece.gcode"
+        assert printer.uploaded[0][3] is True  # direct: print=true
 
         # Head direct: feeder target transmitted.
         FakePrinter.instances.clear()
@@ -261,7 +307,8 @@ def main():
         # Unknown upload outcome: no fallback, no blind resend.
         FakePrinter.instances.clear()
         orig_up = FakePrinter.upload_start
-        FakePrinter.upload_start = lambda self, p, n, progress=None: (
+        FakePrinter.upload_start = lambda self, p, n, progress=None, \
+            start_print=True: (
             (_ for _ in ()).throw(R.DirectError(
                 "interrompu", fallback=False, stage="upload_unknown")))
         try:
@@ -272,7 +319,8 @@ def main():
         finally:
             FakePrinter.upload_start = orig_up
 
-        # Normal identity direct; permuted feeder refused.
+        # Normal identity direct; rev13 permuted / duplicate
+        # feeder allowed through a tool-remapped copy (below).
         FakePrinter.instances.clear()
         out = R.run(job(folder, mode="normal", assignment=[
             {"kind": "external", "unit": -1, "slot": -1, "head": 0,
@@ -282,13 +330,22 @@ def main():
             options={"bed_leveling": False, "dynamic_flow": False,
                      "timelapse": False}))
         assert out["ok"]
-        try:
-            R.run(job(folder, mode="normal", assignment=[
-                {"kind": "external", "unit": -1, "slot": -1, "head": 1,
-                 "ready": True}]))
-            raise AssertionError("permuted feeder should refuse")
-        except R.DirectError:
-            pass
+        # Identity sends the sliced file itself, no copy.
+        assert FakePrinter.instances[-1].uploaded[0][0].endswith(
+            "piece.gcode")
+        FakePrinter.instances.clear()
+        j = job(folder, mode="normal", assignment=[
+            {"kind": "external", "unit": -1, "slot": -1, "head": 1,
+             "ready": True}],
+            options={"bed_leveling": False, "dynamic_flow": False,
+                     "timelapse": False})
+        assert R.run(j)["ok"]
+        sent_path = FakePrinter.instances[-1].uploaded[0][0]
+        assert sent_path != j["gcode_path"]  # prepared copy
+        with open(sent_path, encoding="utf-8") as f:
+            assert "\nT1\n" in f.read()
+        with open(j["gcode_path"], encoding="utf-8") as f:
+            assert "\nT1\n" not in f.read()  # original untouched
 
         # print_started false is an error, not a success.
         try:
@@ -338,12 +395,14 @@ def main():
             force=False: (stages.append((stage, sent, total)),
                           orig_write(self, stage, sent, total, force))[1]
         orig_up2 = FakePrinter.upload_start
-        def upload_with_bytes(self, path, name, progress=None):
+        def upload_with_bytes(self, path, name, progress=None,
+                              start_print=True, folder=None):
             if progress:
                 progress(250, 1000)
                 progress(1000, 1000)
-            self.uploaded.append((path, name, os.path.getsize(path)))
-            return {"result": {"print_started": True}}
+            self.uploaded.append((path, name, os.path.getsize(path),
+                                  start_print))
+            return {"result": {"print_started": bool(start_print)}}
         FakePrinter.upload_start = upload_with_bytes
         try:
             j = job(folder)
@@ -404,11 +463,13 @@ def main():
         FakePrinter.instances.clear()
         j = job(folder)
         j["cancel_path"] = os.path.join(folder, "cancel4.flag")
-        def upload_sets_cancel(self, path, name, progress=None):
+        def upload_sets_cancel(self, path, name, progress=None,
+                               start_print=True, folder=None):
             with open(j["cancel_path"], "w") as f:
                 f.write("1")
-            self.uploaded.append((path, name, os.path.getsize(path)))
-            return {"result": {"print_started": True}}
+            self.uploaded.append((path, name, os.path.getsize(path),
+                                  start_print))
+            return {"result": {"print_started": bool(start_print)}}
         FakePrinter.upload_start = upload_sets_cancel
         try:
             out = R.run(j)
@@ -432,6 +493,576 @@ def main():
         assert not res["ok"] and res["fallback_inbox"]
         with open(j["progress_path"], encoding="utf-8") as f:
             assert json.load(f)["stage"] == "failed"
+
+        # --- Rev11: envoyer sans imprimer, en attente -----------
+        # Multi waiting send while the printer is BUSY: same manual
+        # assignment prepared, options in the file, no prefs POST,
+        # upload print=false, nothing started.
+        FakePrinter.instances.clear()
+        orig_free = FakePrinter.check_free
+        FakePrinter.check_free = lambda self: (_ for _ in ()).throw(
+            R.DirectError("occupée", stage="check"))
+        try:
+            j = job(folder)
+            j["send_only"] = True
+            out = R.run(j)
+        finally:
+            FakePrinter.check_free = orig_free
+        assert out["ok"] and out["waiting"] and out["send_only"]
+        assert out["print_started"] is False
+        assert fake_core.seen["remap"] == {"0": 4, "1": 2}
+        printer = FakePrinter.instances[-1]
+        assert not printer.prefs_sent  # current state untouched
+        # Rev18: same prepared file, same name, two linked
+        # places, both print=false: root copy first (printer
+        # files), then queue copy hash-prefixed + ONE Print Hub
+        # registration with the used slots. Nothing starts.
+        assert len(printer.uploaded) == 2
+        assert printer.uploaded[0][1] == "piece.gcode"
+        assert printer.uploaded[0][3] is False  # print=false
+        assert printer.uploaded[0][4] is None  # root = printer files
+        assert printer.uploaded[1][1].endswith("_piece.gcode")
+        assert len(printer.uploaded[1][1]) == 12 + 1 + len("piece.gcode")
+        assert printer.uploaded[1][3] is False  # print=false
+        assert printer.uploaded[1][4] == "multiace_queue"
+        assert printer.uploaded[0][0] == printer.uploaded[1][0]
+        assert out["queued"] and out["queue_path"].startswith(
+            "multiace_queue/")
+        assert out["printer_path"] == "piece.gcode"
+        assert len(printer.queue_posts) == 1
+        qbody = printer.queue_posts[0]
+        assert qbody["filename"] == "piece.gcode"
+        assert qbody["path"] == out["queue_path"]
+        assert qbody["used_slots"] == [[1, 0]]  # printer code source
+        assert qbody["mode"] == "slicer"
+        assert qbody["estimate"] is None and qbody["swaps"] is None
+        assert not printer.deleted
+        with open(printer.uploaded[0][0], encoding="utf-8") as f:
+            sent = f.read()
+        assert "; multiACE processed:" in sent
+        assert ("SET_PRINT_PREFERENCES BED_LEVEL=1 FLOW_CALIBRATE=0 "
+                "TIME_LAPSE_CAMERA=0") in sent
+
+        # Multi waiting send, every option off: explicit zeros in
+        # the file (never the printer's later prefs), still no POST.
+        FakePrinter.instances.clear()
+        j = job(folder, options={"bed_leveling": False,
+                                 "dynamic_flow": False,
+                                 "timelapse": False})
+        j["send_only"] = True
+        out = R.run(j)
+        assert out["ok"] and out["waiting"]
+        printer = FakePrinter.instances[-1]
+        assert not printer.prefs_sent
+        assert printer.uploaded[0][3] is False
+        with open(printer.uploaded[0][0], encoding="utf-8") as f:
+            sent = f.read()
+        assert ("SET_PRINT_PREFERENCES BED_LEVEL=0 FLOW_CALIBRATE=0 "
+                "TIME_LAPSE_CAMERA=0") in sent
+
+        # Head waiting send: feeder assignment kept, print=false.
+        FakePrinter.instances.clear()
+        j = job(folder, mode="head", assignment=[
+            {"kind": "ace", "unit": 0, "slot": 0, "head": 3,
+             "ready": True},
+            {"kind": "external", "unit": -1, "slot": -1, "head": 1,
+             "ready": True}])
+        j["send_only"] = True
+        out = R.run(j)
+        assert out["ok"] and out["waiting"]
+        assert fake_core.seen["head_assignment"] == {
+            "0": "slot-0-0", "1": "feeder-1"}
+        assert FakePrinter.instances[-1].uploaded[0][3] is False
+        assert FakePrinter.instances[-1].queue_posts[0]["mode"] == "head"
+        assert not FakePrinter.instances[-1].prefs_sent
+
+        # Normal waiting send: options written into a copy, no
+        # prefs POST, original sliced file unchanged.
+        FakePrinter.instances.clear()
+        j = job(folder, mode="normal", assignment=[
+            {"kind": "external", "unit": -1, "slot": -1, "head": 0,
+             "ready": True},
+            {"kind": "external", "unit": -1, "slot": -1, "head": 1,
+             "ready": True}],
+            options={"bed_leveling": True, "dynamic_flow": True,
+                     "timelapse": False})
+        j["send_only"] = True
+        out = R.run(j)
+        assert out["ok"] and out["waiting"]
+        printer = FakePrinter.instances[-1]
+        assert not printer.prefs_sent
+        assert printer.uploaded[0][3] is False
+        assert printer.queue_posts[0]["used_slots"] == []
+        assert printer.queue_posts[0]["mode"] == "slicer"
+        assert printer.uploaded[0][0] != j["gcode_path"]
+        with open(printer.uploaded[0][0], encoding="utf-8") as f:
+            sent = f.read()
+        assert ("SET_PRINT_PREFERENCES BED_LEVEL=1 FLOW_CALIBRATE=1 "
+                "TIME_LAPSE_CAMERA=0") in sent
+        with open(j["gcode_path"], encoding="utf-8") as f:
+            assert "SET_PRINT_PREFERENCES" not in f.read()
+
+        # Normal waiting send, options off: explicit zeros too.
+        FakePrinter.instances.clear()
+        j = job(folder, mode="normal", assignment=[
+            {"kind": "external", "unit": -1, "slot": -1, "head": 0,
+             "ready": True}],
+            options={"bed_leveling": False, "dynamic_flow": False,
+                     "timelapse": False})
+        j["send_only"] = True
+        assert R.run(j)["waiting"]
+        with open(FakePrinter.instances[-1].uploaded[0][0],
+                  encoding="utf-8") as f:
+            assert ("SET_PRINT_PREFERENCES BED_LEVEL=0 "
+                    "FLOW_CALIBRATE=0 TIME_LAPSE_CAMERA=0") in f.read()
+
+        # Empty chosen lane still refuses a waiting send.
+        FakePrinter.instances.clear()
+        j = job(folder, assignment=[
+            {"kind": "ace", "unit": 0, "slot": 1, "head": 1,
+             "ready": False}])
+        j["send_only"] = True
+        try:
+            R.run(j)
+            raise AssertionError("empty lane should refuse waiting")
+        except R.DirectError as e:
+            assert e.fallback
+        assert not FakePrinter.instances[-1].uploaded
+
+        # Rev18 queue refusal (HTTP answer): BOTH copies deleted,
+        # clear retryable error, two uploads and one registration
+        # attempt, nothing left waiting anywhere.
+        FakePrinter.instances.clear()
+        orig_init = FakePrinter.__init__
+        def init_refused(self, host):
+            orig_init(self, host)
+            self.queue_refused = True
+        FakePrinter.__init__ = init_refused
+        try:
+            j = job(folder)
+            j["send_only"] = True
+            try:
+                R.run(j)
+                raise AssertionError("queue refusal should raise")
+            except R.DirectError as e:
+                assert e.stage == "queue" and e.fallback
+                assert "Print Hub" in str(e) and "rien en" in str(e)
+        finally:
+            FakePrinter.__init__ = orig_init
+        printer = FakePrinter.instances[-1]
+        assert len(printer.uploaded) == 2
+        assert len(printer.queue_posts) == 1
+        assert printer.deleted == [printer.queue_posts[0]["path"],
+                                   "piece.gcode"]
+
+        # Rev18 queue error body: same definite-refusal cleanup.
+        FakePrinter.instances.clear()
+        def init_errbody(self, host):
+            orig_init(self, host)
+            self.queue_error_body = True
+        FakePrinter.__init__ = init_errbody
+        try:
+            j = job(folder)
+            j["send_only"] = True
+            try:
+                R.run(j)
+                raise AssertionError("queue error body should raise")
+            except R.DirectError as e:
+                assert e.stage == "queue" and "slots inconnus" in str(e)
+        finally:
+            FakePrinter.__init__ = orig_init
+        printer = FakePrinter.instances[-1]
+        assert len(printer.uploaded) == 2 and len(printer.deleted) == 2
+
+        # Rev18 queue outcome unknown: nothing deleted, nothing
+        # retried, no blind resend, check Print Hub + printer.
+        FakePrinter.instances.clear()
+        def init_unknown(self, host):
+            orig_init(self, host)
+            self.queue_unknown = True
+        FakePrinter.__init__ = init_unknown
+        try:
+            j = job(folder)
+            j["send_only"] = True
+            try:
+                R.run(j)
+                raise AssertionError("queue unknown should raise")
+            except R.DirectError as e:
+                assert e.stage == "queue_unknown" and not e.fallback
+                assert "Print Hub" in str(e)
+        finally:
+            FakePrinter.__init__ = orig_init
+        printer = FakePrinter.instances[-1]
+        assert len(printer.uploaded) == 2
+        assert len(printer.queue_posts) == 1
+        assert not printer.deleted
+
+        # Rev18 queue upload definite refusal after the root copy:
+        # root copy deleted, no registration, nothing waiting.
+        FakePrinter.instances.clear()
+        def init_qupload(self, host):
+            orig_init(self, host)
+            self.queue_upload_refused = True
+        FakePrinter.__init__ = init_qupload
+        try:
+            j = job(folder)
+            j["send_only"] = True
+            try:
+                R.run(j)
+                raise AssertionError("queue upload refusal should raise")
+            except R.DirectError as e:
+                assert e.stage == "queue" and e.fallback
+                assert "rien en attente" in str(e)
+        finally:
+            FakePrinter.__init__ = orig_init
+        printer = FakePrinter.instances[-1]
+        assert len(printer.uploaded) == 1  # root only, queue refused
+        assert printer.uploaded[0][4] is None
+        assert not printer.queue_posts
+        assert printer.deleted == ["piece.gcode"]
+
+        # Direct launch never touches the queue.
+        FakePrinter.instances.clear()
+        out = R.run(job(folder))
+        assert out["ok"] and out["print_started"]
+        assert not out["queued"] and not out["queue_path"]
+        assert not FakePrinter.instances[-1].queue_posts
+        assert FakePrinter.instances[-1].uploaded[0][4] is None
+
+        # verify_upload: waiting must not have started or queued.
+        assert R.verify_upload(
+            {"result": {"print_started": False}}, True)
+        assert R.verify_upload({"result": {}}, True)
+        for bad in ({"result": {"print_started": True}},
+                    {"result": {"print_started": False,
+                                "print_queued": True}}):
+            try:
+                R.verify_upload(bad, True)
+                raise AssertionError("started/queued should raise")
+            except R.DirectError as e:
+                assert not e.fallback and e.stage == "launch"
+        assert R.verify_upload(
+            {"result": {"print_started": True}}, False)
+
+        # Multipart body really carries print=false / print=true.
+        class FakeResp:
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+            def read(self):
+                return b'{"result": {"print_started": false}}'
+        class CaptureOpener:
+            def __init__(self):
+                self.body = b""
+                self.url = ""
+            def open(self, req, timeout=None):
+                self.url = req.full_url
+                self.body = b"".join(req.data)
+                return FakeResp()
+        orig_opener = R._OPENER
+        capture = CaptureOpener()
+        R._OPENER = capture
+        try:
+            real = RealPrinter("192.168.1.50")
+            small = gcode_file(folder)
+            real._upload_plain(small, "piece.gcode", None, False)
+            assert capture.url.endswith("/server/files/upload")
+            assert b'name="print"\r\n\r\nfalse\r\n' in capture.body
+            assert b'name="print"\r\n\r\ntrue\r\n' not in capture.body
+            assert b'name="root"\r\n\r\ngcodes\r\n' in capture.body
+            real._upload_plain(small, "piece.gcode", None, True)
+            assert b'name="print"\r\n\r\ntrue\r\n' in capture.body
+            assert b'name="path"' not in capture.body
+            # Rev16 queue upload: print=false + path=multiace_queue.
+            real._upload_plain(small, "abc_piece.gcode", None, False,
+                               folder="multiace_queue")
+            assert b'name="print"\r\n\r\nfalse\r\n' in capture.body
+            assert (b'name="path"\r\n\r\nmultiace_queue\r\n'
+                    in capture.body)
+            # Unknown outcome on a waiting send: no blind resend,
+            # message says this send does not print.
+            class BoomOpener:
+                def open(self, req, timeout=None):
+                    raise OSError("coupé")
+            R._OPENER = BoomOpener()
+            try:
+                real._upload_plain(small, "piece.gcode", None, False)
+                raise AssertionError("unknown should raise")
+            except R.DirectError as e:
+                assert e.stage == "upload_unknown" and not e.fallback
+                assert "ne lance pas" in str(e)
+        finally:
+            R._OPENER = orig_opener
+
+        # Big file waiting send: .ufp first, print=false; unzipped
+        # size match = done, one send only. No match = plain
+        # .gcode fallback, still print=false.
+        big = os.path.join(folder, "big.gcode")
+        with open(big, "w", encoding="utf-8") as f:
+            f.write("; thumbnail begin 1x1 %d\n; %s\n"
+                    "; thumbnail end\n" % (len(PNG1), PNG1))
+            f.write("G1 X10 Y10 E1\n" * 200000)
+        assert os.path.getsize(big) >= R.UFP_MIN
+        real = RealPrinter("192.168.1.50")
+        calls = []
+        real._upload_plain = lambda path, name, progress=None, \
+            start_print=True, folder=None: (calls.append((name, start_print)),
+                               {"result": {"print_started": False}})[1]
+        real.remote_size = lambda rel: os.path.getsize(big)
+        resp = real.upload_start(big, "big.gcode", None,
+                                 start_print=False)
+        assert resp["result"]["print_started"] is False
+        assert calls == [("big.ufp", False)], calls
+        calls.clear()
+        real.remote_size = lambda rel: None
+        real.upload_start(big, "big.gcode", None, start_print=False)
+        assert calls == [("big.ufp", False), ("big.gcode", False)], calls
+        calls.clear()
+        real.remote_size = lambda rel: os.path.getsize(big)
+        real.upload_start(big, "big.gcode", None)  # direct default
+        assert calls == [("big.ufp", True)], calls
+
+        # Waiting progress stages: spools, prepare, upload,
+        # waiting, done (no prefs, no starting).
+        FakePrinter.instances.clear()
+        stages = []
+        orig_write = R.Progress.write
+        R.Progress.write = lambda self, stage, sent=-1, total=-1, \
+            force=False: (stages.append(stage),
+                          orig_write(self, stage, sent, total, force))[1]
+        try:
+            j = job(folder)
+            j["send_only"] = True
+            j["progress_path"] = os.path.join(folder, "progress6.json")
+            j["cancel_path"] = os.path.join(folder, "cancel6.flag")
+            assert R.run(j)["waiting"]
+            assert stages == ["spools", "prepare", "upload",
+                              "waiting", "done"], stages
+            with open(j["progress_path"], encoding="utf-8") as f:
+                assert json.load(f)["stage"] == "done"
+        finally:
+            R.Progress.write = orig_write
+
+        # Cancel a waiting send before upload: nothing sent,
+        # wording "rien n'a été envoyé".
+        FakePrinter.instances.clear()
+        j = job(folder)
+        j["send_only"] = True
+        j["cancel_path"] = os.path.join(folder, "cancel7.flag")
+        with open(j["cancel_path"], "w") as f:
+            f.write("1")
+        try:
+            R.run(j)
+            raise AssertionError("cancel should abort waiting send")
+        except R.DirectError as e:
+            assert e.stage == "cancelled"
+            assert "rien n'a été envoyé" in str(e)
+        assert not FakePrinter.instances[-1].uploaded
+
+        # main() waiting success: result file waiting, exit 0.
+        FakePrinter.instances.clear()
+        j = job(folder)
+        j["send_only"] = True
+        job_path = os.path.join(folder, "job6.json")
+        result_path = os.path.join(folder, "result6.json")
+        with open(job_path, "w", encoding="utf-8") as f:
+            json.dump(j, f)
+        assert R.main(["x", job_path, result_path]) == 0
+        with open(result_path, encoding="utf-8") as f:
+            res = json.load(f)
+        assert res["ok"] and res["waiting"] and res["send_only"]
+        assert res["print_started"] is False
+
+
+        # --- Rev13: same spool for several present colors ------
+        # Fabrice Head 7: ACE 1-1 chosen for two of the colors, at
+        # print time too. Duplicate filaments collapse onto the
+        # first of them before the printer code: injective
+        # assignment, no swap between the two shared colors.
+        eff, tmap = R.collapse_assignment([
+            {"kind": "ace", "unit": 0, "slot": 0, "head": 0,
+             "ready": True},
+            {"kind": "ace", "unit": 0, "slot": 0, "head": 0,
+             "ready": True},
+            {"kind": "unused", "unit": -1, "slot": -1, "head": -1,
+             "ready": False},
+            {"kind": "external", "unit": -1, "slot": -1, "head": 2,
+             "ready": True}])
+        assert tmap == {1: 0}
+        assert eff[0]["kind"] == "ace" and eff[1]["kind"] == "unused"
+        assert eff[3]["kind"] == "external"
+        eff, tmap = R.collapse_assignment([
+            {"kind": "ace", "unit": 0, "slot": 0, "head": 0,
+             "ready": True}])
+        assert tmap == {}  # no duplicate: validated path untouched
+
+        # Tool-reference rewrite: selects + temperatures only,
+        # comments/metadata byte identical, original untouched.
+        src = os.path.join(folder, "dup-src.gcode")
+        dst = os.path.join(folder, "dup-dst.gcode")
+        with open(src, "w", encoding="utf-8") as f:
+            f.write("; filament_colour = #FF0000;#0000FF\n")
+            f.write("M104 T1 S200\nT1 ; deuxieme couleur\n")
+            f.write("M109 S210 T1\nM109 S205T1\nG1 X1 Y1 E1\n")
+            f.write("; T1 dans un commentaire\nT0\n")
+        assert R.rewrite_tool_references(src, dst, {1: 0}) == 4
+        with open(dst, encoding="utf-8") as f:
+            rewritten = f.read()
+        assert "M104 T0 S200" in rewritten
+        assert "T0 ; deuxieme couleur" in rewritten
+        assert "M109 S210 T0" in rewritten
+        assert "M109 S205T0" in rewritten
+        assert "; T1 dans un commentaire" in rewritten
+        assert "#FF0000;#0000FF" in rewritten
+        with open(src, encoding="utf-8") as f:
+            assert "T1 ; deuxieme" in f.read()
+        # Unknown tool reference to a remapped filament: refuse.
+        for bad_line in ("M620 S1A\n", "ACE_SWAP_HEAD HEAD=1\n",
+                         "SOME_MACRO T1\n"):
+            with open(src, "w", encoding="utf-8") as f:
+                f.write("T0\n" + bad_line + "G1 X1 E1\n" * 50)
+            try:
+                R.rewrite_tool_references(src, dst, {1: 0})
+                raise AssertionError("unknown ref should refuse")
+            except R.DirectError as e:
+                assert e.fallback and "rien envoyé" in str(e)
+
+        # Head direct, ACE 1-1 twice + feeder: printer code sees
+        # only the representative (filament 2) and the feeder.
+        FakePrinter.instances.clear()
+        j = job(folder, mode="head", assignment=[
+            {"kind": "ace", "unit": 0, "slot": 0, "head": 0,
+             "ready": True},
+            {"kind": "ace", "unit": 0, "slot": 0, "head": 0,
+             "ready": True},
+            {"kind": "external", "unit": -1, "slot": -1, "head": 2,
+             "ready": True}])
+        j["gcode_path"] = gcode_file(
+            folder, "M109 S210 T1\nT1\nG1 X5 Y5 E1\nT2\n")
+        out = R.run(j)
+        assert out["ok"] and out["print_started"]
+        assert fake_core.seen["head_assignment"] == {
+            "0": "slot-0-0", "2": "feeder-2"}
+        assert "M109 S210 T0" in fake_core.seen["src_text"]
+        assert "\nT1\n" not in fake_core.seen["src_text"]
+        assert "\nT2\n" in fake_core.seen["src_text"]
+        assert fake_core.seen["src_path"] != j["gcode_path"]
+        with open(j["gcode_path"], encoding="utf-8") as f:
+            assert "\nT1\n" in f.read()  # original untouched
+        assert FakePrinter.instances[-1].uploaded[0][3] is True
+
+        # Multi waiting send, same ACE spool twice: remap holds
+        # only representatives, print=false, options in the file.
+        FakePrinter.instances.clear()
+        j = job(folder, assignment=[
+            {"kind": "ace", "unit": 1, "slot": 0, "head": 0,
+             "ready": True},
+            {"kind": "ace", "unit": 1, "slot": 0, "head": 0,
+             "ready": True},
+            {"kind": "ace", "unit": 0, "slot": 2, "head": 2,
+             "ready": True}])
+        j["gcode_path"] = gcode_file(folder, "T1\nG1 X5 Y5 E1\nT2\n")
+        j["send_only"] = True
+        out = R.run(j)
+        assert out["ok"] and out["waiting"]
+        # Filament 3 already identity (synth 2): omitted.
+        assert fake_core.seen["remap"] == {"0": 4}
+        assert "\nT1\n" not in fake_core.seen["src_text"]
+        printer = FakePrinter.instances[-1]
+        assert printer.uploaded[0][3] is False
+        assert not printer.prefs_sent
+        with open(printer.uploaded[0][0], encoding="utf-8") as f:
+            assert "SET_PRINT_PREFERENCES BED_LEVEL=1" in f.read()
+
+        # Multi direct, representative already identity: empty
+        # remap, duplicate still collapsed (no second load).
+        FakePrinter.instances.clear()
+        j = job(folder, assignment=[
+            {"kind": "ace", "unit": 0, "slot": 0, "head": 0,
+             "ready": True},
+            {"kind": "ace", "unit": 0, "slot": 0, "head": 0,
+             "ready": True}])
+        j["gcode_path"] = gcode_file(folder, "T1\nG1 X5 Y5 E1\n")
+        assert R.run(j)["ok"]
+        assert fake_core.seen["remap"] == {}
+        assert "\nT1\n" not in fake_core.seen["src_text"]
+
+        # Unknown tool reference in a duplicate job: refused
+        # before upload, fallback possible, nothing sent.
+        FakePrinter.instances.clear()
+        j = job(folder, mode="head", assignment=[
+            {"kind": "ace", "unit": 0, "slot": 0, "head": 0,
+             "ready": True},
+            {"kind": "ace", "unit": 0, "slot": 0, "head": 0,
+             "ready": True}])
+        j["gcode_path"] = gcode_file(folder, "M620 S1A\nT1\n")
+        try:
+            R.run(j)
+            raise AssertionError("M620 duplicate should refuse")
+        except R.DirectError as e:
+            assert e.fallback
+        assert not FakePrinter.instances[-1].uploaded
+
+        # Normal direct, same feeder twice (T1 spool for colors
+        # 1 and 2): copy points at T1 head, original untouched,
+        # no prefs POST with every option off.
+        FakePrinter.instances.clear()
+        j = job(folder, mode="normal", assignment=[
+            {"kind": "external", "unit": -1, "slot": -1, "head": 0,
+             "ready": True},
+            {"kind": "external", "unit": -1, "slot": -1, "head": 0,
+             "ready": True},
+            {"kind": "external", "unit": -1, "slot": -1, "head": 2,
+             "ready": True}],
+            options={"bed_leveling": False, "dynamic_flow": False,
+                     "timelapse": False})
+        j["gcode_path"] = gcode_file(
+            folder, "M109 S210 T1\nT1\nG1 X5 Y5 E1\nT2\n")
+        out = R.run(j)
+        assert out["ok"] and out["print_started"]
+        printer = FakePrinter.instances[-1]
+        assert printer.uploaded[0][3] is True
+        assert not printer.prefs_sent
+        with open(printer.uploaded[0][0], encoding="utf-8") as f:
+            sent = f.read()
+        assert "M109 S210 T0" in sent and "\nT1\n" not in sent
+        assert "\nT2\n" in sent
+        with open(j["gcode_path"], encoding="utf-8") as f:
+            assert "\nT1\n" in f.read()
+
+        # Normal waiting send, same feeder twice + option:
+        # remapped copy + explicit prefs in the waiting file.
+        FakePrinter.instances.clear()
+        j = job(folder, mode="normal", assignment=[
+            {"kind": "external", "unit": -1, "slot": -1, "head": 1,
+             "ready": True},
+            {"kind": "external", "unit": -1, "slot": -1, "head": 1,
+             "ready": True}],
+            options={"bed_leveling": True, "dynamic_flow": False,
+                     "timelapse": False})
+        j["gcode_path"] = gcode_file(folder, "T1\nG1 X5 Y5 E1\n")
+        j["send_only"] = True
+        out = R.run(j)
+        assert out["ok"] and out["waiting"]
+        printer = FakePrinter.instances[-1]
+        assert printer.uploaded[0][3] is False
+        assert not printer.prefs_sent
+        with open(printer.uploaded[0][0], encoding="utf-8") as f:
+            sent = f.read()
+        assert "SET_PRINT_PREFERENCES BED_LEVEL=1" in sent
+        assert "\nT0\n" not in sent  # both colors on feeder T2
+
+        # Normal invalid feeder still refuses before upload.
+        FakePrinter.instances.clear()
+        try:
+            R.run(job(folder, mode="normal", assignment=[
+                {"kind": "external", "unit": -1, "slot": -1,
+                 "head": 4, "ready": True}]))
+            raise AssertionError("head 4 should refuse")
+        except R.DirectError:
+            pass
+        assert not FakePrinter.instances[-1].uploaded
 
     print("direct runner tests OK")
     return 0

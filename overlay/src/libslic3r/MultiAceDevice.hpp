@@ -1,6 +1,6 @@
 #pragma once
-// MultiACE durable rev8 pure logic: (1) single-block compact layout
-// plans for the Sync and direct-print windows (the tester 2026-12-29:
+// MultiACE durable rev8+rev10 pure logic: (1) single-block compact layout
+// plans for the Sync and direct-print windows (Fabrice 2026-12-29:
 // whole window visible on his laptop, scrolling only as a fallback
 // for small screens / many colors), and (2) Device-tab ACE panel
 // commands, mirroring the field-proven U1 Home Android contracts
@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <initializer_list>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -47,7 +48,7 @@ namespace detail {
 inline int ceil_div(int a, int b) { return b <= 0 ? 0 : (a + b - 1) / b; }
 } // namespace detail
 
-// Rev9 (the tester 2026-12-29 22:32, real photo print window 8 colors:
+// Rev9 (Fabrice 2026-12-29 22:32, real photo print window 8 colors:
 // top cut, still scrolling, "reduce the color displays"): cards are
 // ONE compact header row (swatch + number/material/grams) over the
 // spool menu -- the old rev8 card stacked a full color band, a big
@@ -142,7 +143,14 @@ inline CompactPlan print_compact_plan(int avail_w, int avail_h, int colors) {
             const int model_h = 26 + t.thumb + 12;
             // Printer card + options card (no note line in rev9:
             // the direct/Preflight wording lives on the buttons).
-            const int right_h = (26 + visual_h + 12) + (26 + 34 + 6);
+            // Rev12: Select Printer also carries the connection
+            // status line and the Reconnecter button beside the U1
+            // image / name, budgeted at 62 DIP (name + status +
+            // padding) so the card never grows past the plan: the
+            // button sits in that same row, no extra height, and
+            // 8/16 colors still fit the laptop without scrolling.
+            const int right_h = (26 + std::max(visual_h, 62) + 12) +
+                                (26 + 34 + 6);
             const int top_row = std::max(model_h, right_h);
             const int cards_h = 26 + rows * card_h +
                                 (rows - 1) * t.gap + 10;
@@ -183,7 +191,51 @@ struct DeviceView {
     bool printing = false;
     bool swap_in_progress = false;
     std::vector<bool> dryer_active; // per ACE unit index 0..3
+    // Rev10 (Fabrice 2026-12-30, "comme application"): Android
+    // dryerRow state per ACE + loaded head per lane for T badges.
+    std::vector<bool> dryer_known;       // dryer state reported
+    std::vector<double> dryer_temp_c;    // NaN when unknown
+    std::vector<double> dryer_target_c;  // NaN when unknown
+    std::vector<double> dryer_remaining_s; // -1 when unknown
+    std::vector<double> humidity_pct;    // NaN when unknown
+    std::vector<double> ace_temp_c;      // NaN when unknown
+    std::vector<int> loaded_head;        // per lane, -1 not loaded
 };
+
+// Rev10 exact Android AcePhotoLogic geometry (ace_photo 1160x750,
+// drawn 400x258 per ACE in MultiAceProLiveView): same bay/spool
+// fractions, same touch boundaries, same printer image aspect
+// (u1_photo 856x701). The GUI must use these, not approximations.
+inline constexpr double kAcePhotoAspect = 258.0 / 400.0; // h / w
+inline constexpr double kPrinterAspect = 701.0 / 856.0;  // h / w
+inline constexpr double kBayLeft[4] = {0.102, 0.318, 0.532, 0.722};
+inline constexpr double kBayRight[4] = {0.312, 0.518, 0.716, 0.900};
+inline constexpr double kBayTop = 0.105;
+inline constexpr double kBayBottom = 0.502;
+inline constexpr double kSpoolLeft[4] = {0.132, 0.345, 0.552, 0.730};
+inline constexpr double kSpoolRight[4] = {0.290, 0.465, 0.690, 0.868};
+inline constexpr double kSpoolTop = 0.165;
+inline constexpr double kSpoolBottom = 0.497;
+inline constexpr double kSpoolCenterX[4] = {0.211, 0.405, 0.621, 0.799};
+// Android slotAt(): whole bay + label, boundaries between centers.
+inline int ace_slot_at(double fraction_x, double fraction_y) {
+    if (fraction_y < 0.06 || fraction_y > 0.60 || fraction_x < 0.06 ||
+        fraction_x > 0.94)
+        return -1;
+    if (fraction_x < 0.308) return 0;
+    if (fraction_x < 0.513) return 1;
+    if (fraction_x < 0.710) return 2;
+    return 3;
+}
+// Android inAction(): only the active head's spool, only printing.
+inline bool spool_in_action(int head_fed, bool print_active,
+                            int active_head) {
+    return print_active && head_fed >= 0 && head_fed == active_head;
+}
+// Android dryerRow button: separate per ACE, stop when active.
+inline const char* dryer_button_label(bool known, bool active) {
+    return known && active ? "Arrêter" : "Sécher";
+}
 
 inline DeviceView parse_device_view(const Json& state,
                                     const std::string& printer_id = "U1") {
@@ -191,23 +243,111 @@ inline DeviceView parse_device_view(const Json& state,
     DeviceView view;
     view.parsed = parse_state(state, printer_id);
     view.dryer_active.assign(kMaxAce, false);
+    view.dryer_known.assign(kMaxAce, false);
+    view.dryer_temp_c.assign(kMaxAce, NAN);
+    view.dryer_target_c.assign(kMaxAce, NAN);
+    view.dryer_remaining_s.assign(kMaxAce, -1);
+    view.humidity_pct.assign(kMaxAce, NAN);
+    view.ace_temp_c.assign(kMaxAce, NAN);
     const std::string pstate =
         lower(as_str(state.value("printer_state",
                                  state.value("print_state", Json()))));
     view.printing = pstate == "printing" || pstate == "paused";
     view.swap_in_progress = truthy(state.value("swap_in_progress", Json()));
 
-    // Dryer state per unit when the state carries it.
+    // Dryer state per unit, Android AceStateParser contract:
+    // dryer{active/running/on/is_drying/drying/enabled, state,
+    // temperature/temp/current_temp, target/target_temp/set_temp,
+    // remaining_seconds/remaining/time_left/remaining_minutes} or
+    // flat dryer_active/drying/dryer_temp/dryer_target variants.
+    // Unknown stays unknown: no invented temperature or state.
+    auto as_double = [](const Json& v) -> double {
+        if (v.is_number()) return v.get<double>();
+        if (v.is_string()) {
+            try { return std::stod(v.get<std::string>()); }
+            catch (...) { return std::nan(""); }
+        }
+        return std::nan("");
+    };
+    auto first_double = [&](const Json& obj,
+                            std::initializer_list<const char*> keys) {
+        for (const char* key : keys) {
+            const double v = as_double(obj.value(key, Json()));
+            if (!std::isnan(v)) return v;
+        }
+        return std::nan("");
+    };
     for (const Json& row : rows(state.value("aces", Json()))) {
         auto idx = as_int(row.value("idx", Json()));
         if (!idx || *idx < 0 || *idx >= kMaxAce) continue;
-        const Json dryer = row.value("dryer", Json::object());
-        if (dryer.is_object())
-            view.dryer_active[*idx] =
-                truthy(dryer.value("active", dryer.value("running", Json())));
-        else
-            view.dryer_active[*idx] =
-                truthy(row.value("drying", row.value("dryer_active", Json())));
+        const int unit = *idx;
+        view.humidity_pct[unit] = first_double(
+            row, {"humidity", "humidity_percent", "rh", "humidity_pct"});
+        view.ace_temp_c[unit] = first_double(
+            row, {"temp", "temperature", "temperature_c", "temp_c"});
+        const Json dryer = row.value("dryer", Json());
+        if (dryer.is_boolean()) {
+            view.dryer_known[unit] = true;
+            view.dryer_active[unit] = dryer.get<bool>();
+        } else if (dryer.is_string()) {
+            const std::string st = lower(dryer.get<std::string>());
+            view.dryer_known[unit] = true;
+            view.dryer_active[unit] = st == "running" || st == "active" ||
+                                      st == "drying" || st == "on";
+        } else if (dryer.is_object() && !dryer.empty()) {
+            view.dryer_known[unit] = true;
+            bool found = false;
+            for (const char* key :
+                 {"active", "running", "on", "is_drying", "drying",
+                  "enabled"}) {
+                if (dryer.contains(key)) {
+                    view.dryer_active[unit] = truthy(dryer[key]);
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                const std::string st = lower(as_str(
+                    dryer.value("state", dryer.value("status", Json()))));
+                view.dryer_active[unit] = st == "running" ||
+                                          st == "active" ||
+                                          st == "drying" || st == "on";
+            }
+            view.dryer_temp_c[unit] = first_double(
+                dryer, {"temperature", "temp", "current_temp"});
+            view.dryer_target_c[unit] =
+                first_double(dryer, {"target", "target_temp", "set_temp"});
+            double remain = first_double(
+                dryer, {"remaining_seconds", "remaining", "time_left"});
+            if (std::isnan(remain)) {
+                const double minutes =
+                    first_double(dryer, {"remaining_minutes"});
+                if (!std::isnan(minutes)) remain = minutes * 60.0;
+            }
+            if (!std::isnan(remain)) view.dryer_remaining_s[unit] = remain;
+        }
+        if (!view.dryer_known[unit]) {
+            for (const char* key :
+                 {"dryer_active", "drying", "dryer_running", "is_drying"}) {
+                if (row.contains(key)) {
+                    view.dryer_known[unit] = true;
+                    view.dryer_active[unit] = truthy(row[key]);
+                    break;
+                }
+            }
+            const double temp =
+                first_double(row, {"dryer_temp", "dryer_temperature"});
+            const double target =
+                first_double(row, {"dryer_target", "dryer_target_temp"});
+            if (!std::isnan(temp)) {
+                view.dryer_known[unit] = true;
+                view.dryer_temp_c[unit] = temp;
+            }
+            if (!std::isnan(target)) {
+                view.dryer_known[unit] = true;
+                view.dryer_target_c[unit] = target;
+            }
+        }
     }
 
     // Loaded source per toolhead (same field family as U1 Home):
@@ -255,6 +395,11 @@ inline DeviceView parse_device_view(const Json& state,
             if (found >= 0) head_lane[*head] = found;
         }
     }
+    view.loaded_head.assign(view.parsed.lanes.size(), -1);
+    for (const auto& [head, lane] : head_lane)
+        if (lane >= 0 &&
+            lane < static_cast<int>(view.loaded_head.size()))
+            view.loaded_head[lane] = head;
     for (const auto& [head, lane] : head_lane) {
         (void)head;
         if (std::find(view.loaded_lanes.begin(), view.loaded_lanes.end(),
@@ -340,6 +485,52 @@ inline std::string dry_start_command(int unit, int temp_c, int minutes) {
 inline std::string dry_stop_command(int unit) {
     check_index("ACE", unit, kMaxAce - 1);
     return "ACE_STOP_DRYING ACE=" + std::to_string(unit);
+}
+
+// Rev16: dryer dialog choices as pure data (Android temps/durations).
+// The GUI dialog only returns menu indices; mapping and validation
+// live here so an out-of-range index can never become a command.
+inline constexpr int kDryTempsC[3] = {45, 50, 55};
+inline constexpr int kDryDurationsMin[3] = {120, 240, 360};
+
+inline std::optional<int> dry_temp_for_index(int index) {
+    if (index < 0 || index > 2) return std::nullopt;
+    return kDryTempsC[index];
+}
+inline std::optional<int> dry_minutes_for_index(int index) {
+    if (index < 0 || index > 2) return std::nullopt;
+    return kDryDurationsMin[index];
+}
+inline std::optional<std::string> dry_start_command_for_indices(
+    int unit, int temp_index, int duration_index) {
+    const auto temp = dry_temp_for_index(temp_index);
+    const auto minutes = dry_minutes_for_index(duration_index);
+    if (!temp || !minutes || unit < 0 || unit >= kMaxAce)
+        return std::nullopt;
+    return dry_start_command(unit, *temp, *minutes);
+}
+
+// Rev18: dryer diagnostic journal line (pure formatting). The GUI
+// appends one flushed line per dryer stage to multiace-device.log
+// in the user data folder, so if the slicer ever closes during
+// drying again, the last line names the exact stage reached.
+// Stage/detail are flattened to one bounded line; the GUI only
+// ever passes stage names, ACE indices, the ACE_DRY script and an
+// ok flag -- never a host, address or credential.
+inline std::string dry_journal_line(const std::string& stage,
+                                    const std::string& detail) {
+    auto clean = [](const std::string& s, size_t max_len) {
+        std::string out;
+        for (char c : s) {
+            if (out.size() >= max_len) break;
+            out += (c == '\n' || c == '\r' || c == '\t') ? ' ' : c;
+        }
+        return out;
+    };
+    std::string line = clean(stage, 48);
+    const std::string cleaned = clean(detail, 160);
+    if (!cleaned.empty()) line += " " + cleaned;
+    return line;
 }
 
 inline constexpr const char* kRefreshOverridesCommand =

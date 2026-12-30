@@ -1,10 +1,10 @@
-name: SnapMultiACE U1 Slicer Windows Build
+name: MultiACE Snapmaker Durable Etape 3 Test Windows Build
 on:
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: snapmultiace-windows
+  group: multiace-snapmaker-durable-etape3-test
   cancel-in-progress: false
 jobs:
   build:
@@ -51,6 +51,8 @@ jobs:
           Expand-Archive -Force python-embed.zip snap-src/resources/multiace/python
           if (-not (Test-Path snap-src/resources/multiace/python/python.exe)) { Write-Error 'python.exe missing after extract'; exit 1 }
           if (-not (Test-Path snap-src/resources/multiace/multiace_direct_prepare.py)) { Write-Error 'direct launch runner missing'; exit 1 }
+          if (-not (Test-Path snap-src/resources/multiace/ace_photo.jpg)) { Write-Error 'rev10 ace_photo missing'; exit 1 }
+          if (-not (Test-Path snap-src/resources/multiace/u1_printer.png)) { Write-Error 'rev10 u1_printer missing'; exit 1 }
           & snap-src/resources/multiace/python/python.exe --version
           & snap-src/resources/multiace/python/python.exe -m py_compile snap-src/resources/multiace/multiace_direct_prepare.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -109,18 +111,18 @@ jobs:
         shell: pwsh
         working-directory: snap-src/build
         run: |
-          & 'C:/Program Files/7-Zip/7z.exe' a -tzip SnapMultiACE-U1-Slicer-rev9-Windows-x64-portable.zip MultiACEU1SnapmakerTest3
+          & 'C:/Program Files/7-Zip/7z.exe' a -tzip MultiACE-U1-Snapmaker-Test-Etape3-Windows-x64-portable.zip MultiACEU1SnapmakerTest3
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $files = Get-ChildItem SnapMultiACE-U1-Slicer-rev9_Windows_Installer_*.exe,SnapMultiACE-U1-Slicer-rev9-Windows-x64-portable.zip
+          $files = Get-ChildItem MultiACE-U1-Snapmaker-Test-Etape3_Windows_Installer_*.exe,MultiACE-U1-Snapmaker-Test-Etape3-Windows-x64-portable.zip
           $files | ForEach-Object { "$(Get-FileHash $_.FullName -Algorithm SHA256 | Select-Object -ExpandProperty Hash)  $($_.Name)" } | Set-Content SHA256SUMS.txt
           Get-Content SHA256SUMS.txt
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: SnapMultiACE-U1-Slicer-rev9-Windows-x64
+          name: MultiACE-Snapmaker-Durable-Etape3-Test-Windows-x64
           path: |
-            snap-src/build/SnapMultiACE-U1-Slicer-rev9_Windows_Installer_*.exe
-            snap-src/build/SnapMultiACE-U1-Slicer-rev9-Windows-x64-portable.zip
+            snap-src/build/MultiACE-U1-Snapmaker-Test-Etape3_Windows_Installer_*.exe
+            snap-src/build/MultiACE-U1-Snapmaker-Test-Etape3-Windows-x64-portable.zip
             snap-src/build/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14

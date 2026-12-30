@@ -1,259 +1,259 @@
-<p align="center">
-  <img src="images/hero.png" alt="SnapMultiACE U1 Slicer rev9" width="100%">
-</p>
+# MultiACE U1 Snapmaker Test Etape 3 — lancement direct sans Preflight
 
-<h1 align="center">SnapMultiACE U1 Slicer — rev9</h1>
+Test non officiel, base **Snapmaker Orca officiel stable 2.4.3**
+(Full Spectrum d'origine gardé), différent de MultiACE U1 Slicer et
+des tests étape 1 et étape 2. Identité distincte :
+« MultiACE U1 Snapmaker Test Etape 3 », config
+`MultiACEU1SnapmakerTest3`, installateur, registre et raccourci
+bureau séparés. S'installe à côté des étapes 1 et 2, de Snapmaker
+Orca et de MultiACE U1 Slicer, sans rien désinstaller ni tuer de
+processus.
 
-<p align="center">
-  <b>Toutes vos bobines ACE dans Préparer, impression directe sans Preflight.</b><br>
-  <b>All your ACE spools in Prepare, direct printing with no Preflight step.</b>
-</p>
+Compilation Windows par workflow manuel sur branche test visible
+séparée, **artefact seulement, aucune Release, rien publié**.
 
-<p align="center">
-  🇫🇷 <a href="#-français">Français</a> &nbsp;•&nbsp; 🇬🇧 <a href="#-english">English</a>
-</p>
+## Dans ce build étape 3
 
-<p align="center">
-  <img alt="Windows" src="https://img.shields.io/badge/Windows-x64-0078D4">
-  <img alt="Base" src="https://img.shields.io/badge/Base-Snapmaker%20Orca%202.4.3-10B981">
-  <img alt="Licence" src="https://img.shields.io/badge/Licence-AGPL--3.0-blue">
-  <img alt="Unofficial" src="https://img.shields.io/badge/Projet-non%20officiel-orange">
-</p>
+- Étapes 1 et 2 incluses : bouton **MultiACE Sync** dans Préparer,
+  palette réelle (nombre, couleurs badges et objet, identité de
+  voie), attribution de chaque filament parmi **toutes** les voies
+  synchronisées (ACE et feeders Head), changement manuel possible,
+  options **Nivellement / Dynamic flow / Timelapse** décochées par
+  défaut et mémorisées, nom « Snapmaker U1 », jamais Artisan.
+  Comptes : Normal 4 ; Multi 1/2/3/4 ACE = 4/8/12/16 ;
+  Head 1/2/3/4 ACE = 7/10/13/16 feeders inclus ; tête sur ACE
+  déconnecté = aucune voie ; voie vide sans couleur inventée.
+- Rev18 : **séchage Appareil aligné sur le flux Charger prouvé**
+  (crash rev16 après « Démarrer le séchage » : suppression de
+  l'envoi sur thread séparé + `CallAfter`, envoi synchrone dans
+  le handler du dialogue comme `ACE_LOAD_HEAD`, journal
+  d'étapes `multiace-device.log` sans adresse) + **« Envoyer
+  sans imprimer » visible Print Hub ET fichiers imprimante**
+  (même fichier préparé, même nom, copie racine + copie file
+  `multiace_queue/`, les deux `print=false`, rien ne démarre
+  tout seul, échec net = deux copies retirées). Détail dans
+  README-MULTIACE.md.
+- Rev17 : **glisser / ouvrir un 3MF MakerWorld / Bambu = conversion
+  automatique pour la Snapmaker U1** (plateau vide ou non, ouvrir,
+  récents, double-clic ; import géométrie seule gardé sans
+  conversion). Un projet Bambu (X1, P1, A1, A1 mini, H2…) est posé
+  sur le plateau U1 avec le profil
+  imprimante U1 de l'utilisateur : objets, plateaux (recentrés
+  256/180 → 270, multi-plateaux compris), couleurs et peinture,
+  réglages du projet compatibles gardés. Réglages incompatibles
+  retirés et listés dans un résumé (G-code machine/filament Bambu,
+  AMS mapping/purge, script post-traitement, découpage Bambu
+  contenu dans le fichier, plateau Bambu adapté) ; bobines ACE via
+  la fenêtre MultiACE Sync proposée juste après (annuler garde les
+  couleurs du projet). Fichier d'origine jamais modifié :
+  conversion en mémoire, projet renommé « nom - U1 », enregistrer
+  écrit un nouveau fichier. Fichier déjà U1 ou non Bambu : aucun
+  changement. Détail dans README-MULTIACE.md.
+- Rev16 : **séchage Appareil réparé (piste à confirmer en vrai)**
+  + **« Envoyer sans imprimer » dans la file MultiACE** : le
+  fichier préparé (attribution, options, miniature gardées) est
+  déposé une seule fois dans `multiace_queue/` et enregistré par
+  `POST /multiace/api/queue`, visible dans Print Hub / Queue du
+  site MultiACE et sur l'imprimante, lancement plus tard depuis
+  Print Hub avec revérification des bobines. Refus de la file =
+  fichier retiré et erreur claire ; issue inconnue = rien
+  supprimé ni renvoyé. Séchage : un seul dialogue, envoi hors
+  thread UI, timers en pause, commande ACE_DRY inchangée.
+  Détail dans README-MULTIACE.md.
+- Rev15 : **mise à jour automatique sans réinstallation manuelle**
+  (fenêtre impression rev14 gardée telle quelle, design plus beau
+  reporté). Au démarrage, proposition avec les **nouveautés de la
+  Release**, boutons **Mettre à jour / Plus tard** ; bandeau
+  « Mise à jour disponible » ensuite, revérification discrète
+  toutes les 6 h, menu Aide « Check for Update » redirigé chez
+  nous. Source unique : **nos Releases GitHub
+  fustvmax-png/snapmultiace**, jamais Orca/Snapmaker officiel
+  (les deux vérifications amont sont neutralisées). Mettre à jour
+  télécharge l'installateur officiel de la Release, vérifie son
+  **SHA256** (SHA256SUMS.txt + digest GitHub si présent), ferme le
+  slicer proprement (enregistrement proposé), installe en silence
+  **par-dessus le même dossier, réglages gardés**, puis relance.
+  Jamais pendant un découpage ni pendant une impression connue en
+  cours sur la U1 ; tout échec = message clair, version actuelle
+  intacte. Convention Release à garder : tag `vX.Y.Z-revN`,
+  installateur `SnapMultiACE-U1-Slicer-revN_Windows_Installer.exe`,
+  `SHA256SUMS.txt` le listant, sinon refus par sécurité. La rev15
+  est la première avec ce système : elle propose rev16 et
+  suivantes ; les rev9-rev14 déjà installées ne se mettront pas à
+  jour toutes seules vers la rev15. Détail dans README-MULTIACE.md.
+- Rev14 : **affectation par couleur la plus proche, pas par
+  position** (photo Fabrice Multi 8, projet Iron Man rouge /
+  jaune-orange / turquoise affecté ACE 1-1 noir, 1-2 violet,
+  1-3 marron par position). Une identité de voie restée dans le
+  projet n'est une présélection que si la ligne décrit encore
+  cette bobine ; sinon couleur d'origine du projet = présélection
+  automatique même matière d'abord, couleur la plus proche parmi
+  toutes les voies (Multi / Head / Normal), couleur exacte
+  présente choisie, bobines distinctes d'abord, menus
+  modifiables, même bobine deux fois toujours possible (rev13),
+  miniature recolorée selon le choix. Même présélection Sync
+  Match Mapping et page Imprimer, synchro exacte/Direct Override
+  et Reconnecter cohérents. Détail dans README-MULTIACE.md.
+- Rev13 : **même bobine pour plusieurs couleurs présentes**
+  (retours photos Fabrice, Head 7, Sync 4 couleurs, ACE 1-1 choisi
+  deux fois refusé ; « au moment impression aussi »). Autorisé dans
+  Sync Match Mapping **et** sur la page Imprimer, miniature
+  recolorée (les deux zones prennent la couleur de la bobine),
+  impression directe et Envoyer sans imprimer : les filaments qui
+  partagent une bobine sont regroupés sur le premier d'entre eux
+  avant le code de l'imprimante (aucun échange entre les deux
+  couleurs, bobine chargée une fois), en Normal les références
+  d'outil de la copie préparée pointent sur la tête feeder choisie.
+  Plus de couleurs présentes que de voies = plus un blocage.
+  Détail dans README-MULTIACE.md.
+- Rev12 : **Reconnecter** dans le bloc **Select Printer** de la
+  page impression (capture Fabrice, Head 7 voies) : état clair
+  « ● Connectée · Mode Head · 7 voies » / « ○ Déconnectée », bouton
+  **Reconnecter** discret si connectée, orange bien visible si
+  déconnectée. Il relit l'adresse configurée (réseau local ou
+  Tailscale), reteste multiACE/imprimante en lecture seule,
+  resynchronise mode et voies dans les menus bobines (choix gardés
+  par identité de voie), aucun réglage touché, message clair si
+  échec. Fenêtre ouverte même si la U1 est injoignable au départ
+  (dernier état connu, envoi désactivé jusqu'à reconnexion).
+  Image U1 de l'application Android (`u1_printer.png`) dans Select
+  Printer à la place de l'icône dessinée, **sans cadre**.
+  Détail dans README-MULTIACE.md.
+- Rev11 : bouton **Envoyer sans imprimer** sur la page impression,
+  à côté d'Imprimer : même attribution de bobines et mêmes options
+  gardées dans le fichier préparé, envoi Moonraker `print=false`,
+  fichier **en attente sur la U1, aucun démarrage** (lancement plus
+  tard depuis son écran ou Fluidd), accepté pendant une impression
+  sans toucher à son état, barre de progression puis message clair
+  et fermeture automatique. Impression directe rev9/rev10 inchangée.
+  Détail dans README-MULTIACE.md.
+- Rev10 : onglet Appareil comme l'application Android (capture
+  Fabrice) : ACE en photo côte à côte en haut, imprimante U1 en
+  dessin centrée dessous entre les deux ACE, sans cadres, fond
+  sombre, vraies couleurs, « En action », chemins filaments,
+  badges/pastilles T, bouton Sécher séparé par ACE (arrêt par ACE,
+  confirmation). Caméra/contrôles d'origine gardés à gauche.
+  Détail dans README-MULTIACE.md.
+- Rev9 : au lancement, plus de message bloquant « ne ferme pas le
+  slicer » : la page impression reste ouverte avec barre de
+  progression et étape en cours (lecture bobines, préparation,
+  envoi en pourcentage réel, démarrage), boutons désactivés,
+  annulation seulement avant l'envoi, succès = fenêtre fermée
+  automatiquement, échec = message clair sur la page ouverte avec
+  secours Preflight en bouton. Détail dans README-MULTIACE.md.
+- Rev8 : fenêtres Sync et Impression d'un seul bloc entièrement
+  visible sur portable (plan compact écran/DPI/couleurs, défilement
+  seulement en secours petit écran / beaucoup de couleurs) ;
+  panneau ACE natif à droite de l'onglet Appareil (page d'origine
+  Flutter intacte à gauche : ses 4 têtes restent visibles, aucun
+  bricolage du JS compilé), bobines suivant l'installation, seule
+  la bobine qui imprime tourne, clic = modifier/charger/décharger/
+  sécher via les contrôles multiACE d'origine. Détail et limite
+  Appareil dans README-MULTIACE.md.
+- Rev7 : Sync sans projet = synchro directe de toutes les bobines
+  dans Préparer (sans fenêtre) ; avec projet = fenêtre attribution.
+  Fenêtres Sync et Impression toujours entières dans l'écran utile
+  portable/DPI (boutons toujours visibles, milieu défilant, cartes
+  adaptées, options en rangée), textes plus gros, Actualiser relit
+  imprimante + projet, recoloration miniature complète chaque zone
+  (ombres/reflets/blanc/beige/couleurs proches, fond/plateau intacts).
+- Rev4 : la fenêtre d'origine **Sync Filament Information** est
+  remplacée pour la U1 par notre fenêtre Sync (Match Mapping /
+  Direct Override, Original/Mapped Model, plaques, Sync Now) :
+  Source = couleurs présentes sur la plaque, Printer = toutes les
+  bobines présentes ACE/feeders. Le bouton MultiACE Sync ouvre la
+  même fenêtre. Autres imprimantes inchangées.
+- **Imprimer lance directement, sans confirmation Preflight.**
+  Il n'existe aucun endpoint multiACE/Moonraker d'origine qui prépare
+  un fichier avec nos choix (l'inbox ouvre le Preflight web, la file
+  n'enregistre qu'un fichier déjà préparé, les endpoints directs
+  Snorca exigent son patch SSH Companion, écarté ici). Le slicer fait
+  donc exactement ce que fait le chemin prouvé MultiACE U1 Pro :
+  l'aide embarquée (`resources/multiace/multiace_direct_prepare.py`,
+  interpréteur CPython 3.12 embarqué épinglé et vérifié par empreinte
+  dans le workflow, aucun Python à installer, aucun plugin) lit
+  l'état et le livedata, récupère le code Preflight de l'imprimante
+  en lecture seule (`GET /multiace/api/preflight/pysrc`), le vérifie
+  statiquement (taille, fonctions et paramètres attendus) avant de
+  l'exécuter localement avec l'attribution choisie
+  (`remap_override` en Multi, `head_assignment` en Head, feeders
+  inclus), ajoute les options, vérifie le fichier préparé (marque
+  multiACE, bobines utilisées présentes), revérifie que les bobines
+  n'ont pas changé, envoie les préférences de lancement, puis envoie
+  à Moonraker avec `print=true` et vérifie `print_started`.
+  Les commandes de chargement/déchargement/échange ACE dans le
+  fichier sont celles du code de l'imprimante, comme son Preflight
+  web : échanges automatiques, suivant la version multiACE installée.
+- Miniature écran d'origine : en-tête « Snapmaker Orca » reconnu,
+  miniatures 48x48/300x300 et M73 par défaut en 2.4.3 ; gros fichiers
+  envoyés en `.ufp` avec `/Metadata/thumbnail.png` (correctif
+  build 35/39 repris), petit fichier en clair.
+- Garde-fous : U1 occupée ou échange en cours = refus ; bobine vide
+  ou absente choisie = refus avant envoi ; bobines changées pendant
+  la préparation = rien lancé ; options refusées = rien lancé ;
+  double clic sans double envoi ; échec avant envoi = confirmation
+  Preflight de l'étape 2 proposée en secours ; envoi au résultat
+  inconnu = jamais renvoyé à l'aveugle, vérifier l'écran de la U1.
+- Sans ACE (Normal) : identité = fichier envoyé tel que découpé ;
+  rev13, même feeder pour plusieurs couleurs (ou tête choisie
+  différente) = copie préparée avec références d'outil réécrites
+  sur la tête choisie, original jamais modifié, refus avant envoi
+  si référence d'outil non reconnue.
+- Export fichier inchangé. Aucun réglage multiACE/firmware/écran
+  d'origine touché, hors options de lancement cochées par
+  l'utilisateur. Adresses LAN et Tailscale seulement, aucune
+  redirection suivie, délais et tailles bornés.
 
----
+## Limites dites plainement
 
-## 🇫🇷 Français
+- La préparation exécute localement le code Python fourni par
+  l'imprimante de l'utilisateur sur son réseau local, comme le fait
+  déjà MultiACE U1 Pro. Vérifications statiques avant exécution,
+  mais ce code vient de la U1 : ne lancer que vers sa propre
+  imprimante de confiance, adresse saisie par l'utilisateur.
+- Marques de restauration multiACE 1.99+ non écrites dans ce test
+  (l'impression est la même, la restauration de l'export d'origine
+  depuis le fichier préparé n'est pas promise).
+- Rev9 : fenêtre non gelée pendant préparation/envoi (barre de
+  progression sur la page, annulation avant envoi seulement) ;
+  fermer le slicer pendant l'envoi reste à éviter, le résultat
+  deviendrait inconnu.
+- Non vérifié avant le test réel : compilation Windows, signatures
+  wx/Http relues en texte, dialogue, envoi réel, miniature écran,
+  options appliquées, projet Full Spectrum avec voies synchronisées.
 
-### C'est quoi ?
+## Test demandé (petite pièce multicolore surveillée)
 
-**SnapMultiACE U1 Slicer** est un trancheur complet pour la **Snapmaker U1**
-avec **MultiACE**, construit sur la base **Snapmaker Orca 2.4.3** (Full Spectrum
-d'origine gardé tel quel). MultiACE est intégré **dans le logiciel**, sans plugin :
-les vraies couleurs de vos bobines ACE arrivent dans **Préparer**, et
-**Imprimer** lance directement, sans l'étape de confirmation Preflight.
+1. Installer à côté, ouvrir « MultiACE U1 Snapmaker Test Etape 3 ».
+2. MultiACE Sync : Préparer = 8 vraies couleurs chez Fabrice (Multi
+   2 ACE), badges et objet, capture.
+3. Petite pièce 2 couleurs ou plus, découper, Imprimer la plaque :
+   vérifier l'attribution parmi les 8, changer une couleur à la
+   main, cocher une option, cliquer **Imprimer**.
+4. L'impression doit partir **sans ouvrir le Preflight** : surveiller
+   chargement initial, échanges ACE visibles, miniature sur l'écran
+   d'origine, nom « Snapmaker U1 », option choisie bien appliquée.
+5. Dire ce qui diffère, avec capture touche/fenêtre/écran. En cas de
+   refus avant envoi, dire si le secours confirmation a été proposé.
 
-> ⚠️ **Projet indépendant et non officiel**, non affilié à Snapmaker, Anycubic
-> ou OrcaSlicer. Les noms cités le sont pour la compatibilité et les crédits.
+Rien n'est « réglé » avant ce test réel, puis Head 7 et Normal 4.
+Non officiel, non affilié à Snapmaker. AGPL-3.0, crédits dans
+`NOTICE-MULTIACE.md`. Aucune donnée personnelle dans ce paquet.
 
-### ✨ Fonctions (rev9)
+## Rev5 — onglet MultiACE (demande Fabrice 2026-12-29)
 
-| Installation | Filaments dans Préparer |
-|---|---|
-| **Normal** (sans ACE) | **4** têtes d'origine |
-| **Multi** — 1 / 2 / 3 / 4 ACE | **4 / 8 / 12 / 16** |
-| **Head** — 1 / 2 / 3 / 4 ACE | **7 / 10 / 13 / 16** (chargeurs d'origine inclus) |
-
-- 🎨 **Synchro exacte** : Préparer reçoit **exactement les bobines présentes**
-  selon votre installation — rien en plus, rien en moins. Sans projet, synchro
-  directe de toutes les bobines ; avec projet, fenêtre d'attribution des
-  couleurs présentes sur le plateau.
-- 🖼️ **Miniature avant et après découpage, plateau par plateau** : le modèle
-  du plateau choisi s'affiche avant même de découper, et se **recolore en
-  direct** quand vous changez une bobine. Après découpage, la miniature réelle
-  du G-code reste prioritaire.
-- 🪟 **Fenêtres entières, sans défilement** dans le cas courant (8 couleurs
-  sur portable 1366×768, toutes échelles) : Sync et Impression tiennent d'un
-  seul bloc, boutons toujours visibles.
-- 🚀 **Impression directe sans Preflight** : découper → **Imprimer la plaque**
-  → choisissez la bobine de chaque couleur de l'objet parmi **toutes** vos
-  bobines → options **Nivellement / Dynamic flow / Timelapse** → **Imprimer**.
-  Une **barre de progression** suit la préparation et l'envoi (pourcentage
-  réel), puis la fenêtre se ferme toute seule quand l'impression démarre.
-  Annulation possible avant l'envoi ; en cas d'échec, message clair sur la
-  page et secours « confirmation Preflight » proposé.
-- 🔄 **Échanges ACE automatiques** pendant l'impression, comme l'origine.
-- 🗂️ **Onglet MultiACE** : la vraie page MultiACE de votre imprimante, telle
-  quelle, dans le trancheur.
-- 📺 **Onglet Appareil** : page d'origine intacte (caméra, contrôles) avec un
-  **panneau ACE** à côté — bobines aux vraies couleurs selon votre
-  installation, cadre vert = bobine chargée, seule la bobine qui imprime
-  vraiment tourne ; clic sur une bobine pour couleur/matière/poids, charger,
-  décharger, sécher.
-- 🌈 **Full Spectrum d'origine Snapmaker** gardé tel quel.
-- 🏠 Installation **séparée** : ne remplace ni Snapmaker Orca ni sa
-  configuration. Aucun réglage firmware ou multiACE n'est touché, hors les
-  options de lancement que vous cochez.
-
-<p align="center">
-  <img src="images/preview-sync.png" alt="Aperçu illustré de la fenêtre MultiACE Sync" width="49%">
-  <img src="images/preview-print.png" alt="Aperçu illustré de la page Imprimer" width="49%">
-</p>
-<p align="center">
-  <img src="images/preview-device.png" alt="Aperçu illustré de l'onglet Appareil avec panneau ACE" width="70%">
-</p>
-
-> Les visuels ci-dessus sont des **aperçus illustrés** du fonctionnement,
-> pas des captures d'écran.
-
-### 📥 Téléchargement et installation (Windows)
-
-Dans la **Release** de ce dépôt :
-
-| Fichier | Pour qui |
-|---|---|
-| `SnapMultiACE-U1-Slicer-rev9_Windows_Installer.exe` | Installation classique (recommandé) |
-| `SnapMultiACE-U1-Slicer-rev9_Windows-x64-portable.zip` | Version portable, sans installation |
-| `SnapMultiACE-rev9-source.zip` | Code source (patch + overlay + tests) |
-| `SHA256SUMS.txt` | Empreintes de vérification |
-
-1. Téléchargez l'installeur et lancez-le. Il s'installe **à côté** de
-   Snapmaker Orca, sans le remplacer.
-2. **SmartScreen** : le programme n'étant pas signé, Windows peut afficher
-   « Windows a protégé votre ordinateur ». Cliquez sur **Informations
-   complémentaires** puis **Exécuter quand même** — seulement si vous avez
-   téléchargé le fichier depuis cette Release. Vérifiez au besoin
-   l'empreinte SHA256 avec `SHA256SUMS.txt`.
-3. Au premier lancement, choisissez le profil **Snapmaker U1** et saisissez
-   l'adresse de **votre** imprimante (réseau local ou Tailscale). Aucune
-   adresse n'est intégrée au programme : chacun configure sa propre machine.
-
-### ✅ Prérequis
-
-- Une **Snapmaker U1** sous firmware **paxx12**, avec **multiACE** installé
-  sur l'imprimante (pour les modes Multi/Head ; le mode Normal 4 têtes
-  fonctionne sans ACE).
-- **Windows x64**. Aucune version Mac pour le moment : elle n'a pas été
-  testée sur un vrai Mac, donc elle n'est pas proposée.
-- Première impression : petite pièce, surveillée, comme toujours avec un
-  nouveau trancheur.
-
-### 🔒 Vie privée
-
-Aucune donnée personnelle dans ce programme : ni adresse IP, ni identifiant,
-ni clé. L'adresse de l'imprimante que vous saisissez reste sur votre PC et
-n'est utilisée que pour parler à votre U1 sur votre réseau (local ou
-Tailscale). Aucun compte, aucun envoi vers un service tiers.
-
-### 🙏 Crédits
-
-- **Snapmaker** — Snapmaker Orca (base 2.4.3, Full Spectrum) et la U1.
-- **OrcaSlicer** (et Bambu Studio / PrusaSlicer / Slic3r avant lui).
-- **decay71** — multiACE côté imprimante.
-- **paxx12** — firmware de la U1.
-- Logique Preflight d'origine : **Dragg30000** (MultiACE Bridge, GPL-3.0),
-  pour l'historique du projet MultiACE U1.
- - **Bruno** (@Brunofly51) — merci pour les tests du slicer et sa participation.
-
-### 📄 Licence
-
-**AGPL-3.0** — voir [`LICENSE`](LICENSE) et [`NOTICE.md`](NOTICE.md).
-Le code source de cette version est dans `SnapMultiACE-rev9-source.zip`
-(patch sur Snapmaker Orca 2.4.3 + fichiers overlay + tests) et dans ce dépôt.
-
----
-
-## 🇬🇧 English
-
-### What is it?
-
-**SnapMultiACE U1 Slicer** is a complete slicer for the **Snapmaker U1**
-with **MultiACE**, built on **Snapmaker Orca 2.4.3** (the original Full
-Spectrum is kept as is). MultiACE is built **into the program**, with no
-plugin: the real colours of your ACE spools land in **Prepare**, and
-**Print** starts directly, with no Preflight confirmation step.
-
-> ⚠️ **Independent, unofficial project**, not affiliated with Snapmaker,
-> Anycubic or OrcaSlicer. Names are mentioned for compatibility and credits
-> only.
-
-### ✨ Features (rev9)
-
-| Setup | Filaments in Prepare |
-|---|---|
-| **Normal** (no ACE) | **4** stock toolheads |
-| **Multi** — 1 / 2 / 3 / 4 ACE | **4 / 8 / 12 / 16** |
-| **Head** — 1 / 2 / 3 / 4 ACE | **7 / 10 / 13 / 16** (stock feeders included) |
-
-- 🎨 **Exact sync**: Prepare receives **exactly the spools present** for your
-  setup — nothing extra, nothing missing. With no project open, all spools
-  sync directly; with a project, an assignment window covers the colours
-  present on the plate.
-- 🖼️ **Thumbnail before and after slicing, plate by plate**: the selected
-  plate's model is shown even before slicing, and it **recolours live** when
-  you change a spool. After slicing, the real G-code thumbnail takes over.
-- 🪟 **Whole windows, no scrolling** in the common case (8 colours on a
-  1366×768 laptop at any scaling): Sync and Print fit in a single block,
-  with buttons always visible.
-- 🚀 **Direct printing, no Preflight**: slice → **Print plate** → pick the
-  spool for each colour on the object from **all** your spools → **Bed
-  levelling / Dynamic flow / Timelapse** options → **Print**. A **progress
-  bar** follows preparation and upload (real percentage), then the window
-  closes by itself once printing starts. Cancel is available before the
-  upload; on failure you get a clear message on the page and a Preflight
-  confirmation fallback.
-- 🔄 **Automatic ACE swaps** during printing, as in the original system.
-- 🗂️ **MultiACE tab**: your printer's real MultiACE page, as is, inside the
-  slicer.
-- 📺 **Device tab**: the original page untouched (camera, controls) with an
-  **ACE panel** beside it — spools in their real colours for your setup,
-  green frame = loaded spool, only the spool actually printing spins; click
-  a spool for colour/material/weight, load, unload and drying.
-- 🌈 **Original Snapmaker Full Spectrum** kept as is.
-- 🏠 **Separate install**: it replaces neither Snapmaker Orca nor its
-  configuration. No firmware or multiACE setting is touched, apart from the
-  launch options you tick yourself.
-
-<p align="center">
-  <img src="images/preview-sync.png" alt="Illustrated preview of the MultiACE Sync window" width="49%">
-  <img src="images/preview-print.png" alt="Illustrated preview of the Print page" width="49%">
-</p>
-<p align="center">
-  <img src="images/preview-device.png" alt="Illustrated preview of the Device tab with the ACE panel" width="70%">
-</p>
-
-> The visuals above are **illustrated previews** of how it works,
-> not screenshots.
-
-### 📥 Download and install (Windows)
-
-From this repository's **Release**:
-
-| File | Who it is for |
-|---|---|
-| `SnapMultiACE-U1-Slicer-rev9_Windows_Installer.exe` | Standard install (recommended) |
-| `SnapMultiACE-U1-Slicer-rev9_Windows-x64-portable.zip` | Portable build, no install |
-| `SnapMultiACE-rev9-source.zip` | Source code (patch + overlay + tests) |
-| `SHA256SUMS.txt` | Verification hashes |
-
-1. Download the installer and run it. It installs **alongside** Snapmaker
-   Orca, without replacing it.
-2. **SmartScreen**: the program is unsigned, so Windows may show "Windows
-   protected your PC". Click **More info**, then **Run anyway** — only if you
-   downloaded the file from this Release. You can verify the SHA256 hash
-   against `SHA256SUMS.txt`.
-3. On first launch, pick the **Snapmaker U1** profile and enter **your**
-   printer's address (local network or Tailscale). No address is built into
-   the program: everyone configures their own machine.
-
-### ✅ Requirements
-
-- A **Snapmaker U1** running the **paxx12** firmware, with **multiACE**
-  installed on the printer (for Multi/Head modes; Normal 4-toolhead mode
-  works without an ACE).
-- **Windows x64**. No Mac build for now: it has not been tested on a real
-  Mac, so it is not offered.
-- First print: a small part, supervised, as always with a new slicer.
-
-### 🔒 Privacy
-
-No personal data in this program: no IP address, no account, no key. The
-printer address you enter stays on your PC and is only used to talk to your
-U1 on your own network (local or Tailscale). No account, nothing sent to a
-third-party service.
-
-### 🙏 Credits
-
-- **Snapmaker** — Snapmaker Orca (2.4.3 base, Full Spectrum) and the U1.
-- **OrcaSlicer** (and Bambu Studio / PrusaSlicer / Slic3r before it).
-- **decay71** — multiACE on the printer side.
-- **paxx12** — U1 firmware.
-- Original Preflight logic: **Dragg30000** (MultiACE Bridge, GPL-3.0), from
-  the MultiACE U1 project history.
- - **Bruno** (@Brunofly51) — thanks for testing the slicer and for his contributions. 
-
-### 📄 Licence
-
-**AGPL-3.0** — see [`LICENSE`](LICENSE) and [`NOTICE.md`](NOTICE.md).
-The source code for this version is in `SnapMultiACE-rev9-source.zip`
-(patch against Snapmaker Orca 2.4.3 + overlay files + tests) and in this
-repository.
+- Onglet **MultiACE** en haut, juste à côté de **Projet**, affichant le
+  site MultiACE d'origine de l'imprimante tel quel
+  (`http://<adresse U1>/multiace/`, même origine que
+  `/multiace/api/state`), dans une deuxième vue web du type de
+  l'onglet Appareil. Chargement au premier clic seulement, boutons
+  **Recharger** et **Changer d'adresse**, message clair si adresse
+  non configurée, imprimante injoignable ou autre imprimante que la
+  Snapmaker U1 (onglet visible, rien chargé alors).
+- Même adresse mémorisée et même garde réseau local/Tailscale que
+  MultiACE Sync et l'impression directe. Nous ne touchons aucun
+  réglage multiACE : l'utilisateur agit dans la page d'origine.
+- Basé sur rev4 (fenêtre Sync incluse, impression directe intacte).
+- À prouver en vrai : onglet visible à côté de Projet, page
+  d'origine affichée et utilisable, rechargement, adresse changée,
+  message si U1 éteinte, autre imprimante sans chargement.

@@ -1,257 +1,902 @@
-<p align="center">
-  <img src="images/hero.png" alt="SnapMultiACE U1 Slicer rev9" width="100%">
-</p>
+# MultiACE U1 Snapmaker Test Etape 3 — lancement direct sans Preflight
 
-<h1 align="center">SnapMultiACE U1 Slicer — rev9</h1>
+Copie du README de la branche test, embarquée dans l'arbre compilé.
+Test non officiel, base Snapmaker Orca 2.4.3, aucun plugin.
+Bouton « MultiACE Sync » dans Préparer, attribution toutes voies,
+options Nivellement / Dynamic flow / Timelapse, puis Imprimer lance
+directement sans confirmation Preflight : l'aide embarquée exécute
+localement le code Preflight de l'imprimante (lecture seule,
+vérifié statiquement), comme le chemin prouvé MultiACE U1 Pro.
+Échanges ACE automatiques, miniature écran d'origine, secours
+confirmation étape 2 si le direct refuse avant envoi.
+Rev1 (2026-12-29) : tous les chemins Imprimer de la U1 (bouton
+principal, menu Print, Print all, raccourci) ouvrent la fenêtre
+MultiACE avec toutes les voies synchronisées ; avant, le bouton
+principal ouvrait la page d'origine Print Preprocessing limitée
+aux 4 têtes/palette. Page d'origine gardée pour les autres
+imprimantes, l'export et l'envoi sans impression.
+Non affilié à Snapmaker. Voir NOTICE-MULTIACE.md.
+Rev2 (2026-12-29) : fenêtre d'impression refaite comme la page
+d'origine (cartes Modèle / Imprimante / Choisir les bobines /
+Options, gros bouton bleu Imprimer), vraies couleurs en pastilles
+pour chaque filament et chaque bobine du menu, plus de codes
+hexadécimaux. Affichage seulement : attribution, options et
+lancement direct inchangés.
+Rev3 (2026-12-29) : page entière comme l'originale Print
+Preprocessing (Modèle avec miniature à gauche, Imprimante,
+cartes filaments horizontales, options à droite, gros bouton
+Imprimer). Seuls les filaments réellement utilisés sur la plaque
+découpée sont affichés et comptés (volumes du résultat de
+tranchage ; 1 couleur = 1 carte), choix parmi toutes les voies.
+Miniature réelle de la plaque (en-tête G-code) recolorée
+entièrement et en direct quand on change une bobine, ombres et
+reflets gardés, fond inchangé. Indices d'origine préservés :
+les filaments non utilisés ne décalent rien dans le lancement
+direct.
+Rev4 (2026-12-29) : la fenêtre d'origine « Sync Filament
+Information » est remplacée, pour la Snapmaker U1 seulement, par
+notre fenêtre Sync même présentation (Match Mapping / Direct
+Override, Source Filament, Printer Filament, Original Model /
+Mapped Model, navigation plaques, Sync Now). Cartes Source =
+seulement les couleurs présentes/utilisées sur la plaque choisie
+(volumes du tranchage, repli toutes couleurs si non découpée) ;
+menus Printer = bobines présentes sur l'imprimante, toutes voies
+ACE et feeders Head, vraies couleurs. Match Mapping écrit
+couleur/matière/identité des lignes montrées seulement, annulation
+sans changement, rollback si échec ; Direct Override = palette
+devient toutes les bobines présentes, manuels/hors ACE gardés.
+Miniature réelle recolorée entièrement en direct. Le bouton
+MultiACE Sync ouvre la même fenêtre. Autres imprimantes : fenêtre
+d'origine inchangée. Limites : preset filament non renommé par
+Match Mapping (couleur/matière/identité écrites), miniature
+seulement si la plaque est découpée.
 
-<p align="center">
-  <b>Toutes vos bobines ACE dans Préparer, impression directe sans Preflight.</b><br>
-  <b>All your ACE spools in Prepare, direct printing with no Preflight step.</b>
-</p>
+## Rev5 — onglet MultiACE (demande Fabrice 2026-12-29)
 
-<p align="center">
-  🇫🇷 <a href="#-français">Français</a> &nbsp;•&nbsp; 🇬🇧 <a href="#-english">English</a>
-</p>
+- Onglet **MultiACE** en haut, juste à côté de **Projet**, affichant le
+  site MultiACE d'origine de l'imprimante tel quel
+  (`http://<adresse U1>/multiace/`, même origine que
+  `/multiace/api/state`), dans une deuxième vue web du type de
+  l'onglet Appareil. Chargement au premier clic seulement, boutons
+  **Recharger** et **Changer d'adresse**, message clair si adresse
+  non configurée, imprimante injoignable ou autre imprimante que la
+  Snapmaker U1 (onglet visible, rien chargé alors).
+- Même adresse mémorisée et même garde réseau local/Tailscale que
+  MultiACE Sync et l'impression directe. Nous ne touchons aucun
+  réglage multiACE : l'utilisateur agit dans la page d'origine.
+- Basé sur rev4 (fenêtre Sync incluse, impression directe intacte).
+- À prouver en vrai : onglet visible à côté de Projet, page
+  d'origine affichée et utilisable, rechargement, adresse changée,
+  message si U1 éteinte, autre imprimante sans chargement.
 
-<p align="center">
-  <img alt="Windows" src="https://img.shields.io/badge/Windows-x64-0078D4">
-  <img alt="Base" src="https://img.shields.io/badge/Base-Snapmaker%20Orca%202.4.3-10B981">
-  <img alt="Licence" src="https://img.shields.io/badge/Licence-AGPL--3.0-blue">
-  <img alt="Unofficial" src="https://img.shields.io/badge/Projet-non%20officiel-orange">
-</p>
+## Rev6 — page d'impression verticale comme l'originale (2026-12-29)
 
----
+- Page d'impression **verticale en hauteur** comme l'originale Print
+  Preprocessing (correction Fabrice : « C'est en hauteur l'original »),
+  de haut en bas : Model Information (miniature réelle recolorée
+  entièrement au changement de bobine, plaque, temps, matière),
+  Select Printer (visuel U1, nom, mode/voies), Configure Filaments
+  (cartes des seules couleurs présentes sur l'objet, bande matière/
+  grammes, pastille numéro, menu choix parmi toutes les voies
+  ACE/feeders, grille 4 par rangée, défilement si beaucoup de cartes),
+  Print Preferences (Nivellement / Dynamic flow / Timelapse), gros
+  bouton bleu Imprimer en bas, Annuler à côté.
+- Disposition seulement : attribution, options, lancement direct,
+  fenêtre Sync rev4 et onglet MultiACE rev5 inchangés.
+- À prouver en vrai : page verticale lisible sans chevauchement,
+  1 couleur = 1 carte, multicolore = cartes des couleurs présentes,
+  miniature recolorée, lancement direct petite pièce surveillée.
 
-## 🇫🇷 Français
+## Rev7 — Sync sans/avec projet, fenêtres entières, recoloration complète (2026-12-29)
 
-### C'est quoi ?
+Retours réels Fabrice (photos portable, projet Loup) : sans projet la
+fenêtre Sync s'ouvrait sans rien actualiser et mal visible ; avec
+projet elle marchait mais coupée ; page impression coupée aussi
+(miniature en haut, carte filament 4 à droite, options invisibles) ;
+recoloration miniature partielle.
 
-**SnapMultiACE U1 Slicer** est un trancheur complet pour la **Snapmaker U1**
-avec **MultiACE**, construit sur la base **Snapmaker Orca 2.4.3** (Full Spectrum
-d'origine gardé tel quel). MultiACE est intégré **dans le logiciel**, sans plugin :
-les vraies couleurs de vos bobines ACE arrivent dans **Préparer**, et
-**Imprimer** lance directement, sans l'étape de confirmation Preflight.
+- **Sync comme avant, jamais bloqué** : sans projet préparé (aucun
+  objet sur une plaque), synchro directe de toutes les bobines
+  présentes dans Préparer selon l'installation (8 en Multi 2 ACE),
+  sans fenêtre d'attribution. Avec projet préparé : fenêtre
+  d'attribution sur les couleurs présentes, menus toutes bobines,
+  Sync Now. Bouton d'origine et bouton MultiACE Sync : même routage.
+- **Fenêtres Sync et Impression entières** : taille plafonnée à la
+  zone écran utile (barre des tâches exclue) quelle que soit la
+  résolution / l'échelle DPI, centrées dans cette zone, rien coupé
+  haut/bas/côtés. Onglets/statut et boutons Sync Now/Annuler (Sync),
+  Imprimer/Annuler (impression) toujours visibles hors défilement ;
+  seul le milieu défile (barre visible). Cartes en 4/3/2 colonnes
+  selon la largeur, menus à largeur adaptée, miniature entière,
+  visuels compacts sur écran bas, options Nivellement / Dynamic
+  flow / Timelapse en une rangée. Textes/cartes/menus plus gros et
+  contrastés ; plaque non découpée = message clair au lieu des
+  grands carrés noirs Original/Mapped.
+- **Actualisation** : état imprimante et couleurs projet relus à
+  l'ouverture (bandeau de statut mode/bobines/couleurs), bouton
+  **Actualiser** relit les deux sans fermer la fenêtre.
+- **Recoloration miniature complète** (impression + Sync Mapped) :
+  chaque zone de chaque filament présent prend la couleur choisie —
+  plat, ombre profonde, reflet, bords anti-aliasés, blanc/beige/
+  gris/noir, couleurs proches (rouge/orange, bleu/turquoise) —
+  fond transparent et plateau intacts. Prouvé sur image synthétique
+  multi-couleurs (tests), à confirmer sur le Loup réel.
+- Inchangés : page impression verticale rev6 (logique), onglet
+  MultiACE rev5, lancement direct, attribution, options.
+- À prouver en vrai : sans projet = 8 couleurs synchronisées sans
+  fenêtre ; avec Loup = fenêtre entière visible, Sync Now visible,
+  page impression entière (miniature, 4 cartes, options, Imprimer),
+  chaque couleur modifiée change toute sa zone sur la miniature.
 
-> ⚠️ **Projet indépendant et non officiel**, non affilié à Snapmaker, Anycubic
-> ou OrcaSlicer. Les noms cités le sont pour la compatibilité et les crédits.
+## Rev8 — fenêtres en un seul bloc + panneau ACE Appareil (2026-12-29)
 
-### ✨ Fonctions (rev9)
+Retours réels Fabrice : rev7 parfaite (direct, changements de
+bobines, fenêtres), mais il veut les deux fenêtres Sync et
+Impression d'un seul bloc entièrement visible sur son portable,
+sans défilement dans le cas courant ; puis l'onglet Appareil.
 
-| Installation | Filaments dans Préparer |
-|---|---|
-| **Normal** (sans ACE) | **4** têtes d'origine |
-| **Multi** — 1 / 2 / 3 / 4 ACE | **4 / 8 / 12 / 16** |
-| **Head** — 1 / 2 / 3 / 4 ACE | **7 / 10 / 13 / 16** (chargeurs d'origine inclus) |
+- **Un seul bloc, sans défilement (cas courant)** : plan compact
+  calculé selon écran / DPI / nombre de couleurs
+  (`sync_compact_plan` / `print_compact_plan`, tests matrice
+  portable 1366×768 à 100/125/150 % et 1920×1080, 1/4/8/16
+  couleurs). Sync : cartes à gauche, Original/Mapped + navigation
+  plaque à droite, même rangée. Impression : Modèle à gauche,
+  Imprimante + options à droite, cartes compactes dessous,
+  Imprimer toujours visible. Miniature/cartes/boutons réduits
+  intelligemment par paliers lisibles ; défilement seulement en
+  secours (petit écran / beaucoup de couleurs), fenêtre jamais
+  coupée. Attribution, options, lancement direct inchangés
+  (en-tête direct et runner identiques à rev7, vérifié par diff).
+- **Appareil : limite précise + alternative sûre**. La page
+  Appareil U1 d'origine est une page web Flutter compilée
+  (`flutter_web/device_control`) qui remplit tout l'onglet : il
+  n'y a aucun widget natif « 4 têtes » à remplacer, et masquer
+  ses filaments exigerait de bricoler le JavaScript Flutter
+  compilé (fragile, touche à l'origine) — refusé. Alternative
+  livrée : panneau ACE natif ancré à droite de l'onglet
+  Appareil, page d'origine intacte à gauche (caméra, contrôles,
+  tâche d'impression inchangés, juste plus étroite), composition
+  de l'aperçu validé. Les 4 têtes d'origine restent donc aussi
+  visibles dans la page web : duplication assumée et dite, pas
+  un remplacement littéral.
+- Panneau ACE suivant l'installation : Normal 4 têtes d'origine,
+  Multi 4/8/12/16, Head feeders + ACE 7/10/13/16. Bobines aux
+  vraies couleurs sur fond sombre par ACE, cadre vert = chargée,
+  seule la bobine qui imprime vraiment tourne (« En action »,
+  rien ne tourne à l'arrêt ou si inconnu). Clic bobine :
+  couleur/matière/poids (étiquette slot-override + poids bobine
+  liée), Charger (tête câblée seulement), Décharger, Sécher /
+  Arrêter séchage — contrôles multiACE d'origine, confirmation
+  explicite, avertissement si impression en cours, aucun réglage
+  decay71 touché. Feeders/Normal : pas d'étiquette ACE, note
+  claire (réglage sur l'écran d'origine). État relu légèrement :
+  seulement onglet Appareil affiché, toutes les 5 s, une lecture
+  à la fois. Panneau masqué pour toute autre imprimante que la
+  Snapmaker U1 (page d'origine pleine largeur alors).
+- Isolé : Préparer / Sync / Imprimer / direct validés rev7 non
+  touchés hors disposition des deux fenêtres.
+- À prouver en vrai : Sync et Impression entières sans défilement
+  sur le portable de Fabrice (4 et 8 couleurs), panneau Appareil
+  visible à côté de la caméra, 8 bobines Multi, bobine active qui
+  tourne pendant une impression, clic modifier/charger/décharger/
+  sécher sur petite pièce surveillée, retour onglet = état relu.
+- **Correctif crash avant découpage (retour réel 19 h 51)** :
+  affecter les couleurs avant de découper crashait, découper puis
+  Sync marchait. Cause : plaque non découpée = toutes les couleurs
+  du projet montrées ; avec plus de couleurs que de bobines,
+  l'affectation automatique levait une exception non rattrapée.
+  Corrigé : plus aucun crash (couleurs en trop sans présélection,
+  message clair, Direct Override disponible), couleur illisible
+  tolérée, gardes d'indices dans la fenêtre, Sync Now refuse
+  proprement si une couleur montrée n'a pas de bobine, annulation
+  sans écriture. Parcours après découpage inchangé. Tests hors
+  ligne : non découpé Match/Direct, changement de menu, Sync Now
+  8/8, refus propre 12 couleurs/8 bobines, annulation, découpé.
+- **Correctif compilation rev8 (échec MSVC Plater.cpp)** : le plan
+  compact rev8 de la fenêtre Sync s'appelait `plan`, comme le
+  `SyncPlan plan` Match Mapping déjà présent plus bas dans la même
+  fonction : redéfinition, puis erreurs en cascade (`apply` /
+  `reason` / `rows` absents de `CompactPlan`, `show_error`).
+  Corrigé en renommant le plan compact en `layout` dans les deux
+  fenêtres Sync et Impression (déclarations + usages, aucun
+  comportement changé) ; le `SyncPlan plan` d'origine est intact.
+  Audit des déclarations du code ajouté : aucune autre
+  redéclaration dans une même portée. À prouver : compilation
+  Windows complète, puis test réel rev8 ci-dessus.
 
-- 🎨 **Synchro exacte** : Préparer reçoit **exactement les bobines présentes**
-  selon votre installation — rien en plus, rien en moins. Sans projet, synchro
-  directe de toutes les bobines ; avec projet, fenêtre d'attribution des
-  couleurs présentes sur le plateau.
-- 🖼️ **Miniature avant et après découpage, plateau par plateau** : le modèle
-  du plateau choisi s'affiche avant même de découper, et se **recolore en
-  direct** quand vous changez une bobine. Après découpage, la miniature réelle
-  du G-code reste prioritaire.
-- 🪟 **Fenêtres entières, sans défilement** dans le cas courant (8 couleurs
-  sur portable 1366×768, toutes échelles) : Sync et Impression tiennent d'un
-  seul bloc, boutons toujours visibles.
-- 🚀 **Impression directe sans Preflight** : découper → **Imprimer la plaque**
-  → choisissez la bobine de chaque couleur de l'objet parmi **toutes** vos
-  bobines → options **Nivellement / Dynamic flow / Timelapse** → **Imprimer**.
-  Une **barre de progression** suit la préparation et l'envoi (pourcentage
-  réel), puis la fenêtre se ferme toute seule quand l'impression démarre.
-  Annulation possible avant l'envoi ; en cas d'échec, message clair sur la
-  page et secours « confirmation Preflight » proposé.
-- 🔄 **Échanges ACE automatiques** pendant l'impression, comme l'origine.
-- 🗂️ **Onglet MultiACE** : la vraie page MultiACE de votre imprimante, telle
-  quelle, dans le trancheur.
-- 📺 **Onglet Appareil** : page d'origine intacte (caméra, contrôles) avec un
-  **panneau ACE** à côté — bobines aux vraies couleurs selon votre
-  installation, cadre vert = bobine chargée, seule la bobine qui imprime
-  vraiment tourne ; clic sur une bobine pour couleur/matière/poids, charger,
-  décharger, sécher.
-- 🌈 **Full Spectrum d'origine Snapmaker** gardé tel quel.
-- 🏠 Installation **séparée** : ne remplace ni Snapmaker Orca ni sa
-  configuration. Aucun réglage firmware ou multiACE n'est touché, hors les
-  options de lancement que vous cochez.
+## Rev9 — barre de progression sur la page impression (2026-12-29)
 
-<p align="center">
-  <img src="images/preview-sync.png" alt="Aperçu illustré de la fenêtre MultiACE Sync" width="49%">
-  <img src="images/preview-print.png" alt="Aperçu illustré de la page Imprimer" width="49%">
-</p>
-<p align="center">
-  <img src="images/preview-device.png" alt="Aperçu illustré de l'onglet Appareil avec panneau ACE" width="70%">
-</p>
+Retour réel Fabrice (22 h 23) : au lancement, un message disait de
+ne pas fermer le slicer. Il veut une barre de progression sur la
+page impression, et la fenêtre qui se ferme toute seule une fois
+fini.
 
-> Les visuels ci-dessus sont des **aperçus illustrés** du fonctionnement,
-> pas des captures d'écran.
+- **Page impression gardée ouverte** pendant préparation/envoi :
+  barre de progression + étape en cours en français (Lecture des
+  bobines → Préparation du fichier → Options de lancement → Envoi
+  du fichier à la U1, pourcentage réel en octets → Démarrage de
+  l'impression → Impression lancée). Pourcentage des étapes locales
+  estimé et plafonné sous l'étape suivante ; envoi réel.
+- **Aucun message modal bloquant** : le `wxBusyInfo` synchrone
+  (« ne ferme pas le slicer ») et celui du secours Preflight sont
+  supprimés. Le lancement direct tourne en asynchrone
+  (`wxExecute` async + fichier de progression atomique écrit par
+  l'aide embarquée, relu toutes les 200 ms) ; le secours Preflight
+  tourne sur un fil séparé avec la même barre.
+- **Boutons désactivés proprement** pendant le lancement (menus
+  bobines, options, Imprimer) ; **Annuler seulement avant l'envoi**
+  (drapeau vérifié par l'aide à des points sûrs, dernier point
+  juste avant l'envoi ; une fois l'envoi commencé, Annuler et la
+  croix sont sans effet, l'envoi n'est jamais interrompu donc le
+  résultat n'est jamais rendu inconnu par une annulation).
+- **Succès = fermeture automatique** de la fenêtre (barre à 100 %
+  visible un court instant, aucun message à valider). Secours
+  Preflight envoyé = navigateur ouvert sur la page d'origine puis
+  fermeture automatique aussi.
+- **Échec = message clair sur la page, fenêtre ouverte** :
+  refus avant envoi = erreur en rouge, correction/réessai possible,
+  bouton « Envoyer en confirmation Preflight » proposé sur la page
+  (plus de question modale) ; résultat inconnu = Imprimer reste
+  désactivé (pas de renvoi à l'aveugle), bouton Fermer, vérifier
+  l'écran de la U1 ; annulé avant envoi = page réutilisable.
+- Inchangés : lancement direct validé (même aide, mêmes
+  garde-fous, progression/annulation optionnelles dans le job),
+  fenêtres rev8, panneau Appareil/Device, Sync, onglet MultiACE.
+- À prouver en vrai : barre qui avance par étapes sur petite pièce
+  surveillée, envoi en pourcentage, fenêtre qui se ferme seule au
+  départ, annulation avant envoi (rien lancé), échec propre
+  (U1 occupée) avec fenêtre ouverte, secours Preflight depuis le
+  bouton de la page.
 
-### 📥 Téléchargement et installation (Windows)
+### Rev9, retours réels 22 h 30 / 22 h 32 / 22 h 34
 
-Dans la **Release** de ce dépôt :
+- **Miniature avant découpage, plateau par plateau** (22 h 30 :
+  Sync avant découpe sans miniatures, « on peut pas faire avant
+  découpe, plateau par plateau ») : Original/Mapped affichent le
+  modèle non découpé de la plaque choisie, rendu par la miniature
+  de plaque d'origine (`PartPlate::thumbnail_data`, même source que
+  la fenêtre Sync AMS d'origine, `update_all_plate_thumbnails(false)`
+  seulement si le cache est invalide, aucun tranchage). Navigation
+  plaques = modèle et couleurs de chaque plaque ; cartes = couleurs
+  présentes sur la plaque (`get_extruders`, objets/peinture/support,
+  repli toutes couleurs si illisible) ; Mapped recolorée en direct
+  au changement de bobine. Après découpage, la miniature G-code
+  réelle reste prioritaire, inchangée. Rendu impossible = message
+  clair, jamais de carré noir.
+- **Affichages couleurs réduits, sans défilement à 8 couleurs**
+  (22 h 32, page impression : haut coupé, toujours défilement,
+  « réduit les affichages de couleurs ») : cartes Sync et
+  Impression réduites à une ligne compacte (pastille lisible
+  ≥ 20 + numéro/matière/grammes) au-dessus du menu bobine ; la
+  bande couleur pleine + grosse pastille en double disparaissent.
+  Cause du défilement : le plan compact rev8 sous-estimait la
+  hauteur réelle des cartes et ignorait la barre de titre. Plans
+  rev9 honnêtes (tous les blocs budgétés, recherche palier ×
+  colonnes, largeur et hauteur) : 8 couleurs tiennent sans
+  défilement sur portable 1366×768 à 100/125/150 % et 1920×1080,
+  miniature/options/Imprimer visibles, menus ≥ 30, pastilles ≥ 20.
+  16 couleurs : tient en 125 %, défilement secours seulement en
+  150 %. Note Sync déplacée sous la navigation plaque, note
+  options impression retirée (texte sur les boutons).
+- **Synchro exacte, exactement les bobines présentes** (22 h 34 :
+  « 11 filaments dans Préparer, 8 voies », « il devrait
+  synchroniser que celle que j'ai ») : synchro directe et Direct
+  Override donnent exactement les bobines présentes selon
+  l'installation (Normal 4, Multi 4/8/12/16, Head 7/10/13/16),
+  plus aucun extra projet/manuel conservé. Réduction de palette =
+  confirmation claire (de X à Y, lignes retirées, filaments
+  utilisés remappés ; annuler = rien ne change). Objets utilisant
+  un filament supprimé : remappés proprement vers la bobine
+  présente la plus proche (matière puis couleur) — config
+  objet/volume/plages de couches, peinture MMU, clés
+  support/infill, G-code personnalisé — avant le rafraîchissement
+  qui rognerait la peinture. Filament mixte/virtuel utilisé ou
+  aucune bobine prête : refus clair, palette et objets intacts.
+  Match Mapping inchangé (nombre de lignes gardé).
+- Tests hors ligne verts : plans compacts matrice portable
+  (8 couleurs sans défilement partout), couleurs présentes +
+  retournement miniature plaque, synchro exacte 11 et 16 couleurs
+  projet → 8 exact, déjà-exact sans confirmation, refus mixte et
+  refus sans bobine prête, plus toute la suite rev9 (progression
+  comprise). Patch vérifié applicable proprement sur l'arbre
+  Snapmaker Orca 2.4.3 (`git apply --check`), aucune donnée
+  personnelle. Rien compilé, rien publié.
+- À prouver en vrai : Sync avant découpe sur projet multi-plaques
+  (miniature chaque plaque, Mapped au changement), fenêtres Sync
+  et Impression 8 couleurs entières sans défilement sur le
+  portable, synchro directe projet 11 couleurs → exactement 8
+  après confirmation, objet utilisant une couleur supprimée
+  remappé sans corruption, annulation sans changement.
 
-| Fichier | Pour qui |
-|---|---|
-| `SnapMultiACE-U1-Slicer-rev9_Windows_Installer.exe` | Installation classique (recommandé) |
-| `SnapMultiACE-U1-Slicer-rev9_Windows-x64-portable.zip` | Version portable, sans installation |
-| `SnapMultiACE-rev9-source.zip` | Code source (patch + overlay + tests) |
-| `SHA256SUMS.txt` | Empreintes de vérification |
 
-1. Téléchargez l'installeur et lancez-le. Il s'installe **à côté** de
-   Snapmaker Orca, sans le remplacer.
-2. **SmartScreen** : le programme n'étant pas signé, Windows peut afficher
-   « Windows a protégé votre ordinateur ». Cliquez sur **Informations
-   complémentaires** puis **Exécuter quand même** — seulement si vous avez
-   téléchargé le fichier depuis cette Release. Vérifiez au besoin
-   l'empreinte SHA256 avec `SHA256SUMS.txt`.
-3. Au premier lancement, choisissez le profil **Snapmaker U1** et saisissez
-   l'adresse de **votre** imprimante (réseau local ou Tailscale). Aucune
-   adresse n'est intégrée au programme : chacun configure sa propre machine.
+## Rev10 — Appareil comme l'application Android (2026-12-30)
 
-### ✅ Prérequis
+Demande Fabrice (capture U1 Home) : « Comme application », les deux
+ACE en dessin et l'imprimante en dessin, sans cadres autour,
+imprimante bien au milieu entre les deux ACE, bouton Sécher séparé
+pour chaque ACE, caméra/contrôles d'origine gardés à côté.
 
-- Une **Snapmaker U1** sous firmware **paxx12**, avec **multiACE** installé
-  sur l'imprimante (pour les modes Multi/Head ; le mode Normal 4 têtes
-  fonctionne sans ACE).
-- **Windows x64**. Aucune version Mac pour le moment : elle n'a pas été
-  testée sur un vrai Mac, donc elle n'est pas proposée.
-- Première impression : petite pièce, surveillée, comme toujours avec un
-  nouveau trancheur.
+- **Présentation Android exacte portée** (MultiAceProLiveView /
+  AcePhotoView, composition virtuelle 945 px mise à l'échelle du
+  panneau élargi à 540 DIP) : fond sombre studio, ACE 1/2 côte à
+  côte en haut en photo (`ace_photo.jpg`, même image que
+  l'application, marque de la photo masquée comme Android),
+  bobines opaques aux vraies couleurs sur les compartiments
+  (mêmes fractions AcePhotoLogic), pilule ACE avec température
+  (et humidité si connue), étiquettes T1-T4 / 1-4 + matière
+  (+ grammes si connus), languette orange + LED verte si chargée,
+  cadre orange + pilule « En action » + raies qui défilent
+  **seulement** sur la bobine qui imprime vraiment, chemins
+  filaments des bobines chargées vers leurs têtes (points animés
+  sur l'active), imprimante U1 blanche en dessin centrée dessous
+  entre les deux ACE (`u1_printer.png`, conversion sans perte de
+  `u1_photo.webp` Android, même image), badges T1-T4, carte tête
+  blanche « T·matière » en action, pilule « Impression · T en
+  action · matière », pastilles T·matière en bas aux vraies
+  couleurs. **Aucun cadre ni carte bordée autour de l'imprimante
+  ni des ACE** : dessins directs sur le fond sombre.
+- **Suivant l'installation** : Multi 1 ACE centré, 2 côte à côte,
+  3/4 en deux rangées (placements Android) ; Head = bobines
+  d'origine verticales à gauche, ACE à droite ; Normal = 4
+  bobines d'origine verticales + imprimante. Clic bobine =
+  modifier/charger/décharger comme rev8/rev9.
+- **Sécher séparé par ACE** : rangée sous chaque ACE (état
+  « ♨ Séchage : en cours · °C/cible · reste », arrêté ou inconnu,
+  rien inventé) + bouton **Sécher/Arrêter** propre à cet ACE,
+  parcours Android (température 45/50/55 °C, durée 2/4/6 h,
+  confirmation explicite, arrêt par ACE), commandes d'origine
+  `ACE_DRY` / `ACE_STOP_DRYING` seulement, aucun réglage decay71
+  touché. Le bouton Sécher disparaît du dialogue bobine.
+- Inchangés : page Appareil d'origine à gauche (caméra, contrôles,
+  tâche, juste plus étroite ; ses 4 têtes restent visibles, limite
+  rev8 dite), Sync, fenêtres rev9, impression directe, onglet
+  MultiACE. Images : `overlay/resources/multiace/ace_photo.jpg`
+  (copie identique de l'asset Android) et `u1_printer.png`
+  (depuis `u1_photo.webp` Android) ; aucune image Mehran.
+- À prouver en vrai : ACE 1/2 côte à côte + U1 centrée dessous
+  sans cadres à côté de la caméra, températures, bobine active
+  encadrée qui tourne seule, chemins filaments, Sécher ACE 1 puis
+  Arrêter, Sécher ACE 2 indépendant, clic bobine, Head/Normal.
 
-### 🔒 Vie privée
+## Rev11 — Envoyer sans imprimer, en attente (2026-12-30)
 
-Aucune donnée personnelle dans ce programme : ni adresse IP, ni identifiant,
-ni clé. L'adresse de l'imprimante que vous saisissez reste sur votre PC et
-n'est utilisée que pour parler à votre U1 sur votre réseau (local ou
-Tailscale). Aucun compte, aucun envoi vers un service tiers.
+Demande Fabrice : ajouter « envoyer sans imprimer, en attente ».
 
-### 🙏 Crédits
+- **Bouton « Envoyer sans imprimer »** sur la page impression, à
+  côté du gros bouton bleu **Imprimer** (même rangée, aucune
+  hauteur ajoutée ; le bouton secours Preflight le remplace quand
+  il apparaît, la fenêtre rev9 reste entière sans défilement).
+- **Même préparation que l'impression directe** : attribution des
+  bobines choisie (Multi/Head/Normal, toutes voies), options
+  Nivellement / Dynamic flow / Timelapse gardées **dans le fichier
+  préparé** (ligne d'options explicite même si tout est décoché,
+  pour que ce soient ces options-là au lancement plus tard), échanges
+  ACE écrits par le code de l'imprimante comme en direct, miniature
+  gardée (.ufp + miniature pour les gros fichiers comme en direct).
+- **Envoi Moonraker `print=false`** : le fichier préparé arrive sur
+  la U1 et y reste **en attente, aucun démarrage**. On le lance
+  ensuite depuis l'écran de l'imprimante ou Fluidd. Si la U1
+  répondait qu'elle l'a lancé ou mis en file automatique, c'est
+  signalé comme erreur, jamais comme succès.
+- **Imprimante occupée acceptée** : envoyer le fichier suivant
+  pendant qu'une impression tourne est le but ; aucune préférence
+  de lancement n'est envoyée à l'imprimante dans ce mode (l'état
+  actuel / l'impression en cours n'est pas touché), les options
+  sont dans le fichier.
+- **Barre de progression rev9 gardée** : lecture bobines →
+  préparation → envoi en pourcentage réel → mise en attente →
+  message clair « Envoyé sans imprimer : « nom » en attente sur la
+  U1, lance-le depuis son écran ou Fluidd » à 100 %, puis
+  **fermeture automatique** de la fenêtre. Annulation seulement
+  avant l'envoi, comme en direct. Échec avant envoi = message sur
+  la page ouverte, réessai possible (pas de secours Preflight :
+  il perdrait l'attribution choisie). Envoi interrompu = pas de
+  renvoi à l'aveugle, vérifier les fichiers sur l'écran.
+- **Impression directe rev9/rev10 inchangée** : Imprimer reste le
+  lancement direct validé (`print=true`, refus si occupée,
+  préférences envoyées, secours Preflight après refus avant envoi).
+- À prouver en vrai : bouton visible à côté d'Imprimer sans
+  fenêtre coupée, envoi petite pièce surveillée U1 libre (rien ne
+  démarre, fichier visible en attente, lancement depuis l'écran
+  avec bons échanges ACE et options), envoi pendant une impression
+  (l'impression en cours inchangée, fichier en attente après),
+  gros fichier .ufp en attente avec miniature, annulation avant
+  envoi, Head et Normal.
 
-- **Snapmaker** — Snapmaker Orca (base 2.4.3, Full Spectrum) et la U1.
-- **OrcaSlicer** (et Bambu Studio / PrusaSlicer / Slic3r avant lui).
-- **decay71** — multiACE côté imprimante.
-- **paxx12** — firmware de la U1.
-- Logique Preflight d'origine : **Dragg30000** (MultiACE Bridge, GPL-3.0),
-  pour l'historique du projet MultiACE U1.
+## Rev12 — Reconnecter dans Select Printer + image U1 (2026-12-30)
 
-### 📄 Licence
+Demandes Fabrice (capture page impression, Select Printer
+Snapmaker U1 Mode Head 7 voies) : pouvoir reconnecter
+l'imprimante si elle se déconnecte, et photo/dessin Snapmaker U1
+dans Select Printer à la place de l'icône, même image que
+l'application Android, sans cadre.
 
-**AGPL-3.0** — voir [`LICENSE`](LICENSE) et [`NOTICE.md`](NOTICE.md).
-Le code source de cette version est dans `SnapMultiACE-rev9-source.zip`
-(patch sur Snapmaker Orca 2.4.3 + fichiers overlay + tests) et dans ce dépôt.
+- **État clair dans Select Printer** : « ● Connectée · Mode Head ·
+  7 voies » en vert, « ○ Déconnectée · Mode Head · 7 voies » en
+  rouge, « ◌ Reconnexion… », ou connectée avec trop peu de voies
+  pour la plaque. Bouton **Reconnecter** dans la même rangée (aucune
+  hauteur ajoutée, fenêtre rev9 toujours entière) : discret
+  blanc/gris si connectée (retest/resynchro manuelle), orange gras
+  bien visible si déconnectée ou voies insuffisantes.
+- **Reconnecter** relit l'adresse configurée (notre
+  `multiace/printer_host`, sinon `print_host` du preset ; garde
+  réseau local/Tailscale inchangée, demande l'adresse seulement si
+  celle configurée est refusée), reteste multiACE/imprimante en
+  **lecture seule** (`GET /multiace/api/state`, livedata,
+  `print_task_config` en Head — exactement les lectures de
+  l'ouverture), puis resynchronise mode et voies dans **tous les
+  menus bobines** (vraies couleurs relues, miniature recolorée).
+  Les bobines choisies dans les menus sont gardées par identité de
+  voie (ACE n°/slot, feeder T) même si leur couleur a changé ou si
+  l'adresse passe du réseau local à Tailscale ; une voie disparue
+  (mode changé, ACE débranché) est réattribuée proprement, jamais
+  deux fois la même bobine (rev13 : un doublon choisi
+  est gardé tel quel). **Aucun réglage multiACE/firmware/écran
+  touché.** Échec = message clair sur la page (adresse configurée
+  réseau local/Tailscale injoignable, réponse illisible, voies
+  insuffisantes), rien envoyé, bobines affichées inchangées.
+- **Fenêtre ouverte même déconnectée** : si la U1 est injoignable
+  à l'ouverture, plus d'erreur bloquante sans issue — la page
+  s'ouvre sur le dernier état connu (voies synchronisées dans la
+  palette, ex. Head 7 feeders + ACE ; sinon bobines du projet),
+  Imprimer / Envoyer sans imprimer **désactivés**, Reconnecter
+  orange ; l'envoi ne redevient possible qu'après une reconnexion
+  réussie qui a resynchronisé les vraies voies. Même chose si la
+  U1 répond mais avec moins de voies que de couleurs sur la plaque.
+  Si un lancement échoue sur le réseau (déconnexion pendant que la
+  fenêtre était ouverte), l'état bascule en « Déconnectée »,
+  Reconnecter devient orange, le secours Preflight n'est pas
+  proposé (même connexion). Pas de sondage permanent : lectures
+  légères seulement, état relu à l'ouverture, au clic Reconnecter
+  et en cas d'échec réseau au lancement.
+- **Image U1 Android sans cadre** : `u1_printer.png` (même image
+  que l'application, déjà embarquée rev10 pour l'onglet Appareil)
+  à la place de l'icône dessinée dans Select Printer, PNG
+  transparent composé sur le blanc de la carte, aucun cadre ni
+  bordure. Icône dessinée gardée seulement en secours si l'image
+  est absente de l'installation.
+- Inchangés : attribution, options, impression directe,
+  Envoyer sans imprimer rev11, fenêtre Sync, onglet Appareil,
+  onglet MultiACE, runner d'envoi.
+- À prouver en vrai : Head 7 connectée (état vert, bouton discret,
+  image U1 sans cadre, fenêtre entière), U1 éteinte/déconnectée
+  avant Imprimer (fenêtre ouverte déconnectée, envoi désactivé),
+  rallumer puis Reconnecter (état vert, 7 voies resynchronisées,
+  choix de bobines gardés), déconnexion fenêtre ouverte puis
+  Reconnecter, échec clair si toujours injoignable, adresse
+  Tailscale, Multi et Normal.
 
----
+## Rev13 — Même bobine pour plusieurs couleurs (2026-12-30)
 
-## 🇬🇧 English
+Retours photos Fabrice (Head 7 voies) : Sync, 4 couleurs
+présentes, même bobine ACE 1-1 choisie deux fois, erreur « La
+même bobine est choisie deux fois : une bobine par couleur
+présente ». Demande : pouvoir mettre deux fois la même
+couleur/bobine, et précision : « au moment impression aussi, si
+on veut même bobine plusieurs couleurs ».
 
-### What is it?
+- **Sync Match Mapping** : la même bobine peut être choisie pour
+  plusieurs couleurs présentes (Head, Multi, Normal). Nombre de
+  filaments Préparer inchangé ; les lignes concernées partagent
+  couleur/matière/identité de la bobine, les autres lignes ne
+  bougent pas, annulation sans changement. Bobine vide toujours
+  refusée. Note dans la fenêtre : « La même bobine peut servir
+  pour plusieurs couleurs. »
+- **Palette Préparer pas cassée** : après un doublon Match, une
+  synchro exacte / Direct Override fusionne les lignes doublons
+  sur l'unique ligne de la voie (objets/peinture remappés sur
+  cette ligne, preset de la première ligne doublon), palette
+  exacte = chaque bobine présente une seule fois, rien perdu ni
+  remappé ailleurs. Ouverture déconnectée : la liste des voies
+  affichées reste sans doublon.
+- **Page Imprimer, au moment de l'impression** : même bobine
+  choisie dans plusieurs menus = accepté, présélectionnée pour
+  chaque couleur synchronisée dessus, miniature recolorée en
+  direct (toutes les zones des deux couleurs prennent la couleur
+  de la bobine, fond inchangé). Plus de couleurs utilisées que
+  de voies n'est plus « voies insuffisantes » : impression et
+  envoi possibles, Reconnecter garde un doublon choisi tel quel.
+  Attribution automatique : bobines distinctes d'abord quand il
+  y en a assez (échanges inchangés), réutilisation de la
+  meilleure bobine seulement quand les couleurs dépassent les
+  voies libres.
+- **Impression directe + Envoyer sans imprimer, échanges
+  corrects** : avant que le code Preflight de l'imprimante
+  tourne, les filaments qui partagent une bobine sont regroupés
+  sur le premier d'entre eux dans une **copie** du fichier
+  découpé (références `T<t>` et `M104`/`M109 T<t>` pointées sur
+  le représentant, température gardée) et marqués non utilisés
+  dans l'attribution transmise — exactement la forme prouvée
+  d'un filament absent de la plaque. Le code de l'imprimante ne
+  voit donc qu'une attribution sans doublon : bobine partagée
+  chargée une fois, **aucun échange** entre les deux couleurs,
+  échanges normaux vers les autres bobines, options et
+  progression rev9/rev11 inchangées. Les mouvements de
+  purge/wipe découpés restent (inoffensifs, même bobine). En
+  **Normal**, les références d'outil de la copie pointent sur la
+  tête feeder choisie (même feeder deux fois compris) ;
+  identité = fichier envoyé tel que découpé, comme validé.
+  Référence d'outil non reconnue pour un filament regroupé
+  (AMS `M62x`, commande `ACE_…`, paramètre de macro) = refus
+  clair **avant envoi**, rien envoyé, secours confirmation.
+  Sans doublon : chemin rev12 inchangé, fichier original, aucune
+  copie. L'original découpé n'est jamais modifié.
+- Inchangés : fenêtre Sync (hors note), onglet Appareil, onglet
+  MultiACE, Reconnecter rev12, Envoyer sans imprimer rev11,
+  aucun réglage multiACE/firmware/écran touché.
+- À prouver en vrai : Head 7, Sync 4 couleurs avec ACE 1-1 deux
+  fois (Sync Now accepté, Préparer aux vraies couleurs), découper,
+  page Imprimer même bobine deux fois (miniature recolorée),
+  petite pièce surveillée en direct (chargement unique, pas
+  d'échange entre les deux couleurs, échanges normaux ensuite),
+  Envoyer sans imprimer même cas (fichier en attente, lancement
+  depuis l'écran), puis Multi et Normal même feeder. Rien n'est
+  « réglé » avant ce test réel.
+- **Correctif compilation (échec rev12 build #61, run
+  52733297077)** : `MainFrame.cpp` ligne 450,
+  `SetPixelSize(int)` → `SetPixelSize(wxSize(0, …))` ;
+  dialogue voie Appareil, boutons `save_btn` / `load_btn` /
+  `unload_btn` et sizer `buttons` redéclarés une fois
+  (Enregistrer / Charger / Décharger, perdus en rev10 quand
+  Sécher est passé par ACE) ; `Plater.cpp`,
+  `wxEVT_CLOSE` → `wxEVT_CLOSE_WINDOW`. Aucun comportement
+  changé. Patch rev13 revérifié applicable sur Snapmaker
+  Orca 2.4.3 ; compilation Windows à reprouver, rien de
+  « réglé » avant.
 
-**SnapMultiACE U1 Slicer** is a complete slicer for the **Snapmaker U1**
-with **MultiACE**, built on **Snapmaker Orca 2.4.3** (the original Full
-Spectrum is kept as is). MultiACE is built **into the program**, with no
-plugin: the real colours of your ACE spools land in **Prepare**, and
-**Print** starts directly, with no Preflight confirmation step.
+## Rev14 — Affectation par couleur la plus proche, pas par position (2026-12-30)
 
-> ⚠️ **Independent, unofficial project**, not affiliated with Snapmaker,
-> Anycubic or OrcaSlicer. Names are mentioned for compatibility and credits
-> only.
+Photo Fabrice (Multi 8 voies) : projet Iron Man, couleurs
+d'origine Filament 1 rouge, 2 jaune/orange, 3 turquoise ; la
+fenêtre impression affectait **par position** ACE 1-1 noir,
+ACE 1-2 violet, ACE 1-3 marron, miniature violet/noir. Demande :
+détecter l'affectation des couleurs au lancement d'un projet aux
+couleurs d'origine.
 
-### ✨ Features (rev9)
+- **Cause** : une identité de voie synchronisée avant
+  (`multiace_lane_id`) restée à cette position dans le projet
+  était traitée comme un choix manuel, même quand la couleur du
+  projet ne correspondait plus du tout à la bobine de cette voie.
+- **Règle rev14** : l'identité n'est une présélection que si la
+  ligne décrit encore cette bobine (synchro / Match Mapping ont
+  copié sa couleur et sa matière dans la ligne). Si la couleur
+  ou la matière du projet diffère prouvablement de la bobine,
+  c'est une couleur d'origine du projet : présélection
+  automatique **même matière d'abord, puis couleur la plus
+  proche** (distance perceptuelle, un marron bat un noir pour un
+  rouge) parmi **toutes les voies de l'installation** (Multi,
+  Head feeders + ACE, Normal), **couleur exacte présente
+  choisie**, bobines distinctes d'abord, réutilisation seulement
+  si les couleurs dépassent les voies. Menus toujours
+  modifiables, même bobine deux fois toujours autorisée à la
+  main (rev13), miniature recolorée selon le choix.
+- **Cohérent partout** : même présélection dans Sync Match
+  Mapping et sur la page Imprimer (même fonction) ; synchro
+  exacte / Direct Override remappe les lignes utilisées aux
+  couleurs d'origine vers les mêmes bobines les plus proches
+  (confirmation claire gardée, palette = exactement les bobines
+  présentes) au lieu de les écraser par position ; Reconnecter
+  ne réintroduit pas l'affectation par position (menu non touché
+  après une ouverture déconnectée = recalculé sur les vraies
+  bobines, menu changé à la main = choix gardé par identité).
+- **Limites dites** : couleur de bobine inconnue = rien inventé
+  (feeders Normal sans couleur lue sur l'imprimante : identité
+  gardée) ; sans bobine proche, c'est la plus proche distincte
+  qui est proposée (ex. rouge/jaune/turquoise contre seulement
+  noir/violet/marron), à corriger dans les menus si besoin ;
+  voie ACE vide jamais présélectionnée.
+- Tests hors ligne verts : cas photo Iron Man (rouge/jaune/
+  turquoise contre noir/violet/marron + bobines proches en
+  ACE 2, miniature recolorée), couleur exacte présente, matière
+  d'abord contre couleur exacte mauvaise matière, aucune bobine
+  proche, lignes synchronisées et doublon rev13 gardés, Head 7,
+  Normal connu/inconnu, Match Mapping + synchro exacte
+  cohérents, plus de couleurs que de voies, Reconnecter, plus
+  toute la suite rev13. Patch vérifié applicable sur Snapmaker
+  Orca 2.4.3 (`git apply --check`). Rien compilé, rien publié.
+- À prouver en vrai : rouvrir le projet Iron Man en Multi 8,
+  page Imprimer = bobines les plus proches de rouge/jaune/
+  turquoise (plus noir/violet/marron par position), miniature
+  aux couleurs choisies, changer un menu puis imprimer petite
+  pièce surveillée, Sync Match Mapping même présélection, puis
+  Head et Normal.
 
-| Setup | Filaments in Prepare |
-|---|---|
-| **Normal** (no ACE) | **4** stock toolheads |
-| **Multi** — 1 / 2 / 3 / 4 ACE | **4 / 8 / 12 / 16** |
-| **Head** — 1 / 2 / 3 / 4 ACE | **7 / 10 / 13 / 16** (stock feeders included) |
+## Rev15 — Mise à jour automatique (2026-12-30)
 
-- 🎨 **Exact sync**: Prepare receives **exactly the spools present** for your
-  setup — nothing extra, nothing missing. With no project open, all spools
-  sync directly; with a project, an assignment window covers the colours
-  present on the plate.
-- 🖼️ **Thumbnail before and after slicing, plate by plate**: the selected
-  plate's model is shown even before slicing, and it **recolours live** when
-  you change a spool. After slicing, the real G-code thumbnail takes over.
-- 🪟 **Whole windows, no scrolling** in the common case (8 colours on a
-  1366×768 laptop at any scaling): Sync and Print fit in a single block,
-  with buttons always visible.
-- 🚀 **Direct printing, no Preflight**: slice → **Print plate** → pick the
-  spool for each colour on the object from **all** your spools → **Bed
-  levelling / Dynamic flow / Timelapse** options → **Print**. A **progress
-  bar** follows preparation and upload (real percentage), then the window
-  closes by itself once printing starts. Cancel is available before the
-  upload; on failure you get a clear message on the page and a Preflight
-  confirmation fallback.
-- 🔄 **Automatic ACE swaps** during printing, as in the original system.
-- 🗂️ **MultiACE tab**: your printer's real MultiACE page, as is, inside the
-  slicer.
-- 📺 **Device tab**: the original page untouched (camera, controls) with an
-  **ACE panel** beside it — spools in their real colours for your setup,
-  green frame = loaded spool, only the spool actually printing spins; click
-  a spool for colour/material/weight, load, unload and drying.
-- 🌈 **Original Snapmaker Full Spectrum** kept as is.
-- 🏠 **Separate install**: it replaces neither Snapmaker Orca nor its
-  configuration. No firmware or multiACE setting is touched, apart from the
-  launch options you tick yourself.
+Demande Fabrice : mise à jour sans réinstallation manuelle ;
+fenêtre impression actuelle gardée, design plus beau reporté
+(le travail design commencé en rev15 est conservé à part dans
+`build-step3-rev15-design-reportee/`, pas dans ce paquet).
 
-<p align="center">
-  <img src="images/preview-sync.png" alt="Illustrated preview of the MultiACE Sync window" width="49%">
-  <img src="images/preview-print.png" alt="Illustrated preview of the Print page" width="49%">
-</p>
-<p align="center">
-  <img src="images/preview-device.png" alt="Illustrated preview of the Device tab with the ACE panel" width="70%">
-</p>
+- **Source unique** : Releases GitHub `fustvmax-png/snapmultiace`
+  (`/releases/latest`). Jamais Orca/Snapmaker officiel :
+  `check_new_version_sf` (déjà neutralisé) et
+  `request_version_from_config` (serveur config Snapmaker, appelé
+  au démarrage et par le menu Aide) sont tous deux coupés ; le
+  menu Aide « Check for Update » lance notre vérification.
+- **Au démarrage** (~6 s après ouverture) : si une rev plus
+  récente existe, fenêtre avec les **nouveautés de la Release**
+  (corps de la Release, images retirées, longueur bornée),
+  boutons **Mettre à jour / Plus tard**. Plus tard = bandeau vert
+  « Mise à jour SnapMultiACE revN disponible » gardé en haut,
+  proposition à nouveau au prochain lancement. Revérification
+  discrète toutes les 6 h (bandeau seulement, pas de fenêtre).
+  Pendant un découpage : bandeau seulement, aucune fenêtre.
+- **Mettre à jour** : garde découpage/impression connue en cours
+  sur la U1 (lecture `print_stats`, avant téléchargement et juste
+  avant fermeture) ; téléchargement de l'installateur officiel de
+  la Release avec progression dans le bandeau ; **SHA256 vérifié**
+  contre `SHA256SUMS.txt` de la Release et le digest GitHub de
+  l'asset quand il existe ; confirmation ; fermeture propre du
+  slicer (enregistrement proposé, annulation = rien installé) ;
+  aide détachée PowerShell qui attend la sortie du processus,
+  installe en silence (`/S /D=<même dossier>`) par-dessus,
+  réglages du dossier config utilisateur intacts, puis relance le
+  slicer. Échec d'installation = relance de la version actuelle +
+  message clair + journal dans `%TEMP%\SnapMultiACE-update\`.
+- **Refus par sécurité** (rien proposé/installé, version intacte) :
+  tag sans numéro de rev, rev pas plus récente, brouillon/
+  pré-version, installateur absent/en double/rev différente du
+  tag, URL hors `github.com/fustvmax-png/snapmultiace/releases/
+  download/`, `SHA256SUMS.txt` absent, SHA256 incohérent,
+  téléchargement incomplet, taille anormale.
+- **Convention Release obligatoire** pour que ça marche : tag
+  `vX.Y.Z-revN`, asset
+  `SnapMultiACE-U1-Slicer-revN_Windows_Installer.exe`,
+  `SHA256SUMS.txt` listant cet installateur. Windows seulement
+  (Mac non testé, dit clairement dans l'application).
+- **Limite honnête** : la rev15 est la première avec ce système ;
+  elle proposera rev16+. Les installations rev9-rev14 ne
+  recevront pas la rev15 automatiquement (une dernière
+  installation manuelle).
+- Cœur pur `overlay/src/libslic3r/MultiAceUpdate.hpp` (parsing
+  Release, SHA256, garde-fous, nouveautés, script d'aide),
+  interface dans `MainFrame` (bandeau + fenêtre), `Plater.cpp`
+  strictement identique à la rev14 (fenêtre impression inchangée,
+  vérifié par comparaison des hunks du patch).
+- Tests simulation verts : `tests/test_multiace_update.cpp`
+  (Release rev16 simulée acceptée, rev15/rev9 à jour, pré-version,
+  installateur d'un autre dépôt refusé, SHA256SUMS absent refusé,
+  rev installateur ≠ tag refusée, digest incohérent refusé,
+  vecteurs SHA256 connus, garde découpage/impression, nouveautés,
+  script d'aide et échappement) + toute la suite rev14.
+  Patch vérifié applicable sur Snapmaker Orca 2.4.3
+  (`git apply --check`). Rien compilé, rien publié.
+- À prouver en vrai : compiler, installer rev15, publier une
+  rev16 de test (ou Release simulée) et vérifier proposition au
+  démarrage avec nouveautés, Plus tard puis bandeau, Mettre à
+  jour complet (téléchargement, SHA256, fermeture, installation
+  par-dessus, réglages gardés, relance en rev16), refus pendant
+  découpage et pendant impression, échec réseau = message clair
+  version intacte.
 
-> The visuals above are **illustrated previews** of how it works,
-> not screenshots.
+## Rev16 — Séchage Appareil + envoi en file MultiACE (2026-12-30)
 
-### 📥 Download and install (Windows)
+Deux bugs réels rev15 rapportés par Fabrice, correctifs isolés,
+rien d'autre touché (Sync, fenêtre impression, lancement direct,
+mise à jour rev15 inchangés ; `kCurrentRev = 16`).
 
-From this repository's **Release**:
+- **Séchage onglet Appareil fermait le slicer.** Piste à confirmer
+  en vrai (flux jamais prouvé avant rev15, code inchangé depuis
+  rev10) : enchaînement de deux dialogues `wxGetSingleChoiceIndex`
+  + confirmation, parentés au panneau et ouverts dans le handler
+  mouse-down pendant l'itération des zones de clic que `paint()`
+  efface/reconstruit, timers 5 s/120 ms et refresh mutant l'état
+  sous les modales, puis POST synchrone `ACE_DRY` sur le thread UI
+  (gel jusqu'à 30 s). Commande elle-même identique à Android
+  (prouvée), inchangée. Rev16 : un seul dialogue `wxDialog`
+  (température + durée, même patron que le dialogue bobine)
+  parenté à la fenêtre principale, clic différé hors handler,
+  timers/refresh en pause pendant dialogue/envoi (`m_dry_busy`),
+  envoi sur thread séparé avec résultat relu sur le thread UI,
+  gardes de bornes dans le dessin séchage. Mapping
+  température/durée en logique pure testée
+  (`dry_start_command_for_indices`, index invalide = aucune
+  commande). Arrêter séchage suit le même chemin.
+- **« Envoyer sans imprimer » visible dans la file MultiACE.**
+  Avant : fichier préparé déposé seulement dans les fichiers
+  Moonraker (`print=false`), invisible dans Print Hub / Queue du
+  site MultiACE. Rev16 : même fichier préparé (attribution,
+  options explicites et miniature gardées, `.ufp` miniature pour
+  les gros fichiers), un seul envoi dans
+  `gcodes/multiace_queue/<hash>_<nom>` puis un seul
+  `POST /multiace/api/queue {filename, path, used_slots, mode,
+  estimate, swaps}` — mécanisme d'origine exact du chemin
+  « mettre en file » prouvé dans MultiACE U1 Pro. Visible dans
+  Print Hub / Queue du site MultiACE et dans les fichiers de
+  l'imprimante ; lancement plus tard depuis Print Hub avec
+  revérification des bobines par l'origine. Aucun réglage
+  touché : pas de POST prefs, pas de dépôt inbox (qui exigerait
+  un nouveau Preflight et perdrait attribution/options).
+  Refus net de la file (réponse HTTP ou corps d'erreur) :
+  fichier de file retiré, erreur claire, réessai possible, rien
+  en attente. Issue inconnue (réseau) : rien supprimé, rien
+  renvoyé, message « vérifie Print Hub avant de renvoyer ».
+  Lancement direct inchangé, jamais enregistré en file.
+  Mode Normal sans ACE : `used_slots=[]`, `mode="slicer"`
+  (vocabulaire d'origine), à confirmer en vrai.
+- Tests simulation verts : suite C++ complète (dont mapping
+  séchage rev16 et `kCurrentRev=16`, rev16 à jour / rev17
+  proposée) + `tests/test_direct_runner.py` (un seul upload
+  `multiace_queue/` + un seul POST `/queue` avec slots, refus =
+  suppression, inconnu = ni suppression ni renvoi, direct sans
+  file, multipart `path=multiace_queue`). Patch vérifié
+  applicable sur Snapmaker Orca 2.4.3 (`git apply --check`),
+  diff rev15→rev16 confiné au panneau Appareil et aux messages
+  d'envoi en attente. Rien compilé, rien publié.
+- À prouver en vrai : Sécher ACE 1 (45 °C, 2 h) sans fermeture,
+  Arrêter, Sécher ACE 2 indépendant ; Envoyer sans imprimer en
+  Multi 8 pendant une impression, entrée visible dans Print Hub
+  / Queue du site MultiACE et sur l'imprimante, miniature et
+  options gardées, lancement depuis Print Hub ; Head et Normal
+  ensuite. Tant que ce test n'est pas fait : piste, pas « réglé ».
 
-| File | Who it is for |
-|---|---|
-| `SnapMultiACE-U1-Slicer-rev9_Windows_Installer.exe` | Standard install (recommended) |
-| `SnapMultiACE-U1-Slicer-rev9_Windows-x64-portable.zip` | Portable build, no install |
-| `SnapMultiACE-rev9-source.zip` | Source code (patch + overlay + tests) |
-| `SHA256SUMS.txt` | Verification hashes |
+## Rev17 — Ouverture 3MF MakerWorld / Bambu convertie pour la U1 (2026-12-30)
 
-1. Download the installer and run it. It installs **alongside** Snapmaker
-   Orca, without replacing it.
-2. **SmartScreen**: the program is unsigned, so Windows may show "Windows
-   protected your PC". Click **More info**, then **Run anyway** — only if you
-   downloaded the file from this Release. You can verify the SHA256 hash
-   against `SHA256SUMS.txt`.
-3. On first launch, pick the **Snapmaker U1** profile and enter **your**
-   printer's address (local network or Tailscale). No address is built into
-   the program: everyone configures their own machine.
+Demande Fabrice : ouvrir un fichier 3MF MakerWorld/Bambu d'origine
+sur le plateau, conversion automatique Snapmaker U1 comme les
+convertisseurs existants, sans casser le projet ni le fichier.
 
-### ✅ Requirements
+- **Parcours vérifiés dans le code 2.4.3** : **glisser le fichier
+  sur le plateau** (plateau vide ou non), bouton Ajouter, Fichier >
+  Ouvrir, projets récents et double-clic convertissent toujours un
+  projet Bambu (lecture seule de `project_settings.config` avant le
+  choix projet/géométrie d'origine, qui présélectionne la géométrie
+  seule sur plateau non vide et aurait sauté la conversion). ZIP
+  contenant un projet : même parcours que le glisser-déposer.
+  Fichier déjà Snapmaker U1 ou autre imprimante non Bambu (même avec
+  un filament « Bambu PLA » ou un preset « @BBL ») : **aucun
+  changement**, parcours d'origine exact. Import géométrie seule
+  (Fichier > Import) : parcours d'origine gardé, sans conversion,
+  c'est la porte de sortie si on veut juste les objets. Plusieurs
+  3MF glissés ensemble : le premier est converti, les suivants
+  entrent en géométrie seule (origine) — glisser les fichiers
+  MakerWorld un par un pour tout convertir.
+- **Conversion en mémoire, avant sélection des presets** (même
+  endroit que l'import d'origine, aucun fichier temporaire) :
+  objets, plateaux, couleurs/peinture (indices filaments inchangés)
+  et réglages du projet compatibles gardés (couches, murs,
+  remplissage, supports, vitesses, températures/débit filaments,
+  Full Spectrum). Chaque plateau est recentré sur le plateau U1
+  (256 ou 180 → 270, H2 plus grand recentré et signalé, pas entre
+  plateaux 1,2 × taille comme l'origine, multi-plateaux compris ;
+  appartenance d'un objet à son plateau déduite géométriquement
+  comme l'origine ; tour de purge recentrée elle aussi, ses
+  coordonnées sont relatives au plateau). Profil
+  imprimante = profil Snapmaker U1 de l'utilisateur s'il est
+  sélectionné (variante buse et réglages personnels gardés), sinon
+  le profil système « Snapmaker U1 (0.4 nozzle) » ; toutes les clés
+  imprimante (G-code machine, plateau, limites, têtes) viennent de
+  ce profil, identifiants d'hôte jamais copiés dans le projet.
+  Preset imprimante Bambu embarqué retiré, presets
+  processus/filament embarqués assainis comme le projet.
+- **Incompatibles retirés et dits dans un résumé** affiché une fois
+  le projet sur le plateau (gardé / à vérifier) : G-code machine et
+  filament Bambu (macros AMS seulement, G-code filament générique
+  gardé), mapping et volumes de purge AMS, volume de purge Bambu
+  (valeur par défaut reprise, à vérifier), listes de compatibilité
+  Bambu, script de post-traitement (jamais exécuté), découpage
+  Bambu contenu dans le fichier et ses statistiques (re-découper),
+  G-code personnalisé Bambu des plateaux (pauses et changements de
+  couleur gardés), plateau Bambu hors U1 adapté par plateau
+  (Cool/Engineering/Supertack → High Temp, Textured Cool →
+  Textured PEI, température à vérifier), buse d'origine différente
+  de la U1, objet plus grand
+  que 270³, plus de 16 couleurs, chambre chauffée et timelapse
+  Bambu signalés. Taille de plateau d'origine inconnue : positions
+  gardées et signalées, jamais devinées. Aucun profil U1 trouvé :
+  fichier ouvert sans conversion, message clair, rien cassé.
+- **Bobines ACE selon l'installation** : le résumé propose
+  **MultiACE Sync** (fenêtre existante, toutes les voies
+  Multi/Head/Normal, attribution par couleur la plus proche) ou
+  **Plus tard** ; annuler la Sync garde les couleurs du projet,
+  peinture intacte. Aucune lecture imprimante sans ce clic.
+- **Fichier d'origine jamais modifié** : lecture seule, conversion
+  en mémoire, projet renommé « nom - U1 » après chargement pour
+  qu'enregistrer écrive un nouveau fichier à côté, jamais par-dessus
+  l'original MakerWorld.
+- Cœur pur `overlay/src/libslic3r/MultiAceConvert3mf.hpp`
+  (détection, translations plateaux, incompatibles, résumé FR),
+  adaptateur dans `Plater::priv::load_files` + lecture préalable
+  dans `open_3mf_file` / `load_project` ; `kCurrentRev = 17`.
+  Sync, fenêtre impression, lancement direct, envoi en file,
+  séchage et mise à jour rev15/rev16 inchangés (diff patch confiné
+  à l'ouverture 3MF + liste d'en-têtes). Principes repris des
+  convertisseurs existants (identité imprimante remplacée par le
+  profil U1 de référence, réglages du créateur gardés, fichier
+  « - U1 », conversion locale sans envoi sur un serveur, vérifier
+  avant d'imprimer), aucun code copié ; ici en plus les bobines ACE
+  de l'installation via MultiACE Sync, pas un remappage 4 slots.
+- Tests simulation verts : `tests/test_multiace_convert3mf.cpp`
+  (X1C 4 couleurs, P1S 4 plateaux + tour de purge, A1 mini 180,
+  H2D plus grand que la U1, modèle inconnu, incompatibles complets,
+  G-code générique gardé, déjà U1 / non Bambu / imprimante tierce
+  avec filament Bambu intacts, plateau même taille) +
+  `tests/test_3mf_fixtures.py` (vrais fichiers .3mf variés
+  construits et relus, original byte-identique) +
+  `tests/test_convert_paths.py` (glisser plateau vide/non vide,
+  ouvrir, récents, import géométrie, multi-fichiers, ZIP, nom
+  « - U1 ») + toute la suite rev16. Patch vérifié applicable sur
+  Snapmaker Orca 2.4.3 (`git apply --check` sur arbre propre).
+  Rien compilé (slicer), rien publié, en attente du test rev16.
+- À prouver en vrai : glisser un 3MF MakerWorld X1/P1 multicolore
+  sur le plateau (objets recentrés, profil U1 affiché, couleurs et
+  peinture gardées, résumé juste), même chose plateau déjà occupé,
+  MultiACE Sync depuis le résumé puis découpage et petite pièce
+  surveillée, fichier multi-plateaux (tour de purge sur chaque
+  plateau), fichier A1 mini, enregistrer = nouveau fichier
+  « - U1 » et original inchangé, rouvrir un projet U1 = aucun
+  résumé ni changement. Tant que ce test n'est pas fait : piste,
+  pas « réglé ».
 
-- A **Snapmaker U1** running the **paxx12** firmware, with **multiACE**
-  installed on the printer (for Multi/Head modes; Normal 4-toolhead mode
-  works without an ACE).
-- **Windows x64**. No Mac build for now: it has not been tested on a real
-  Mac, so it is not offered.
-- First print: a small part, supervised, as always with a new slicer.
+## Rev18 — Séchage Appareil (crash rev16) + attente Print Hub ET imprimante (2026-12-30)
 
-### 🔒 Privacy
+Base rev17 (convertisseur 3MF MakerWorld/Bambu inclus, inchangé),
+`kCurrentRev = 18`. Rien compilé (slicer), rien publié.
 
-No personal data in this program: no IP address, no account, no key. The
-printer address you enter stays on your PC and is only used to talk to your
-U1 on your own network (local or Tailscale). No account, nothing sent to a
-third-party service.
-
-### 🙏 Credits
-
-- **Snapmaker** — Snapmaker Orca (2.4.3 base, Full Spectrum) and the U1.
-- **OrcaSlicer** (and Bambu Studio / PrusaSlicer / Slic3r before it).
-- **decay71** — multiACE on the printer side.
-- **paxx12** — U1 firmware.
-- Original Preflight logic: **Dragg30000** (MultiACE Bridge, GPL-3.0), from
-  the MultiACE U1 project history.
-
-### 📄 Licence
-
-**AGPL-3.0** — see [`LICENSE`](LICENSE) and [`NOTICE.md`](NOTICE.md).
-The source code for this version is in `SnapMultiACE-rev9-source.zip`
-(patch against Snapmaker Orca 2.4.3 + overlay files + tests) and in this
-repository.
+- **Séchage onglet Appareil fermait tout le slicer (rev15 et
+  rev16, vidéo rev16 : dialogue ACE 1, 45 °C, 2 h, clic
+  « Démarrer le séchage », bureau, séchage jamais lancé).** Audit
+  complet contre le flux bobine « Charger » qui marche en vrai :
+  zones de clic, clic différé, dialogue, timers, parent, commande
+  `ACE_DRY ACE=0 TEMP=45 DURATION=120` et encodage URL sont
+  identiques à Android et à Charger. Le seul enchaînement après
+  validation que Charger n'utilise jamais était celui de la
+  rev16 : lecture des choix après retour de `ShowModal`, envoi
+  sur un thread séparé capturant un `wxString`, résultat relu par
+  `CallAfter` avec fenêtre active comme parent. Rev18 supprime
+  tout cet enchaînement et copie exactement le patron prouvé de
+  Charger : un seul dialogue parenté au panneau, bouton
+  « Démarrer le séchage » en `wxID_ANY` avec handler explicite
+  dans la boucle modale, choix lus là, `send_script` synchrone
+  sur le thread UI (même appel que `ACE_LOAD_HEAD`), puis
+  `EndModal` et compte rendu parenté au dialogue. Aucun thread,
+  aucun `CallAfter`, aucun `wxString` entre threads. Arrêter le
+  séchage suit le même envoi synchrone. Timers/refresh restent en
+  pause pendant le dialogue (`m_dry_busy`, garde de sortie).
+- **Journal de diagnostic séchage sûr** : une ligne flushée par
+  étape dans `multiace-device.log` (dossier de données
+  utilisateur), étapes `dry_click`, `dry_dialog_open`,
+  `dry_start_click`, `dry_before_send` (script), `dry_after_send`
+  (ok=0/1), `dry_report_done`, `dry_dialog_closed_ok` /
+  `dry_dialog_cancelled`, `dry_exception`. Aucune adresse IP,
+  aucun identifiant : étape + script/indices/ok seulement,
+  format pur testé (`dry_journal_line`), rotation à 256 Kio,
+  échec du journal sans effet sur l'action. Si ça fermait
+  encore, la dernière ligne nomme l'étape exacte.
+- **« Envoyer sans imprimer » visible Print Hub ET fichiers
+  imprimante (retour réel rev16 : Print Hub OK, fichier absent
+  des fichiers imprimante).** Le contrat d'origine exige le
+  fichier enregistré sous `gcodes/multiace_queue/`, que la liste
+  de fichiers d'origine de l'imprimante ne montre pas (racine
+  seulement) : un seul fichier physique ne peut pas être aux
+  deux endroits. Même fichier préparé, même nom, deux
+  emplacements liés, les deux `print=false`, rien ne démarre
+  tout seul : d'abord la copie racine `gcodes/<nom>` (fichiers
+  imprimante, prouvée rev11), puis la copie file
+  `gcodes/multiace_queue/<hash>_<nom>` enregistrée dans Print
+  Hub (prouvée rev16, revérification des bobines au lancement
+  depuis Print Hub). Même nom = même travail préparé : lancer
+  depuis Print Hub OU depuis les fichiers imprimante, pas les
+  deux. Échec net après la copie racine (envoi file refusé ou
+  enregistrement refusé) : les deux copies sont retirées, rien
+  en attente, réessai possible. Issue inconnue : rien supprimé,
+  rien renvoyé, message « vérifie Print Hub et les fichiers de
+  la U1 ». Résultat runner : `queue_path` + `printer_path`.
+- Tests simulation verts : suite C++ complète (dont journal
+  séchage rev18 et `kCurrentRev=18`, rev18 à jour / rev19
+  proposée, convertisseur rev17) + `tests/test_direct_runner.py`
+  (attente deux emplacements même nom/bytes, les deux
+  `print=false`, refus enregistrement = deux copies retirées,
+  refus envoi file = copie racine retirée, inconnu = rien
+  supprimé/renvoyé, direct sans file) + tests convertisseur
+  rev17. Patch vérifié applicable sur Snapmaker Orca 2.4.3
+  propre (`git apply --check`), diff rev17→rev18 confiné au
+  panneau Appareil séchage, au runner d'attente et au message
+  d'envoi. Rien compilé (slicer), rien publié.
+- À prouver en vrai : Sécher ACE 1 (45 °C, 2 h) sans fermeture,
+  séchage réellement lancé, Arrêter, Sécher ACE 2 indépendant ;
+  Envoyer sans imprimer : entrée visible Print Hub / Queue ET
+  fichier visible dans les fichiers de l'imprimante, lancement
+  depuis l'un des deux seulement. Tant que ce test n'est pas
+  fait : piste, pas « réglé ».

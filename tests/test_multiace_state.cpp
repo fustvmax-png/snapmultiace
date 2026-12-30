@@ -21,7 +21,7 @@ static Json ace(int idx, const char* c0) {
 }
 
 int main() {
-    // the tester: Multi 2 ACE = 8 lanes, empty slot no invented color.
+    // Fabrice: Multi 2 ACE = 8 lanes, empty slot no invented color.
     {
         Json s = {{"mode", "multi"}, {"aces", {ace(0, "#FF0000"), ace(1, "#FFFF00")}}};
         auto p = parse_state(s);

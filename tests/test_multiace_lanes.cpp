@@ -14,7 +14,7 @@ int main() {
     // Matrix of counts, every mode.
     assert(expected_count(Mode::Normal, 0) == 4);
     assert(expected_count(Mode::Multi, 1) == 4);
-    assert(expected_count(Mode::Multi, 2) == 8);   // the tester
+    assert(expected_count(Mode::Multi, 2) == 8);   // Fabrice
     assert(expected_count(Mode::Multi, 3) == 12);
     assert(expected_count(Mode::Multi, 4) == 16);
     assert(expected_count(Mode::Head, 1) == 7);    // friend
