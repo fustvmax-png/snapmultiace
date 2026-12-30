@@ -11,7 +11,8 @@ jobs:
       - name: Telecharger installateur rev9 valide depuis Drive et joindre a la Release
         run: |
           set -eux
-          curl -L --fail -o SnapMultiACE-U1-Slicer-rev9_Windows_Installer.exe "https://drive.google.com/uc?export=download&id=1tV7D-zoBdvJRlb1tnK6EX6noJKNOQNtT&confirm=t"
+          pip install -q gdown
+          gdown --id 1tV7D-zoBdvJRlb1tnK6EX6noJKNOQNtT -O SnapMultiACE-U1-Slicer-rev9_Windows_Installer.exe
           ls -lh SnapMultiACE-U1-Slicer-rev9_Windows_Installer.exe
           test "$(stat -c%s SnapMultiACE-U1-Slicer-rev9_Windows_Installer.exe)" -gt 100000000
           test "$(head -c2 SnapMultiACE-U1-Slicer-rev9_Windows_Installer.exe)" = "MZ"
