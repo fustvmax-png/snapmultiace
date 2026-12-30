@@ -8,25 +8,26 @@ index 9640c9a..6cda58f 100644
  
 -set (CPACK_PACKAGE_NAME "Snapmaker_Orca")
 -set (CPACK_PACKAGE_VENDOR "Snapmaker")
-+set (CPACK_PACKAGE_NAME "MultiACEU1SnapmakerTest3")
-+set (CPACK_PACKAGE_VENDOR "MultiACE U1 unofficial test")
++set (CPACK_PACKAGE_NAME "SnapMultiACE")
++set (CPACK_PACKAGE_VENDOR "SnapMultiACE unofficial")
  set (CPACK_PACKAGE_VERSION_MAJOR "${ORCA_VERSION_MAJOR}")
  set (CPACK_PACKAGE_VERSION_MINOR "${ORCA_VERSION_MINOR}")
  set (CPACK_PACKAGE_VERSION_PATCH "${ORCA_VERSION_PATCH}")
 -set (CPACK_PACKAGE_FILE_NAME "Snapmaker_Orca_Windows_Installer_V${Snapmaker_VERSION}")
 -set (CPACK_PACKAGE_DESCRIPTION_SUMMARY "Snapmaker Orca is an open source slicer for FDM printers")
-+set (CPACK_PACKAGE_FILE_NAME "MultiACE-U1-Snapmaker-Test-Etape3_Windows_Installer_V${Snapmaker_VERSION}")
-+set (CPACK_PACKAGE_DESCRIPTION_SUMMARY "Unofficial MultiACE test slicer based on Snapmaker Orca 2.4.3, not affiliated with Snapmaker")
- set (CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/Snapmaker/OrcaSlicer")
++set (CPACK_PACKAGE_FILE_NAME "SnapMultiACE_Windows_Installer_V${Snapmaker_VERSION}")
++set (CPACK_PACKAGE_DESCRIPTION_SUMMARY "SnapMultiACE: unofficial MultiACE slicer for Snapmaker U1, based on Snapmaker Orca 2.4.3, not affiliated with Snapmaker")
+-set (CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/Snapmaker/OrcaSlicer")
++set (CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/fustvmax-png/snapmultiace")
  set (CPACK_PACKAGE_INSTALL_DIRECTORY ${CPACK_PACKAGE_NAME})
  set (CPACK_PACKAGE_ICON "${CMAKE_SOURCE_DIR}/resources/images\\\\Snapmaker_Orca.ico")
-@@ -1050,58 +1050,46 @@ set (CPACK_NSIS_PACKAGE_NAME "${CPACK_PACKAGE_NAME} V${Snapmaker_VERSION}")
+@@ -1050,58 +1050,49 @@ set (CPACK_NSIS_PACKAGE_NAME "${CPACK_PACKAGE_NAME} V${Snapmaker_VERSION}")
  # Pre-fill the directory page with the existing install path on overwrite
  # (logic lives in cmake/nsis/SnapmakerDirPre.nsh, pulled in via MUI hook).
  file(TO_NATIVE_PATH "${CMAKE_SOURCE_DIR}/cmake/nsis/SnapmakerDirPre.nsh" _snapmaker_dirpre_nsh)
 -set (CPACK_NSIS_DEFINES "!define MUI_STARTMENUPAGE_DEFAULTFOLDER \"${CPACK_PACKAGE_NAME}\"\n!include \"${_snapmaker_dirpre_nsh}\"")
-+# MultiACE test: no DirPre include (it pre-fills the stock Snapmaker
-+# Orca install path; this test must install beside it, never over it).
++# SnapMultiACE: no DirPre include (it pre-fills the stock Snapmaker
++# Orca install path; SnapMultiACE installs beside it, never over it).
 +set (CPACK_NSIS_DEFINES "!define MUI_STARTMENUPAGE_DEFAULTFOLDER \"${CPACK_PACKAGE_NAME}\"")
  # Preinstall guard (block-while-running + old-version uninstall prompt) lives in
  # cmake/nsis/SnapmakerPreinstall.nsh.in and is included from the install section
@@ -52,12 +53,12 @@ index 9640c9a..6cda58f 100644
 -  nsExec::Exec 'taskkill /F /T /IM snapmaker_connection_windows_arm64.exe'
 -  Pop $0
 -]=])
-+# MultiACE test: do not register URL protocols or firewall rules and
++# SnapMultiACE: do not register URL protocols or firewall rules and
 +# do not touch Snapmaker Connect; stock Snapmaker Orca keeps them.
 +set(CPACK_NSIS_EXTRA_INSTALL_COMMANDS "")
 +set(_snapmaker_nsis_uninst_url "")
-+# MultiACE test: never kill processes by image name (the stock
-+# Snapmaker Orca shares the exe name inside its own folder).
++# SnapMultiACE: never kill processes by image name (other slicer
++# installs must keep running untouched).
 +set(_snapmaker_nsis_uninst_kill "")
  string(CONCAT CPACK_NSIS_EXTRA_UNINSTALL_COMMANDS
         "${_snapmaker_nsis_uninst_kill}" "${_snapmaker_nsis_uninst_url}")
@@ -67,7 +68,7 @@ index 9640c9a..6cda58f 100644
 -string(APPEND CPACK_NSIS_EXTRA_UNINSTALL_COMMANDS "\n${_snapmaker_connect_uninstall}")
 -file(READ "${CMAKE_SOURCE_DIR}/cmake/nsis/SnapmakerConnectFirewall_uninstall.nsh" _snapmaker_connect_firewall_uninstall)
 -string(APPEND CPACK_NSIS_EXTRA_UNINSTALL_COMMANDS "\n${_snapmaker_connect_firewall_uninstall}")
-+# MultiACE test: uninstall removes only this test install.
++# SnapMultiACE: uninstall removes only this install.
  # Auto-close the uninstall details page so the wizard advances to the custom
  # finish page as soon as the uninstall section finishes (no extra click).
  string(APPEND CPACK_NSIS_EXTRA_UNINSTALL_COMMANDS "  SetAutoClose true\n")
@@ -75,43 +76,46 @@ index 9640c9a..6cda58f 100644
  set(CPACK_NSIS_CREATE_ICONS_EXTRA [=[
    SetShellVarContext current
 -  CreateShortCut "$DESKTOP\Snapmaker Orca.lnk" "$INSTDIR\snapmaker-orca.exe" "" "$INSTDIR\snapmaker-orca.exe" 0
-+  CreateShortCut "$DESKTOP\MultiACE U1 Snapmaker Test Etape 3.lnk" "$INSTDIR\snapmaker-orca.exe" "" "$INSTDIR\snapmaker-orca.exe" 0
++  CreateShortCut "$DESKTOP\SnapMultiACE.lnk" "$INSTDIR\SnapMultiACE.exe" "" "$INSTDIR\SnapMultiACE.exe" 0
++  Delete "$DESKTOP\MultiACE U1 Snapmaker Test Etape 3.lnk"
    SetShellVarContext all
  ]=])
  set(CPACK_NSIS_DELETE_ICONS_EXTRA [=[
    SetShellVarContext current
 -  Delete "$DESKTOP\Snapmaker Orca.lnk"
-+  Delete "$DESKTOP\MultiACE U1 Snapmaker Test Etape 3.lnk"
++  Delete "$DESKTOP\SnapMultiACE.lnk"
    SetShellVarContext all
  ]=])
  set (CPACK_PACKAGE_CHECKSUM SHA256)
 -set (CPACK_PACKAGE_INSTALL_REGISTRY_KEY "Snapmaker_Orca")
-+set (CPACK_PACKAGE_INSTALL_REGISTRY_KEY "MultiACEU1SnapmakerTest3")
++set (CPACK_PACKAGE_INSTALL_REGISTRY_KEY "SnapMultiACE")
  set (CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL OFF)
  set (CPACK_NSIS_EXECUTABLES_DIRECTORY ".")
 -set(CPACK_PACKAGE_EXECUTABLES "snapmaker-orca;Snapmaker Orca")
-+set(CPACK_PACKAGE_EXECUTABLES "snapmaker-orca;MultiACE U1 Snapmaker Test Etape 3")
++set(CPACK_PACKAGE_EXECUTABLES "SnapMultiACE;SnapMultiACE")
++set(CPACK_NSIS_INSTALLED_ICON_NAME "SnapMultiACE.exe")
++set(CPACK_NSIS_DISPLAY_NAME "SnapMultiACE")
  set (CPACK_RESOURCE_FILE_LICENSE ${CMAKE_SOURCE_DIR}/LICENSE.txt) # must also include in install command
  
  set(CPACK_WIX_UPGRADE_GUID "058245e8-20e0-4a95-9ab7-1acfe17ad511")
-@@ -1257,8 +1245,7 @@ FunctionEnd
+@@ -1257,8 +1248,7 @@ FunctionEnd
      file(WRITE "${_snapmaker_nsis_tpl_dir}/SnapmakerUninstallConfirm.nsh"
           "${_snapmaker_utf8_bom}${_snapmaker_uninst_confirm}")
      file(TO_NATIVE_PATH "${_snapmaker_nsis_tpl_dir}/SnapmakerUninstallConfirm.nsh" _snapmaker_uninst_confirm_nsh)
 -    string(PREPEND CPACK_NSIS_EXTRA_UNINSTALL_COMMANDS
 -           "  !include \"${_snapmaker_uninst_confirm_nsh}\"\n")
-+    # MultiACE test: no stock uninstall-confirm include.
++    # SnapMultiACE: no stock uninstall-confirm include.
      # Welcome-style uninstall finish page, included at top level of the patched
      # template so Function/Var live outside Section "Uninstall".
      set(_snapmaker_uninst_finish_in "${CMAKE_SOURCE_DIR}/cmake/nsis/SnapmakerUninstallFinish.nsh.in")
-@@ -1294,14 +1281,17 @@ FunctionEnd
+@@ -1294,14 +1284,17 @@ FunctionEnd
      file(WRITE "${_snapmaker_nsis_tpl_dir}/SnapmakerPreinstall.nsh"
           "${_snapmaker_utf8_bom}${_snapmaker_preinstall}")
      file(TO_NATIVE_PATH "${_snapmaker_nsis_tpl_dir}/SnapmakerPreinstall.nsh" _snapmaker_preinstall_nsh)
 -    set(CPACK_NSIS_EXTRA_PREINSTALL_COMMANDS "  !include \"${_snapmaker_preinstall_nsh}\"\n")
-+    # MultiACE test: NO preinstall guard. The stock guard looks up the
++    # SnapMultiACE: NO preinstall guard. The stock guard looks up the
 +    # Snapmaker_Orca uninstall registry key and can uninstall the stock
-+    # Snapmaker Orca; this test installs beside it and touches nothing.
++    # Snapmaker Orca; SnapMultiACE installs beside it and touches nothing.
 +    set(CPACK_NSIS_EXTRA_PREINSTALL_COMMANDS "")
      # Register the finish page AFTER MUI_UNPAGE_INSTFILES: shown automatically
      # once file deletion in Section "Uninstall" has finished.
@@ -133,7 +137,7 @@ index 97da5ef..d44106c 100644
  
  echo on
 -cmake .. -G "Visual Studio 17 2022" -A x64 -DBBL_RELEASE_TO_PUBLIC=1 -DORCA_TOOLS=ON %SIG_FLAG% -DCMAKE_PREFIX_PATH="%DEPS%/usr/local" -DOPENSSL_ROOT_DIR="%DEPS%/usr/local" -DCMAKE_INSTALL_PREFIX="./Snapmaker_Orca" -DCMAKE_BUILD_TYPE=%build_type% -DWIN10SDK_PATH="%WindowsSdkDir%Include\%WindowsSDKVersion%\"
-+cmake .. -G "Visual Studio 17 2022" -A x64 -DBBL_RELEASE_TO_PUBLIC=1 -DORCA_TOOLS=ON %SIG_FLAG% -DCMAKE_PREFIX_PATH="%DEPS%/usr/local" -DOPENSSL_ROOT_DIR="%DEPS%/usr/local" -DCMAKE_INSTALL_PREFIX="./MultiACEU1SnapmakerTest3" -DCMAKE_BUILD_TYPE=%build_type% -DWIN10SDK_PATH="%WindowsSdkDir%Include\%WindowsSDKVersion%\"
++cmake .. -G "Visual Studio 17 2022" -A x64 -DBBL_RELEASE_TO_PUBLIC=1 -DORCA_TOOLS=ON %SIG_FLAG% -DCMAKE_PREFIX_PATH="%DEPS%/usr/local" -DOPENSSL_ROOT_DIR="%DEPS%/usr/local" -DCMAKE_INSTALL_PREFIX="./SnapMultiACE" -DCMAKE_BUILD_TYPE=%build_type% -DWIN10SDK_PATH="%WindowsSdkDir%Include\%WindowsSDKVersion%\"
  cmake --build . --config %build_type% --target ALL_BUILD -- -m
  @echo off
  cd ..
@@ -141,23 +145,26 @@ diff --git a/src/common_func/common_func.hpp b/src/common_func/common_func.hpp
 index c05e434..1a00b15 100644
 --- a/src/common_func/common_func.hpp
 +++ b/src/common_func/common_func.hpp
-@@ -3,8 +3,9 @@
+@@ -3,8 +3,12 @@
  #include <iostream>
  
  
 -#define SLIC3R_APP_NAME "Snapmaker Orca"
 -#define SLIC3R_APP_KEY "Snapmaker_Orca"
-+// MultiACE durable test identity (unofficial, base Snapmaker Orca 2.4.3).
-+#define SLIC3R_APP_NAME "MultiACE U1 Snapmaker Test Etape 3"
-+#define SLIC3R_APP_KEY "MultiACEU1SnapmakerTest3"
++// SnapMultiACE identity (unofficial, base Snapmaker Orca 2.4.3):
++// window/app name and config key; legacy settings under the old
++// MultiACEU1SnapmakerTest3 key are migrated on first launch
++// (MultiAceConfigMigration.hpp, hooked in the build workflow).
++#define SLIC3R_APP_NAME "SnapMultiACE"
++#define SLIC3R_APP_KEY "SnapMultiACE"
  #define SLIC3R_VERSION "01.10.01.50"
  #define Snapmaker_VERSION "2.4.3"
  #define MIN_FIRM_VER "2.0.0"
 diff --git a/src/libslic3r/CMakeLists.txt b/src/libslic3r/CMakeLists.txt
-index d6b6822..0af8504 100644
+index d6b6822..fa7321a 100644
 --- a/src/libslic3r/CMakeLists.txt
 +++ b/src/libslic3r/CMakeLists.txt
-@@ -295,6 +295,13 @@ set(lisbslic3r_sources
+@@ -295,6 +295,15 @@ set(lisbslic3r_sources
      MinimumSpanningTree.hpp
      MixedFilament.cpp
      MixedFilament.hpp
@@ -168,6 +175,8 @@ index d6b6822..0af8504 100644
 +    MultiAceDirect.hpp
 +    MultiAceDevice.hpp
 +    MultiAceUpdate.hpp
++    MultiAceConvert3mf.hpp
++    MultiAceConfigMigration.hpp
      filament_mixer.cpp
      filament_mixer.h
      filament_mixer_model.h
@@ -225,7 +234,7 @@ index 829ef41..d7dd905 100644
  bool GUI_App::select_language()
  {
 -	wxArrayString translations = wxTranslations::Get()->GetAvailableTranslations(SLIC3R_APP_KEY);
-+	wxArrayString translations = wxTranslations::Get()->GetAvailableTranslations("Snapmaker_Orca"); // MultiACE test: upstream catalog domain
++	wxArrayString translations = wxTranslations::Get()->GetAvailableTranslations("Snapmaker_Orca"); // SnapMultiACE: upstream catalog domain
      std::vector<const wxLanguageInfo*> language_infos;
      language_infos.emplace_back(wxLocale::GetLanguageInfo(wxLANGUAGE_ENGLISH));
      for (size_t i = 0; i < translations.GetCount(); ++ i) {
@@ -234,7 +243,7 @@ index 829ef41..d7dd905 100644
                      // The last parameter gets added to the list of detected dictionaries. This is a workaround
                      // for not having the English dictionary. Let's hope wxWidgets of various versions process this call the same way.
 -                    wxString best_language = wxTranslations::Get()->GetBestTranslation(SLIC3R_APP_KEY, wxLANGUAGE_ENGLISH);
-+                    wxString best_language = wxTranslations::Get()->GetBestTranslation("Snapmaker_Orca", wxLANGUAGE_ENGLISH); // MultiACE test: upstream catalog domain
++                    wxString best_language = wxTranslations::Get()->GetBestTranslation("Snapmaker_Orca", wxLANGUAGE_ENGLISH); // SnapMultiACE: upstream catalog domain
                      if (!best_language.IsEmpty()) {
                          m_language_info_best = wxLocale::FindLanguageInfo(best_language);
                          BOOST_LOG_TRIVIAL(info) << boost::format("Best translation language detected (may be different from user locales): %1%") %
@@ -243,7 +252,7 @@ index 829ef41..d7dd905 100644
      // to load possibly different dictionary, for example, load Czech dictionary for Slovak language.
      wxTranslations::Get()->SetLanguage(language_dict);
 -    m_wxLocale->AddCatalog(SLIC3R_APP_KEY);
-+    m_wxLocale->AddCatalog("Snapmaker_Orca"); // MultiACE test: upstream catalog domain
++    m_wxLocale->AddCatalog("Snapmaker_Orca"); // SnapMultiACE: upstream catalog domain
      m_imgui->set_language(into_u8(language_info->CanonicalName));
  
      //FIXME This is a temporary workaround, the correct solution is to switch to "C" locale during file import / export only.
@@ -277,12 +286,12 @@ index d8d4bd4..c6c0894 100644
 +#include <atomic>
 +#include <cmath>
 +#include <thread>
-+#include <boost/filesystem/fstream.hpp> // rev19 dryer journal
-+#include <wx/datetime.h> // rev19 dryer journal timestamps
++#include <boost/filesystem/fstream.hpp> // rev20 dryer journal
++#include <wx/datetime.h> // rev20 dryer journal timestamps
  
  #ifdef _WIN32
  #include <dbt.h>
-@@ -91,6 +115,1419 @@
+@@ -91,6 +115,1470 @@
  namespace Slic3r {
  namespace GUI {
  
@@ -341,7 +350,7 @@ index d8d4bd4..c6c0894 100644
 +        sizer->Add(m_canvas, 1, wxEXPAND);
 +        SetSizer(sizer);
 +        m_refresh_timer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
-+            // Rev19: never refresh under the dryer dialog.
++            // Rev20: never refresh under the dryer dialog.
 +            if (!m_dry_busy && IsShownOnScreen())
 +                refresh_now();
 +        });
@@ -502,7 +511,7 @@ index d8d4bd4..c6c0894 100644
 +                    return;
 +                m_fetching.store(false);
 +                if (m_dry_busy)
-+                    return; // rev19: next refresh re-reads state
++                    return; // rev20: next refresh re-reads state
 +                if (!view) {
 +                    m_status->SetLabel(wxString::FromUTF8(error));
 +                    return;
@@ -1238,7 +1247,7 @@ index d8d4bd4..c6c0894 100644
 +            }
 +    }
 +
-+    // Rev19 diagnostic journal for the dryer flow only: one
++    // Rev20 diagnostic journal for the dryer flow only: one
 +    // flushed line per stage in the user data folder
 +    // (multiace-device.log), so if the slicer ever closes again
 +    // the last line names the exact stage reached. No host, no
@@ -1279,26 +1288,38 @@ index d8d4bd4..c6c0894 100644
 +    // temperature 45/50/55, duration 2/4/6 h, explicit start,
 +    // stop per ACE. Stock multiACE commands only, no decay71
 +    // setting touched.
-+    // Rev19 fix (from rev18, on rev16 base; bug rev16 video:
-+    // click "Demarrer le sechage", whole slicer closed, drying
-+    // never started; rev15 closed the same way): audit against
-+    // the spool Charger flow, which works in real use. Zones,
-+    // deferred click, dialog display, timers and the ACE_DRY
-+    // command/encoding are identical to Android and to Charger.
-+    // The only post-validation chain Charger never uses was the
-+    // rev16 one: read choices after ShowModal returned, spawn a
-+    // worker thread, POST from that thread capturing a wxString,
-+    // then report from a CallAfter with the active window as
-+    // parent. Rev19 removes that whole chain and copies the
-+    // proven Charger pattern exactly: ONE wxDialog parented to
-+    // this panel, start button wxID_ANY with an explicit handler
-+    // running inside the modal loop, choices read there,
-+    // send_script synchronous on the UI thread (same call as
-+    // ACE_LOAD_HEAD), then EndModal and report parented to the
-+    // dialog. No worker thread, no CallAfter, no wxString across
-+    // threads. Timers/refresh stay paused while the dialog is
-+    // open (m_dry_busy), as in rev16. Every stage is journaled
-+    // (dry_journal) so a recurrence names its exact stage.
++    // Rev20 root cause (rev15, rev16 and rev19 all closed the
++    // whole slicer on "Demarrer le sechage", drying never
++    // started, whatever the dialog/thread pattern): send_script
++    // POSTed an EMPTY body through Http::set_post_body(""), and
++    // Http::priv only set CURLOPT_POSTFIELDS for a non-empty
++    // body. With no POSTFIELDS libcurl switches to chunked
++    // upload and calls the read callback -- which Http::priv
++    // unconditionally set to form_file_read_cb, casting the
++    // user pointer to form_file*. No READDATA was set, so that
++    // pointer is libcurl's default stdin: undefined behaviour,
++    // crash before the request body ever terminated, so
++    // Moonraker never executed ACE_DRY. Reproduced offline with
++    // libcurl (chunked + read callback on stdin); an explicit
++    // zero-length body sends Content-Length: 0 and never calls
++    // the read callback, exactly like Android postGcode().
++    // Charger/Décharger/Enregistrer share send_script, so they
++    // carried the same latent crash; the fix is in Http::priv
++    // (explicit empty body honoured, read callback only for
++    // form/PUT uploads) plus the locked empty-body contract in
++    // multiace::gcode_script_request. Command, ACE index
++    // (0-based, from the state unit), URL encoding and host
++    // guard are identical to Android and were audited again:
++    // host is re-validated at send time, response size bounded,
++    // HTTP status journaled.
++    // The dialog handler now ONLY records the two choice
++    // indices and ends the modal: no send, no journal file IO,
++    // no message box nested inside the modal loop, no report
++    // parented to a hidden dialog. Sending and reporting happen
++    // after ShowModal returns, parented to this panel, like the
++    // stop flow. No worker thread, no CallAfter. Timers/refresh
++    // stay paused until the send is done (m_dry_busy, guard).
++    // Every stage is journaled (dry_journal), status included.
 +    void dry_dialog(int unit)
 +    {
 +        if (unit < 0 || unit >= multiace::kMaxAce || m_dry_busy)
@@ -1336,9 +1357,11 @@ index d8d4bd4..c6c0894 100644
 +                const std::string script =
 +                    multiace::dry_stop_command(unit);
 +                dry_journal("dry_before_send", script);
-+                const bool ok = send_script(script);
++                const unsigned status = send_script_status(script);
++                const bool ok = status >= 200 && status < 300;
 +                dry_journal("dry_after_send",
-+                            ok ? "ok=1" : "ok=0");
++                            "status=" + std::to_string(status) +
++                                (ok ? " ok=1" : " ok=0"));
 +                m_dry_busy = false;
 +                report(ok, wxString::FromUTF8("Arrêt séchage"),
 +                       this);
@@ -1386,9 +1409,6 @@ index d8d4bd4..c6c0894 100644
 +            note->Wrap(FromDIP(340));
 +            sizer->Add(note, 0, wxALL, FromDIP(8));
 +            auto* buttons = new wxBoxSizer(wxHORIZONTAL);
-+            // Rev19: wxID_ANY + explicit handler, exactly like the
-+            // spool Charger button; never wxID_OK default handling
-+            // followed by work after ShowModal returns.
 +            auto* start_btn = new wxButton(
 +                &dlg, wxID_ANY,
 +                wxString::FromUTF8("Démarrer le séchage"));
@@ -1400,62 +1420,89 @@ index d8d4bd4..c6c0894 100644
 +            dlg.SetSizer(sizer);
 +            dlg.Fit();
 +            dlg.CentreOnParent();
++            // Rev20: record indices only, then end the modal.
++            // Nothing is sent from inside the modal loop.
++            int temp_sel = -1;
++            int dur_sel = -1;
++            bool start_clicked = false;
 +            start_btn->Bind(wxEVT_BUTTON, [&](wxCommandEvent&) {
-+                try {
-+                    const int temp_sel = temp_choice->GetSelection();
-+                    const int dur_sel = dur_choice->GetSelection();
-+                    dry_journal(
-+                        "dry_start_click",
-+                        "ace=" + std::to_string(unit) +
-+                            " temp_index=" +
-+                            std::to_string(temp_sel) +
-+                            " duration_index=" +
-+                            std::to_string(dur_sel));
-+                    const auto script =
-+                        multiace::dry_start_command_for_indices(
-+                            unit, temp_sel, dur_sel);
-+                    if (!script) {
-+                        dry_journal("dry_refused_choice");
-+                        wxMessageBox(
-+                            wxString::FromUTF8(
-+                                "Choix de séchage invalide : "
-+                                "rien envoyé."),
-+                            wxString::FromUTF8("MultiACE"), wxOK,
-+                            &dlg);
-+                        return;
-+                    }
-+                    dry_journal("dry_before_send", *script);
-+                    const bool ok = send_script(*script);
-+                    dry_journal("dry_after_send",
-+                                ok ? "ok=1" : "ok=0");
-+                    m_dry_busy = false;
-+                    dlg.EndModal(wxID_OK);
-+                    report(ok, wxString::FromUTF8("Séchage"), &dlg);
-+                    dry_journal("dry_report_done");
-+                } catch (const std::exception& e) {
-+                    dry_journal("dry_exception");
-+                    wxMessageBox(wxString::FromUTF8(e.what()),
-+                                 wxString::FromUTF8("MultiACE"),
-+                                 wxOK, &dlg);
-+                }
++                if (start_clicked)
++                    return; // double click: one send only
++                start_clicked = true;
++                temp_sel = temp_choice->GetSelection();
++                dur_sel = dur_choice->GetSelection();
++                dlg.EndModal(wxID_OK);
 +            });
 +            dry_journal("dry_dialog_open");
 +            const int result = dlg.ShowModal();
-+            dry_journal(result == wxID_OK ? "dry_dialog_closed_ok"
-+                                          : "dry_dialog_cancelled");
++            // Dialog is closed here; its children are never used
++            // again. Choices live in plain ints above.
++            if (result != wxID_OK || !start_clicked) {
++                dry_journal("dry_dialog_cancelled");
++                return;
++            }
++            dry_journal(
++                "dry_start_click",
++                "ace=" + std::to_string(unit) +
++                    " temp_index=" + std::to_string(temp_sel) +
++                    " duration_index=" + std::to_string(dur_sel));
++            const auto script =
++                multiace::dry_start_command_for_indices(
++                    unit, temp_sel, dur_sel);
++            if (!script) {
++                dry_journal("dry_refused_choice");
++                wxMessageBox(
++                    wxString::FromUTF8(
++                        "Choix de séchage invalide : "
++                        "rien envoyé."),
++                    wxString::FromUTF8("MultiACE"), wxOK, this);
++                return;
++            }
++            dry_journal("dry_before_send", *script);
++            const unsigned status = send_script_status(*script);
++            const bool ok = status >= 200 && status < 300;
++            dry_journal("dry_after_send",
++                        "status=" + std::to_string(status) +
++                            (ok ? " ok=1" : " ok=0"));
++            m_dry_busy = false;
++            report(ok, wxString::FromUTF8("Séchage"), this);
++            dry_journal("dry_report_done");
 +        } catch (const std::exception& e) {
 +            dry_journal("dry_exception");
-+            wxMessageBox(wxString::FromUTF8(e.what()),
-+                         wxString::FromUTF8("MultiACE"), wxOK, this);
++            try {
++                wxMessageBox(wxString::FromUTF8(e.what()),
++                             wxString::FromUTF8("MultiACE"),
++                             wxOK, this);
++            } catch (...) {
++            }
++        } catch (...) {
++            // Never let an unknown exception escape into the wx
++            // event loop (that terminates the whole slicer).
++            dry_journal("dry_exception");
++            try {
++                wxMessageBox(
++                    wxString::FromUTF8(
++                        "Séchage : erreur interne, rien renvoyé. "
++                        "Vérifie l'état de l'ACE avant de "
++                        "réessayer."),
++                    wxString::FromUTF8("MultiACE"), wxOK, this);
++            } catch (...) {
++            }
 +        }
 +    }
 +
 +    // POST one stock multiACE command / label, then re-read state.
 +    // Returns false (nothing retried blindly) on any refusal.
-+    static bool post_to(const std::string& host,
-+                        const std::string& path,
-+                        const std::string& body,
-+                        const std::string& content_type)
++    // Rev20: returns the HTTP status (0 = no response). The
++    // body is always passed to set_post_body, empty included:
++    // Http::priv now sends an explicit Content-Length: 0 for an
++    // empty body instead of letting libcurl chunk the upload
++    // through its form_file read callback on stdin (the crash
++    // that closed the slicer on ACE_DRY, rev15-rev19).
++    static unsigned post_to(const std::string& host,
++                            const std::string& path,
++                            const std::string& body,
++                            const std::string& content_type)
 +    {
 +        unsigned status = 0;
 +        Http::post("http://" + host + path)
@@ -1463,24 +1510,37 @@ index d8d4bd4..c6c0894 100644
 +            .set_post_body(body)
 +            .timeout_connect(multiace::kConnectTimeoutSec)
 +            .timeout_max(30)
++            .size_limit(65536)
 +            .follow_redirects(false)
 +            .on_complete([&status](std::string, unsigned s) { status = s; })
 +            .on_error([&status](std::string, std::string, unsigned s) {
 +                status = s;
 +            })
 +            .perform_sync();
-+        return status >= 200 && status < 300;
++        return status;
 +    }
 +    bool post(const std::string& path, const std::string& body,
 +              const std::string& content_type)
 +    {
-+        return post_to(m_host, path, body, content_type);
++        const unsigned status = post_to(m_host, path, body, content_type);
++        return status >= 200 && status < 300;
++    }
++    // One stock command, Android wire contract (empty body,
++    // script in the encoded query). Host re-validated at send
++    // time: a stale/empty host sends nothing, status 0.
++    unsigned send_script_status(const std::string& script)
++    {
++        if (!multiace::printer_host_allowed(m_host))
++            return 0;
++        const multiace::GcodeScriptRequest request =
++            multiace::gcode_script_request(script);
++        return post_to(m_host, request.path, request.body,
++                       request.content_type);
 +    }
 +    bool send_script(const std::string& script)
 +    {
-+        return post(std::string(multiace::kGcodeScriptPath) + "?script=" +
-+                        multiace::gcode_script_query(script),
-+                    "", "application/x-www-form-urlencoded");
++        const unsigned status = send_script_status(script);
++        return status >= 200 && status < 300;
 +    }
 +    bool confirm(const wxString& title, const wxString& message,
 +                 wxWindow* parent = nullptr)
@@ -1687,7 +1747,7 @@ index d8d4bd4..c6c0894 100644
 +    std::atomic<bool> m_fetching{false};
 +    multiace::DeviceView m_view;
 +    bool m_have_view{false};
-+    bool m_dry_busy{false}; // rev19: dryer dialog open, timers paused
++    bool m_dry_busy{false}; // rev20: dryer flow open, timers paused
 +    std::string m_host;
 +    int m_angle{0};
 +    std::vector<std::pair<wxRect, int>> m_hit;
@@ -1702,7 +1762,7 @@ index d8d4bd4..c6c0894 100644
  wxDEFINE_EVENT(EVT_SELECT_TAB, wxCommandEvent);
  wxDEFINE_EVENT(EVT_HTTP_ERROR, wxCommandEvent);
  wxDEFINE_EVENT(EVT_SHOW_IP_DIALOG, wxCommandEvent);
-@@ -461,8 +1898,57 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
+@@ -461,8 +1949,57 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
  #endif // __WINDOWS__
  
  
@@ -1760,7 +1820,7 @@ index d8d4bd4..c6c0894 100644
      // initialize layout from config
      update_layout();
      sizer->SetSizeHints(this);
-@@ -536,6 +2022,23 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
+@@ -536,6 +2073,23 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
              event.Veto();
              return;
          }
@@ -1784,7 +1844,7 @@ index d8d4bd4..c6c0894 100644
  
      #if 0 // BBS
          //if (m_plater != nullptr) {
-@@ -1245,6 +2748,12 @@ void MainFrame::init_tabpanel() {
+@@ -1245,6 +2799,12 @@ void MainFrame::init_tabpanel() {
              }
          }
  
@@ -1797,7 +1857,7 @@ index d8d4bd4..c6c0894 100644
          if (panel)
              panel->SetFocus();
  
-@@ -1291,14 +2800,24 @@ void MainFrame::init_tabpanel() {
+@@ -1291,14 +2851,24 @@ void MainFrame::init_tabpanel() {
      m_monitor->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_monitor, _L("Device"), std::string("tab_monitor_active"), std::string("tab_monitor_active"), false);
  
@@ -1824,7 +1884,7 @@ index d8d4bd4..c6c0894 100644
  
      if (wxGetApp().is_enable_multi_machine()) {
          m_multi_machine = new MultiMachinePage(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
-@@ -1311,6 +2830,55 @@ void MainFrame::init_tabpanel() {
+@@ -1311,6 +2881,55 @@ void MainFrame::init_tabpanel() {
      m_project->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_project, _L("Project"), std::string("tab_auxiliary_active"), std::string("tab_auxiliary_active"), false);
  
@@ -1880,7 +1940,7 @@ index d8d4bd4..c6c0894 100644
      m_calibration = new CalibrationPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
      m_calibration->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_calibration, _L("Calibration"), std::string("tab_calibration_active"), std::string("tab_calibration_active"), false);
-@@ -1329,15 +2897,79 @@ void MainFrame::init_tabpanel() {
+@@ -1329,15 +2948,79 @@ void MainFrame::init_tabpanel() {
      }
  }
  
@@ -1963,7 +2023,7 @@ index d8d4bd4..c6c0894 100644
              m_tabpanel->RemovePage(idx);
          }
  
-@@ -1374,7 +3006,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1374,7 +3057,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
  #endif // _MSW_DARK_MODE
  
      } else {
@@ -1972,7 +2032,7 @@ index d8d4bd4..c6c0894 100644
              return;
  
          if ((idx = m_tabpanel->FindPage(m_calibration)) != wxNOT_FOUND) {
-@@ -1389,16 +3021,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1389,16 +3072,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
              m_monitor->Show(false);
              m_tabpanel->RemovePage(idx);
          }
@@ -1999,7 +2059,7 @@ index d8d4bd4..c6c0894 100644
                                 std::string("tab_monitor_active"));
      }
  }
-@@ -2397,6 +4035,444 @@ static const wxString sep = " - ";
+@@ -2397,6 +4086,444 @@ static const wxString sep = " - ";
  static const wxString sep = "\t";
  #endif
  
@@ -2444,7 +2504,7 @@ index d8d4bd4..c6c0894 100644
  static wxMenu* generate_help_menu()
  {
      wxMenu* helpMenu = new wxMenu();
-@@ -2431,7 +4507,10 @@ static wxMenu* generate_help_menu()
+@@ -2431,7 +4558,10 @@ static wxMenu* generate_help_menu()
      append_menu_item(
          helpMenu, wxID_ANY, _L("Check for Update"), _L("Check for Update"),
          [](wxCommandEvent&) {
@@ -2503,21 +2563,22 @@ index b56d19e..44b50ff 100644
      // BBS
      //wxBookCtrlBase*       m_tabpanel { nullptr };
 diff --git a/src/slic3r/GUI/Plater.cpp b/src/slic3r/GUI/Plater.cpp
-index e8894df..97765fa 100644
+index e8894df..8cd2e63 100644
 --- a/src/slic3r/GUI/Plater.cpp
 +++ b/src/slic3r/GUI/Plater.cpp
-@@ -10,6 +10,10 @@
+@@ -10,6 +10,11 @@
  #include "libslic3r/Config.hpp"
  #include "libslic3r/MixedFilament.hpp"
  #include "libslic3r/MixedFilamentConfigRemap.hpp"
 +#include "libslic3r/MultiAceSync.hpp" // MultiACE durable native core
 +#include "libslic3r/MultiAcePrint.hpp" // MultiACE durable step 2 print core
 +#include "libslic3r/MultiAceDevice.hpp" // MultiACE rev8 compact plans + Device
++#include "libslic3r/MultiAceConvert3mf.hpp" // SnapMultiACE rev17 Bambu 3MF -> U1
 +#include "../Utils/Http.hpp"
  #include "libslic3r/filament_mixer.h"
  #include "common_func/common_func.hpp"
  #include "slic3r/Utils/SnapLogClient.hpp"
-@@ -69,6 +73,20 @@
+@@ -69,6 +74,20 @@
  #include <wx/gauge.h>
  #include <wx/slider.h>
  #include <wx/textctrl.h>
@@ -2538,7 +2599,7 @@ index e8894df..97765fa 100644
  #include <wx/weakref.h>
  #ifdef _WIN32
  #include <wx/richtooltip.h>
-@@ -3142,6 +3160,16 @@ Sidebar::Sidebar(Plater *parent)
+@@ -3142,6 +3161,16 @@ Sidebar::Sidebar(Plater *parent)
      });
      p->m_bpButton_add_filament = add_btn;
  
@@ -2555,7 +2616,7 @@ index e8894df..97765fa 100644
      h_physical_title->Add(sync_filament_btn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
      h_physical_title->Add(del_btn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(4));
      h_physical_title->Add(add_btn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
-@@ -3610,7 +3638,11 @@ void Sidebar::update_all_preset_comboboxes(bool reload_printer_view)
+@@ -3610,7 +3639,11 @@ void Sidebar::update_all_preset_comboboxes(bool reload_printer_view)
  
              p_mainframe->set_print_button_to_default(print_btn_type);
          } else {
@@ -2568,7 +2629,7 @@ index e8894df..97765fa 100644
                                                               MainFrame::PrintSelectType::eSendGcode;
              p_mainframe->set_print_button_to_default(print_btn_type);
  
-@@ -9101,7 +9133,2820 @@ void Sidebar::load_ams_list(std::string const &device, MachineObject* obj)
+@@ -9101,7 +9134,3274 @@ void Sidebar::load_ams_list(std::string const &device, MachineObject* obj)
          c->update();
  }
  
@@ -2614,6 +2675,459 @@ index e8894df..97765fa 100644
 +        for (const std::string& id : ids->values)
 +            out += id + ";";
 +    return out;
++}
++
++
++// ---------------------------------------------------------------------------
++// SnapMultiACE rev17: MakerWorld / Bambu Lab 3MF -> Snapmaker U1
++// conversion on open (Fabrice 2026-12-30). Runs on the config / model
++// / plates the stock importer just read, BEFORE plate structure,
++// embedded presets and config selection, so the project lands on the
++// U1 plate with the U1 printer profile directly. Objects, plates,
++// paint colors and compatible project settings are kept; printer
++// keys come from the user's U1 preset; incompatible Bambu settings
++// are reset and reported in the summary; ACE filaments then come
++// from the existing MultiACE Sync window. The original file is only
++// read: conversion is in memory and the project is renamed
++// "<name> - U1" afterwards, so Save writes a new file. A file
++// already for the U1, or not Bambu, returns false untouched.
++// ---------------------------------------------------------------------------
++
++// Cheap read-only peek at a 3MF's project settings, used before the
++// stock geometry/project choice: dropping or opening a MakerWorld /
++// Bambu project always loads it as a project so the conversion
++// below runs, whatever the geometry/project preference says and
++// even when the plate is not empty (the stock dialog preselects
++// geometry-only there). Geometry-only import stays available
++// through File > Import (add_model). Any failure = not Bambu, the
++// stock behaviour then applies exactly. The file is never written.
++bool multiace_peek_bambu_3mf(const std::string& path_utf8)
++{
++    mz_zip_archive archive;
++    mz_zip_zero_struct(&archive);
++    if (!open_zip_reader(&archive, path_utf8))
++        return false;
++    bool result = false;
++    const int index = mz_zip_reader_locate_file(
++        &archive, "Metadata/project_settings.config", nullptr, 0);
++    mz_zip_archive_file_stat stat;
++    if (index >= 0 &&
++        mz_zip_reader_file_stat(&archive, mz_uint(index), &stat) &&
++        stat.m_uncomp_size > 0 && stat.m_uncomp_size <= 32 * 1024 * 1024) {
++        std::string buffer(size_t(stat.m_uncomp_size), 0);
++        if (mz_zip_reader_extract_to_mem(&archive, stat.m_file_index,
++                                         (void*)buffer.data(),
++                                         buffer.size(), 0)) {
++            try {
++                const nlohmann::json project =
++                    nlohmann::json::parse(buffer);
++                auto text = [&project](const char* key) {
++                    const auto it = project.find(key);
++                    return (it != project.end() && it->is_string())
++                               ? it->get<std::string>()
++                               : std::string();
++                };
++                std::vector<std::string> filament_ids;
++                const auto it = project.find("filament_settings_id");
++                if (it != project.end() && it->is_array())
++                    for (const auto& value : *it)
++                        if (value.is_string())
++                            filament_ids.push_back(value.get<std::string>());
++                result = multiace::convert_is_bambu_project(
++                    text("printer_model"), text("printer_settings_id"),
++                    text("print_settings_id"), filament_ids);
++            } catch (...) {
++                result = false;
++            }
++        }
++    }
++    close_zip_reader(&archive);
++    return result;
++}
++
++bool multiace_convert_bambu_3mf(DynamicPrintConfig& config_loaded,
++                                Model& model,
++                                PlateDataPtrs& plate_data,
++                                std::vector<Preset*>& project_presets,
++                                const std::string& file_name,
++                                std::string& summary_out)
++{
++    summary_out.clear();
++    PresetBundle* pb = wxGetApp().preset_bundle;
++    if (pb == nullptr)
++        return false;
++
++    auto cfg_string = [&config_loaded](const char* key) -> std::string {
++        const auto* opt = config_loaded.option<ConfigOptionString>(key);
++        return opt != nullptr ? opt->value : std::string();
++    };
++    auto cfg_strings = [&config_loaded](const char* key) {
++        const auto* opt = config_loaded.option<ConfigOptionStrings>(key);
++        return opt != nullptr ? opt->values : std::vector<std::string>();
++    };
++    auto bed_size = [](const DynamicPrintConfig& cfg,
++                       double& w, double& d, double& h) {
++        w = d = h = 0;
++        if (const auto* area = cfg.option<ConfigOptionPoints>("printable_area")) {
++            double min_x = 1e9, min_y = 1e9, max_x = -1e9, max_y = -1e9;
++            for (const Vec2d& p : area->values) {
++                min_x = std::min(min_x, p.x()); max_x = std::max(max_x, p.x());
++                min_y = std::min(min_y, p.y()); max_y = std::max(max_y, p.y());
++            }
++            if (max_x > min_x) w = max_x - min_x;
++            if (max_y > min_y) d = max_y - min_y;
++        }
++        if (const auto* height = cfg.option<ConfigOptionFloat>("printable_height"))
++            h = height->value;
++    };
++    auto first_float = [](const DynamicPrintConfig& cfg, const char* key) {
++        const auto* opt = cfg.option<ConfigOptionFloats>(key);
++        return (opt != nullptr && !opt->values.empty()) ? opt->values.front() : 0.0;
++    };
++
++    multiace::Convert3mfInput in;
++    in.printer_model = cfg_string("printer_model");
++    in.printer_settings_id = cfg_string("printer_settings_id");
++    in.print_settings_id = cfg_string("print_settings_id");
++    in.filament_settings_ids = cfg_strings("filament_settings_id");
++    in.filament_colors = cfg_strings("filament_colour");
++    in.filament_types = cfg_strings("filament_type");
++    bed_size(config_loaded, in.source_bed_w, in.source_bed_d, in.source_bed_h);
++    in.source_nozzle = first_float(config_loaded, "nozzle_diameter");
++    in.plate_count = plate_data.empty() ? 1 : static_cast<int>(plate_data.size());
++    in.object_count = static_cast<int>(model.objects.size());
++    in.present_keys = config_loaded.keys();
++    in.scalar_values["post_process"] = cfg_string("post_process");
++    {
++        static const std::pair<BedType, const char*> bed_names[] = {
++            {btDefault, "Default Plate"}, {btPC, "Cool Plate"},
++            {btEP, "Engineering Plate"}, {btPEI, "High Temp Plate"},
++            {btPTE, "Textured PEI Plate"}, {btPCT, "Textured Cool Plate"},
++            {btGESP, "Graphic Effect Plate"}, {btSuperTack, "Supertack Plate"},
++        };
++        if (config_loaded.option("curr_bed_type") != nullptr) {
++            const BedType bed = config_loaded.opt_enum<BedType>("curr_bed_type");
++            for (const auto& entry : bed_names)
++                if (entry.first == bed)
++                    in.scalar_values["curr_bed_type"] = entry.second;
++        }
++    }
++    if (const auto* chamber = config_loaded.option<ConfigOptionFloats>("chamber_temperature")) {
++        double top = 0;
++        for (double v : chamber->values) top = std::max(top, v);
++        if (top > 0) in.scalar_values["chamber_temperature"] = std::to_string(top);
++    }
++    if (const auto* timelapse = config_loaded.option("timelapse_type"))
++        in.scalar_values["timelapse_type"] = timelapse->serialize();
++    in.filament_start_gcodes = cfg_strings("filament_start_gcode");
++    in.filament_end_gcodes = cfg_strings("filament_end_gcode");
++    for (const auto* plate : plate_data)
++        if (plate != nullptr && (!plate->gcode_file.empty() || plate->is_sliced_valid))
++            in.has_sliced_gcode = true;
++    for (const auto& entry : model.plates_custom_gcodes)
++        for (const auto& item : entry.second.gcodes)
++            if (item.type == CustomGCode::Custom &&
++                multiace::convert_gcode_is_bambu_only(item.extra))
++                ++in.foreign_custom_gcode_count;
++
++    // Target: the user's current U1 preset when selected (nozzle
++    // variant and tweaks kept), else the stock U1 0.4 system preset.
++    Preset* u1_edited = nullptr;
++    Preset* u1_base = nullptr;
++    {
++        Preset& edited = pb->printers.get_edited_preset();
++        const auto* model_opt = edited.config.option<ConfigOptionString>("printer_model");
++        if (multiace::convert_is_u1_printer(model_opt != nullptr ? model_opt->value
++                                                                 : std::string(),
++                                            edited.name)) {
++            u1_edited = &edited;
++            u1_base = &pb->printers.get_selected_preset();
++        } else {
++            for (Preset& preset : pb->printers) {
++                const auto* opt = preset.config.option<ConfigOptionString>("printer_model");
++                if (opt == nullptr ||
++                    !multiace::convert_is_u1_printer(opt->value, preset.name))
++                    continue;
++                if (u1_base == nullptr || preset.name.find("0.4") != std::string::npos)
++                    u1_base = &preset;
++                if (preset.name.find("0.4") != std::string::npos)
++                    break;
++            }
++            u1_edited = u1_base;
++        }
++    }
++    if (u1_base == nullptr || u1_edited == nullptr) {
++        if (multiace::convert_is_bambu_project(in.printer_model, in.printer_settings_id,
++                                               in.print_settings_id,
++                                               in.filament_settings_ids))
++            summary_out =
++                "Fichier Bambu ouvert sans conversion : aucun profil "
++                "Snapmaker U1 trouvé dans le slicer. Installe le profil "
++                "U1, puis rouvre le fichier. Le fichier d'origine "
++                "n'est pas modifié.";
++        return false;
++    }
++    in.target_printer_preset = u1_base->name;
++    bed_size(u1_edited->config, in.target_bed_w, in.target_bed_d, in.target_bed_h);
++    if (in.target_bed_w <= 0) in.target_bed_w = 270;
++    if (in.target_bed_d <= 0) in.target_bed_d = 270;
++    if (in.target_bed_h <= 0) in.target_bed_h = 270;
++    in.target_nozzle = first_float(u1_edited->config, "nozzle_diameter");
++    for (ModelObject* object : model.objects)
++        for (size_t i = 0; i < object->instances.size(); ++i) {
++            const Vec3d size = object->instance_bounding_box(i).size();
++            if (size.x() > in.target_bed_w || size.y() > in.target_bed_d ||
++                size.z() > in.target_bed_h)
++                in.object_exceeds_target = true;
++        }
++
++    const multiace::Convert3mfPlan plan = multiace::plan_convert_3mf(in);
++    if (!plan.convert)
++        return false;
++
++    // Same count load_config_model will use (filament_colour size):
++    // sizing the preset groups any larger would push the printer
++    // inherits entry past its resize and lose it.
++    const size_t filament_count = std::max<size_t>(
++        in.filament_colors.empty() ? in.filament_settings_ids.size()
++                                   : in.filament_colors.size(),
++        1);
++
++    // 1) Printer keys from the U1 preset (machine G-code, bed,
++    //    limits, extruders...). Host credentials are never copied
++    //    into the converted project.
++    {
++        std::set<std::string> printer_keys;
++        for (const std::string& key : Preset::printer_options())
++            printer_keys.insert(key);
++        for (const std::string& key : Preset::machine_limits_options())
++            printer_keys.insert(key);
++        for (const std::string& key : Preset::nozzle_options())
++            printer_keys.insert(key);
++        static const char* host_keys[] = {
++            "print_host", "print_host_webui", "printhost_apikey",
++            "printhost_cafile", "printhost_user", "printhost_password",
++            "printhost_port", "printhost_authorization_type",
++            "printhost_ssl_ignore_revoke", "bbl_use_printhost",
++        };
++        for (const char* key : host_keys) {
++            printer_keys.erase(key);
++            config_loaded.erase(key);
++        }
++        for (const std::string& key : printer_keys) {
++            if (const ConfigOption* src = u1_edited->config.option(key)) {
++                if (ConfigOption* dst = config_loaded.option(key, true))
++                    dst->set(src);
++            } else {
++                config_loaded.erase(key);
++            }
++        }
++    }
++    config_loaded.option<ConfigOptionString>("printer_settings_id", true)->value =
++        u1_base->name;
++
++    // 2) Incompatible keys reset; Bambu-only filament G-code
++    //    entries cleared, generic entries kept.
++    for (const std::string& key : plan.reset_keys)
++        config_loaded.erase(key);
++    if (plan.clear_filament_gcode) {
++        for (const char* key : {"filament_start_gcode", "filament_end_gcode"})
++            if (auto* opt = config_loaded.option<ConfigOptionStrings>(key))
++                for (std::string& value : opt->values)
++                    if (multiace::convert_gcode_is_bambu_only(value))
++                        value.clear();
++    }
++    if (!plan.mapped_bed_type.empty()) {
++        const BedType mapped = plan.mapped_bed_type == "Textured PEI Plate"
++                                   ? btPTE : btPEI;
++        config_loaded.set_key_value("curr_bed_type",
++                                    new ConfigOptionEnum<BedType>(mapped));
++    }
++
++    // 3) Preset groups: printer inherits the U1 system preset, only
++    //    the user's own U1 tweaks stay "different"; Bambu machine
++    //    compatibility conditions are dropped so kept process /
++    //    filament presets stay visible and selectable on the U1.
++    {
++        auto group_values = [&config_loaded, filament_count](const char* key) {
++            std::vector<std::string> values;
++            if (const auto* opt = config_loaded.option<ConfigOptionStrings>(key))
++                values = opt->values;
++            values.resize(filament_count + 2);
++            return values;
++        };
++        std::vector<std::string> inherits = group_values("inherits_group");
++        inherits.back() = u1_base->name;
++        config_loaded.option<ConfigOptionStrings>("inherits_group", true)->values =
++            inherits;
++
++        std::vector<std::string> machine_cond =
++            group_values("compatible_machine_expression_group");
++        for (std::string& value : machine_cond) value.clear();
++        config_loaded
++            .option<ConfigOptionStrings>("compatible_machine_expression_group", true)
++            ->values = machine_cond;
++
++        std::vector<std::string> different =
++            group_values("different_settings_to_system");
++        std::set<std::string> removed(plan.reset_keys.begin(), plan.reset_keys.end());
++        if (plan.clear_filament_gcode &&
++            !plan.filament_gcode_kept_generic) {
++            removed.insert("filament_start_gcode");
++            removed.insert("filament_end_gcode");
++        }
++        for (size_t i = 0; i + 1 < different.size(); ++i) {
++            std::vector<std::string> keys;
++            unescape_strings_cstyle(different[i], keys);
++            keys.erase(std::remove_if(keys.begin(), keys.end(),
++                                      [&removed](const std::string& key) {
++                                          return removed.count(key) > 0;
++                                      }),
++                       keys.end());
++            different[i] = escape_strings_cstyle(keys);
++        }
++        std::vector<std::string> u1_tweaks;
++        if (u1_edited != u1_base)
++            u1_tweaks = u1_edited->config.diff(u1_base->config);
++        different.back() = escape_strings_cstyle(u1_tweaks);
++        config_loaded
++            .option<ConfigOptionStrings>("different_settings_to_system", true)
++            ->values = different;
++    }
++
++    // 4) Embedded presets: the Bambu printer preset is dropped (the
++    //    U1 profile replaces it); kept print / filament presets are
++    //    sanitized like the project config.
++    {
++        std::vector<Preset*> kept;
++        for (Preset* preset : project_presets) {
++            if (preset == nullptr)
++                continue;
++            const auto* model_opt =
++                preset->config.option<ConfigOptionString>("printer_model");
++            const bool foreign_printer =
++                preset->type == Preset::TYPE_PRINTER &&
++                !multiace::convert_is_u1_printer(
++                    model_opt != nullptr ? model_opt->value : std::string(),
++                    preset->name);
++            if (foreign_printer) {
++                delete preset;
++                continue;
++            }
++            preset->config.erase("post_process");
++            if (plan.clear_filament_gcode)
++                for (const char* key : {"filament_start_gcode", "filament_end_gcode"})
++                    if (auto* opt = preset->config.option<ConfigOptionStrings>(key))
++                        for (std::string& value : opt->values)
++                            if (multiace::convert_gcode_is_bambu_only(value))
++                                value.clear();
++            kept.push_back(preset);
++        }
++        project_presets = kept;
++    }
++
++    // 5) Plates: recenter instances on the U1 bed, drop Bambu-sliced
++    //    G-code and its statistics, map each plate's bed type,
++    //    recenter the (plate-relative) wipe tower. Objects / paint /
++    //    plate layout are otherwise kept.
++    {
++        {
++            double src_w = in.source_bed_w, src_d = in.source_bed_d;
++            if (src_w <= 0 || src_d <= 0) {
++                double src_h = 0;
++                multiace::convert_known_bambu_bed(in.printer_model, src_w, src_d, src_h);
++            }
++            for (ModelObject* object : model.objects) {
++                for (size_t i = 0; i < object->instances.size(); ++i) {
++                    const BoundingBoxf3 box = object->instance_bounding_box(i);
++                    const Vec3d center = box.center();
++                    const int plate_index = multiace::convert_plate_index_for_center(
++                        center.x(), center.y(), in.plate_count, src_w, src_d);
++                    if (plate_index < 0 ||
++                        plate_index >= static_cast<int>(plan.plate_shifts.size()))
++                        continue; // outside the plate grid: left as-is
++                    const auto shift = plan.plate_shifts[plate_index];
++                    if (shift.first == 0.0 && shift.second == 0.0)
++                        continue;
++                    ModelInstance* instance = object->instances[i];
++                    instance->set_offset(instance->get_offset() +
++                                         Vec3d(shift.first, shift.second, 0.0));
++                    if (instance->is_assemble_initialized())
++                        instance->set_assemble_offset(
++                            instance->get_assemble_offset() +
++                            Vec3d(shift.first, shift.second, 0.0));
++                }
++                object->invalidate_bounding_box();
++            }
++        }
++        for (size_t p = 0; p < plate_data.size(); ++p) {
++            PlateData* plate = plate_data[p];
++            if (plate == nullptr)
++                continue;
++            if (plan.drop_sliced_gcode) {
++                plate->gcode_file.clear();
++                plate->gcode_file_md5.clear();
++                plate->is_sliced_valid = false;
++                plate->slice_filaments_info.clear();
++                plate->gcode_prediction.clear();
++                plate->gcode_weight.clear();
++                plate->toolpath_outside = false;
++                plate->timelapse_warning_code = 0;
++                plate->warnings.clear();
++            }
++            // Each plate's own bed type, not only the project one.
++            if (plate->config.option("curr_bed_type") != nullptr) {
++                static const std::pair<BedType, const char*> bed_names[] = {
++                    {btDefault, "Default Plate"}, {btPC, "Cool Plate"},
++                    {btEP, "Engineering Plate"}, {btPEI, "High Temp Plate"},
++                    {btPTE, "Textured PEI Plate"}, {btPCT, "Textured Cool Plate"},
++                    {btGESP, "Graphic Effect Plate"}, {btSuperTack, "Supertack Plate"},
++                };
++                const BedType bed =
++                    plate->config.opt_enum<BedType>("curr_bed_type");
++                for (const auto& entry : bed_names) {
++                    if (entry.first != bed)
++                        continue;
++                    const auto mapped =
++                        multiace::convert_map_bed_type(entry.second);
++                    if (mapped.second)
++                        plate->config.set_key_value(
++                            "curr_bed_type",
++                            new ConfigOptionEnum<BedType>(
++                                mapped.first == "Textured PEI Plate" ? btPTE
++                                                                     : btPEI));
++                }
++            }
++        }
++        // Wipe tower positions are plate-relative (the plate origin
++        // is added when slicing): recentering delta only, on every
++        // entry, never the plate-grid pitch.
++        if (auto* tower_x =
++                config_loaded.option<ConfigOptionFloats>("wipe_tower_x"))
++            for (double& value : tower_x->values)
++                value += plan.wipe_tower_shift.first;
++        if (auto* tower_y =
++                config_loaded.option<ConfigOptionFloats>("wipe_tower_y"))
++            for (double& value : tower_y->values)
++                value += plan.wipe_tower_shift.second;
++        for (auto& entry : model.plates_custom_gcodes) {
++            auto& gcodes = entry.second.gcodes;
++            gcodes.erase(std::remove_if(gcodes.begin(), gcodes.end(),
++                                        [](const CustomGCode::Item& item) {
++                                            return item.type == CustomGCode::Custom &&
++                                                   multiace::convert_gcode_is_bambu_only(
++                                                       item.extra);
++                                        }),
++                         gcodes.end());
++        }
++    }
++
++    summary_out = multiace::convert_summary_fr(plan, file_name);
++    BOOST_LOG_TRIVIAL(info) << "MultiACE rev17: converted Bambu 3MF "
++                            << file_name << " (" << plan.source_label
++                            << ") to " << u1_base->name << ", "
++                            << plan.warnings_fr.size() << " warning(s)";
++    return true;
 +}
 +
 +} // namespace
@@ -5152,8 +5666,9 @@ index e8894df..97765fa 100644
 +                progress_label->SetLabel(wxString::Format(
 +                    wxString::FromUTF8(
 +                        "Envoyé sans imprimer : « %s » en attente "
-+                        "dans la file MultiACE (Print Hub), "
-+                        "visible aussi sur l'imprimante.  100 %%"),
++                        "dans Print Hub et dans les fichiers de "
++                        "l'imprimante (même fichier préparé, "
++                        "lance depuis l'un ou l'autre).  100 %%"),
 +                    wxString::FromUTF8(upload_name)));
 +                progress_label->Wrap(std::max(FromDIP(320),
 +                    dlg.GetSize().GetWidth() - FromDIP(36)));
@@ -5389,7 +5904,7 @@ index e8894df..97765fa 100644
  {
      // Force load ams list
      auto obj = wxGetApp().getDeviceManager()->get_selected_machine();
-@@ -9291,6 +12136,24 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
+@@ -9291,6 +12591,24 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
  }
  void Sidebar::show_sync_filament_dialog()
  {
@@ -5414,7 +5929,82 @@ index e8894df..97765fa 100644
      if (!wxGetApp().plater())
          return;
  
-@@ -15838,6 +18701,20 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
+@@ -11634,6 +14952,10 @@ void read_binary_stl(const std::string& filename, std::string& model_id, std::st
+ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_files, LoadStrategy strategy, bool ask_multi)
+ {
+     std::vector<size_t> empty_result;
++    // SnapMultiACE rev17: Bambu -> U1 conversion summary, shown once
++    // the converted project is on the plate (see end of load_files).
++    std::string multiace_convert_summary;
++    std::string multiace_convert_stem;
+     bool dlg_cont = true;
+     bool is_user_cancel = false;
+     bool translate_old = false;
+@@ -11783,6 +15105,26 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
+ 
+                     handle_newer_3mf_schema(q, config_loaded);
+ 
++                    // SnapMultiACE rev17: MakerWorld / Bambu 3MF opened
++                    // as a project is converted to the Snapmaker U1 in
++                    // memory (objects/plates/paint/compatible settings
++                    // kept, U1 printer profile, incompatible settings
++                    // reset + reported). Geometry-only import onto an
++                    // existing project is left to the stock path.
++                    if (load_config) {
++                        std::string convert_summary;
++                        if (multiace_convert_bambu_3mf(config_loaded, model,
++                                                       plate_data, project_presets,
++                                                       into_u8(from_path(filename)),
++                                                       convert_summary)) {
++                            multiace_convert_summary = convert_summary;
++                            multiace_convert_stem =
++                                into_u8(from_path(path.stem()));
++                        } else if (!convert_summary.empty()) {
++                            multiace_convert_summary = convert_summary;
++                        }
++                    }
++
+                     auto imported_string_count = [&config_loaded](const char *key) -> size_t {
+                         if (const auto *opt = config_loaded.option<ConfigOptionStrings>(key))
+                             return opt->values.size();
+@@ -12716,6 +16058,36 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
+             if (msg.ShowModal() == wxID_YES) {}
+         }
+     }
++    // SnapMultiACE rev17: conversion summary after the project is on
++    // the plate. Deferred so load_project's own set_project_filename
++    // runs first: renaming to "<name> - U1" then wins, and a later
++    // Save writes a new file, never the Bambu original. The Sync
++    // button opens the existing MultiACE Sync window (ACE lanes of
++    // the installation; cancelling it keeps the project colors).
++    if (!multiace_convert_summary.empty() && !obj_idxs.empty()) {
++        const std::string summary = multiace_convert_summary;
++        const std::string stem = multiace_convert_stem;
++        wxWeakRef<Plater> weak_q(q);
++        wxTheApp->CallAfter([this, weak_q, summary, stem]() {
++            Plater* plater = weak_q.get();
++            if (plater == nullptr)
++                return;
++            if (!stem.empty())
++                set_project_name(wxString::FromUTF8(stem + " - U1"));
++            if (stem.empty()) {
++                show_info(plater, wxString::FromUTF8(summary),
++                          wxString::FromUTF8("Conversion Snapmaker U1"));
++                return;
++            }
++            MessageDialog dlg(plater, wxString::FromUTF8(summary),
++                              wxString::FromUTF8("Conversion Snapmaker U1"),
++                              wxYES | wxNO | wxICON_INFORMATION);
++            dlg.SetButtonLabel(wxID_YES, wxString::FromUTF8("MultiACE Sync"));
++            dlg.SetButtonLabel(wxID_NO, wxString::FromUTF8("Plus tard"));
++            if (dlg.ShowModal() == wxID_YES)
++                plater->sidebar().multiace_sync_dialog();
++        });
++    }
+     return obj_idxs;
+ }
+ 
+@@ -15838,6 +19210,20 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
      }
  
      PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
@@ -5435,7 +6025,7 @@ index e8894df..97765fa 100644
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
-@@ -15963,6 +18840,26 @@ void Plater::priv::on_action_print_all(SimpleEvent&)
+@@ -15963,6 +19349,26 @@ void Plater::priv::on_action_print_all(SimpleEvent&)
      }
  
      PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
@@ -5462,7 +6052,7 @@ index e8894df..97765fa 100644
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
-@@ -15988,6 +18885,27 @@ void Plater::priv::on_action_send_gcode(SimpleEvent&)
+@@ -15988,6 +19394,27 @@ void Plater::priv::on_action_send_gcode(SimpleEvent&)
  {
      if (q != nullptr) {
          BOOST_LOG_TRIVIAL(debug) << __FUNCTION__ << ":received export gcode event\n" ;
@@ -5490,6 +6080,36 @@ index e8894df..97765fa 100644
          q->send_gcode_legacy();
      }
  }
+@@ -17862,7 +21289,12 @@ void Plater::load_project(wxString const& filename2,
+     } else if (originfile != "-") {
+         strategy = strategy | LoadStrategy::Restore;
+     } else {
+-        switch (determine_load_type(filename.ToStdString())) {
++        // SnapMultiACE rev17: opening a MakerWorld / Bambu project
++        // always loads it as a project (U1 conversion), whatever
++        // the geometry/project preference says.
++        switch (multiace_peek_bambu_3mf(into_u8(filename))
++                    ? LoadType::OpenProject
++                    : determine_load_type(filename.ToStdString())) {
+             case LoadType::OpenProject: break; // Do nothing
+             case LoadType::LoadGeometry:; strategy = LoadStrategy::LoadModel; break;
+             default: return; // User cancelled
+@@ -20052,7 +23484,14 @@ bool Plater::open_3mf_file(const fs::path &file_path)
+ 
+     bool not_empty_plate = !model().objects.empty();
+     bool load_setting_ask_when_relevant = wxGetApp().app_config->get(SETTING_PROJECT_LOAD_BEHAVIOUR) == OPTION_PROJECT_LOAD_BEHAVIOUR_ASK_WHEN_RELEVANT;
+-    LoadType load_type = determine_load_type(filename, (not_empty_plate && load_setting_ask_when_relevant) ? OPTION_PROJECT_LOAD_BEHAVIOUR_ALWAYS_ASK : "");
++    // SnapMultiACE rev17: a MakerWorld / Bambu project dropped on
++    // the plate (or added) always opens as a project so it is
++    // converted to the U1; the stock dialog preselects
++    // geometry-only on a non-empty plate, which would skip the
++    // conversion. Geometry-only stays in File > Import.
++    LoadType load_type = multiace_peek_bambu_3mf(into_u8(from_path(file_path)))
++        ? LoadType::OpenProject
++        : determine_load_type(filename, (not_empty_plate && load_setting_ask_when_relevant) ? OPTION_PROJECT_LOAD_BEHAVIOUR_ALWAYS_ASK : "");
+ 
+     if (load_type == LoadType::Unknown) return false;
+ 
 diff --git a/src/slic3r/GUI/Plater.hpp b/src/slic3r/GUI/Plater.hpp
 index 68d72ec..2cd4a45 100644
 --- a/src/slic3r/GUI/Plater.hpp
@@ -5516,7 +6136,7 @@ index fcb188f..d17ba04 100644
      };
  
 -    auto translations = wxTranslations::Get()->GetAvailableTranslations(SLIC3R_APP_KEY);
-+    auto translations = wxTranslations::Get()->GetAvailableTranslations("Snapmaker_Orca"); // MultiACE test: upstream catalog domain
++    auto translations = wxTranslations::Get()->GetAvailableTranslations("Snapmaker_Orca"); // SnapMultiACE: upstream catalog domain
      std::vector<const wxLanguageInfo *> language_infos;
      language_infos.emplace_back(wxLocale::GetLanguageInfo(wxLANGUAGE_ENGLISH));
      for (size_t i = 0; i < translations.GetCount(); ++i) {
@@ -5524,15 +6144,37 @@ diff --git a/src/slic3r/Utils/Http.cpp b/src/slic3r/Utils/Http.cpp
 index 2337017..6b0d991 100644
 --- a/src/slic3r/Utils/Http.cpp
 +++ b/src/slic3r/Utils/Http.cpp
-@@ -121,6 +121,7 @@ struct Http::priv
+@@ -121,6 +121,14 @@ struct Http::priv
      std::string headers;
  	size_t limit;
  	bool cancel;
 +	bool follow_redirects = true;
++	// MultiACE rev20: an explicitly set POST body, even empty,
++	// must be sent as Content-Length: 0. Without this flag an
++	// empty body left CURLOPT_POSTFIELDS unset, libcurl chunked
++	// the upload and called form_file_read_cb on its default
++	// stdin pointer (cast to form_file*): crash, request never
++	// terminated (ACE_DRY closed the slicer, rev15-rev19).
++	bool post_body_set = false;
      std::unique_ptr<form_file> putFile;
  
  	std::thread io_thread;
-@@ -440,7 +441,7 @@ std::string Http::priv::body_size_error()
+@@ -394,12 +402,14 @@ void Http::priv::set_post_body(const fs::path &path)
+ {
+ 	std::ifstream file(path.string());
+ 	std::string file_content { std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+ 	postfields = std::move(file_content);
++	post_body_set = true;
+ }
+ 
+ void Http::priv::set_post_body(const std::string &body)
+ {
+ 	postfields = body;
++	post_body_set = true;
+ }
+ 
+ void Http::priv::set_put_body(const fs::path &path)
+@@ -440,8 +450,21 @@ std::string Http::priv::body_size_error()
  
  void Http::priv::http_perform()
  {
@@ -5541,7 +6183,38 @@ index 2337017..6b0d991 100644
  	::curl_easy_setopt(curl, CURLOPT_POSTREDIR, CURL_REDIR_POST_ALL);
  	::curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writecb);
  	::curl_easy_setopt(curl, CURLOPT_WRITEDATA, static_cast<void*>(this));
-@@ -545,6 +546,12 @@ Http::~Http()
+-	::curl_easy_setopt(curl, CURLOPT_READFUNCTION, form_file_read_cb);
++	// MultiACE rev20: form_file_read_cb casts its user pointer
++	// to form_file*. That pointer is only valid for form stream
++	// parts (CURLFORM_STREAM) and PUT uploads (READDATA =
++	// putFile). For a plain POST/GET it is libcurl's default
++	// stdin, so installing the callback unconditionally is
++	// undefined behaviour as soon as libcurl reads a body
++	// (chunked empty POST: ACE_DRY crash rev15-rev19). Install
++	// it only where a form_file really backs the upload.
++	if (form != nullptr || putFile) {
++		::curl_easy_setopt(curl, CURLOPT_READFUNCTION, form_file_read_cb);
++	} else {
++		::curl_easy_setopt(curl, CURLOPT_READFUNCTION, static_cast<curl_read_callback>(nullptr));
++		::curl_easy_setopt(curl, CURLOPT_READDATA, static_cast<void*>(nullptr));
++	}
+@@ -474,10 +497,13 @@ void Http::priv::http_perform()
+ 	if (mime != nullptr) {
+ 		::curl_easy_setopt(curl, CURLOPT_MIMEPOST, mime);
+ 	}
+ 
+-	if (!postfields.empty()) {
++	// MultiACE rev20: explicit empty body = Content-Length: 0
++	// (Android postGcode contract), never a chunked upload
++	// through the read callback. See post_body_set above.
++	if (post_body_set || !postfields.empty()) {
+ 		::curl_easy_setopt(curl, CURLOPT_POSTFIELDS, postfields.c_str());
+-		::curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE, postfields.size());
++		::curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(postfields.size()));
+ 	}
+ 
+ 	CURLcode res = ::curl_easy_perform(curl);
+@@ -545,6 +571,12 @@ Http::~Http()
  }
  
  
@@ -5577,11 +6250,11 @@ index d550eb4..d1d7850 100644
  
 -set(SLIC3R_APP_NAME "Snapmaker Orca")
 -set(SLIC3R_APP_KEY "Snapmaker_Orca")
-+# MultiACE durable test (unofficial, base Snapmaker Orca 2.4.3):
-+# separate displayed name and technical key, so config folder and
-+# shortcuts never overwrite a stock Snapmaker Orca install.
-+set(SLIC3R_APP_NAME "MultiACE U1 Snapmaker Test Etape 3")
-+set(SLIC3R_APP_KEY "MultiACEU1SnapmakerTest3")
++# SnapMultiACE (unofficial, base Snapmaker Orca 2.4.3): displayed
++# name and technical key are SnapMultiACE, so config folder,
++# install folder and shortcuts never overwrite Snapmaker Orca.
++set(SLIC3R_APP_NAME "SnapMultiACE")
++set(SLIC3R_APP_KEY "SnapMultiACE")
  
  if(NOT DEFINED BBL_RELEASE_TO_PUBLIC)
  set(BBL_RELEASE_TO_PUBLIC "1")

@@ -32,11 +32,11 @@ static std::string release_json(const std::string& tag, int rev,
 
 int main() {
     // Current build identity.
-    assert(kCurrentRev == 19);
-    // Rev19 running: a rev19 release is up to date, rev20 offered.
-    assert(parse_latest_release(release_json("v1.0.0-rev19", 19))
-               .status == UpdateCheck::UpToDate);
+    assert(kCurrentRev == 20);
+    // Rev20 running: a rev20 release is up to date, rev21 offered.
     assert(parse_latest_release(release_json("v1.0.0-rev20", 20))
+               .status == UpdateCheck::UpToDate);
+    assert(parse_latest_release(release_json("v1.0.0-rev21", 21))
                .status == UpdateCheck::Available);
     assert(std::string(kUpdateApiUrl).find(
                "api.github.com/repos/fustvmax-png/snapmultiace/") !=
@@ -163,6 +163,13 @@ int main() {
         assert(s.find("'/S'") != std::string::npos);
         assert(s.find("'/D=' + $installDir") != std::string::npos);
         assert(s.find("Start-Process -FilePath $exe") != std::string::npos);
+        // Rev20 rename: pre-rename exe relaunches as SnapMultiACE.exe.
+        assert(s.find("SnapMultiACE.exe") != std::string::npos);
+        assert(s.find("snapmaker-orca.exe") == std::string::npos);
+        assert(relaunch_exe_path("C:\\SnapMultiACE\\SnapMultiACE.exe") ==
+               "C:\\SnapMultiACE\\SnapMultiACE.exe");
+        assert(relaunch_exe_path("snapmaker-orca.exe") ==
+               "snapmaker-orca.exe");
         const std::string q = build_update_helper_script(
             1, "C:\\l'atelier\\i.exe", "C:\\l'atelier", "C:\\l'atelier\\e.exe",
             "C:\\Temp\\l.log");

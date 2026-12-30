@@ -1,4 +1,4 @@
-# Notice — MultiACE U1 Snapmaker Test Etape 3 (étape 3, test non officiel)
+# Notice — SnapMultiACE (projet non officiel)
 
 Projet indépendant et non officiel, non affilié à Snapmaker, Anycubic
 ou OrcaSlicer. Aucun logo de ces marques n'est repris comme le nôtre ;

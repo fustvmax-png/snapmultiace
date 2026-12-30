@@ -30,7 +30,7 @@
 
 namespace multiace {
 
-inline constexpr int kCurrentRev = 19;
+inline constexpr int kCurrentRev = 20;
 inline constexpr const char* kUpdateApiUrl =
     "https://api.github.com/repos/fustvmax-png/snapmultiace/releases/latest";
 inline constexpr const char* kUpdateDownloadPrefix =
@@ -374,6 +374,23 @@ inline std::string ps_single_quoted(const std::string& s) {
     return out;
 }
 
+// Rev20 rename: the exe is SnapMultiACE.exe now. If an update is
+// launched from a pre-rename snapmaker-orca.exe still sitting in
+// the install folder, relaunch the renamed exe after installing,
+// never the old binary.
+inline std::string relaunch_exe_path(const std::string& exe_path) {
+    const std::string legacy = "snapmaker-orca.exe";
+    if (exe_path.size() > legacy.size() &&
+        update_lower(exe_path.substr(exe_path.size() - legacy.size())) ==
+            legacy) {
+        const char sep = exe_path[exe_path.size() - legacy.size() - 1];
+        if (sep == '\\' || sep == '/')
+            return exe_path.substr(0, exe_path.size() - legacy.size()) +
+                   "SnapMultiACE.exe";
+    }
+    return exe_path;
+}
+
 inline std::string build_update_helper_script(long pid,
                                               const std::string& installer,
                                               const std::string& install_dir,
@@ -383,7 +400,8 @@ inline std::string build_update_helper_script(long pid,
     s += "$ErrorActionPreference = 'Continue'\r\n";
     s += "$installer = " + ps_single_quoted(installer) + "\r\n";
     s += "$installDir = " + ps_single_quoted(install_dir) + "\r\n";
-    s += "$exe = " + ps_single_quoted(exe_path) + "\r\n";
+    s += "$exe = " + ps_single_quoted(relaunch_exe_path(exe_path)) +
+         "\r\n";
     s += "$log = " + ps_single_quoted(log_path) + "\r\n";
     s += "try { Wait-Process -Id " + std::to_string(pid) +
          " -Timeout 600 -ErrorAction SilentlyContinue } catch {}\r\n";

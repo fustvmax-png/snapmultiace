@@ -1,4 +1,4 @@
-# MultiACE U1 Snapmaker Test Etape 3 — lancement direct sans Preflight
+# SnapMultiACE — lancement direct sans Preflight
 
 Copie du README de la branche test, embarquée dans l'arbre compilé.
 Test non officiel, base Snapmaker Orca 2.4.3, aucun plugin.
@@ -731,48 +731,316 @@ mise à jour rev15 inchangés ; `kCurrentRev = 16`).
   options gardées, lancement depuis Print Hub ; Head et Normal
   ensuite. Tant que ce test n'est pas fait : piste, pas « réglé ».
 
-## Rev19 — Base rev16, séchage seul (correction rev18) (2026-12-30)
+## Rev17 — Ouverture 3MF MakerWorld / Bambu convertie pour la U1 (2026-12-30)
 
-Demande Fabrice : repartir de la rev16 et ne modifier que le
-séchage. `kCurrentRev = 19`. Rien compilé (slicer), rien publié.
+Demande Fabrice : ouvrir un fichier 3MF MakerWorld/Bambu d'origine
+sur le plateau, conversion automatique Snapmaker U1 comme les
+convertisseurs existants, sans casser le projet ni le fichier.
 
-- **Base = rev16 exacte.** Ni le convertisseur 3MF MakerWorld/Bambu
-  de la rev17, ni la double copie Print Hub + fichiers imprimante
-  de la rev18 ne sont repris : aucun `MultiAceConvert3mf`, runner
-  d'envoi et message « Envoyer sans imprimer » identiques à la
-  rev16 (un seul envoi `multiace_queue/` + un seul enregistrement
-  Print Hub, lancement depuis Print Hub). Vérifié par diff : hors
-  séchage, identité de rev et ces notes, aucun fichier ne diffère
-  de la rev16 ; dans le patch, seule la section `MainFrame.cpp`
-  (panneau Appareil) change, `Plater.cpp` est celui de la rev16.
-- **Séchage = correction rev18 reprise telle quelle** (crash rev16
-  après « Démarrer le séchage », vidéo ACE 1 45 °C / 2 h) : un seul
-  dialogue parenté au panneau, bouton « Démarrer le séchage » en
-  `wxID_ANY` avec handler explicite dans la boucle modale (patron
-  bobine « Charger » prouvé en vrai), choix lus là, `send_script`
-  synchrone sur le thread UI comme `ACE_LOAD_HEAD`, puis
-  `EndModal` et compte rendu parenté au dialogue. Supprimés :
-  lecture après retour de `ShowModal`, envoi sur thread séparé
-  (`send_dry_async`), `CallAfter`, `wxString` entre threads.
-  Arrêter le séchage suit le même envoi synchrone. Timers/refresh
-  en pause pendant le dialogue (`m_dry_busy`, garde de sortie).
-  Commandes `ACE_DRY` / `ACE_STOP_DRYING` inchangées.
-- **Journal de diagnostic séchage** repris de la rev18 : une ligne
-  flushée par étape dans `multiace-device.log` (dossier de données
+- **Parcours vérifiés dans le code 2.4.3** : **glisser le fichier
+  sur le plateau** (plateau vide ou non), bouton Ajouter, Fichier >
+  Ouvrir, projets récents et double-clic convertissent toujours un
+  projet Bambu (lecture seule de `project_settings.config` avant le
+  choix projet/géométrie d'origine, qui présélectionne la géométrie
+  seule sur plateau non vide et aurait sauté la conversion). ZIP
+  contenant un projet : même parcours que le glisser-déposer.
+  Fichier déjà Snapmaker U1 ou autre imprimante non Bambu (même avec
+  un filament « Bambu PLA » ou un preset « @BBL ») : **aucun
+  changement**, parcours d'origine exact. Import géométrie seule
+  (Fichier > Import) : parcours d'origine gardé, sans conversion,
+  c'est la porte de sortie si on veut juste les objets. Plusieurs
+  3MF glissés ensemble : le premier est converti, les suivants
+  entrent en géométrie seule (origine) — glisser les fichiers
+  MakerWorld un par un pour tout convertir.
+- **Conversion en mémoire, avant sélection des presets** (même
+  endroit que l'import d'origine, aucun fichier temporaire) :
+  objets, plateaux, couleurs/peinture (indices filaments inchangés)
+  et réglages du projet compatibles gardés (couches, murs,
+  remplissage, supports, vitesses, températures/débit filaments,
+  Full Spectrum). Chaque plateau est recentré sur le plateau U1
+  (256 ou 180 → 270, H2 plus grand recentré et signalé, pas entre
+  plateaux 1,2 × taille comme l'origine, multi-plateaux compris ;
+  appartenance d'un objet à son plateau déduite géométriquement
+  comme l'origine ; tour de purge recentrée elle aussi, ses
+  coordonnées sont relatives au plateau). Profil
+  imprimante = profil Snapmaker U1 de l'utilisateur s'il est
+  sélectionné (variante buse et réglages personnels gardés), sinon
+  le profil système « Snapmaker U1 (0.4 nozzle) » ; toutes les clés
+  imprimante (G-code machine, plateau, limites, têtes) viennent de
+  ce profil, identifiants d'hôte jamais copiés dans le projet.
+  Preset imprimante Bambu embarqué retiré, presets
+  processus/filament embarqués assainis comme le projet.
+- **Incompatibles retirés et dits dans un résumé** affiché une fois
+  le projet sur le plateau (gardé / à vérifier) : G-code machine et
+  filament Bambu (macros AMS seulement, G-code filament générique
+  gardé), mapping et volumes de purge AMS, volume de purge Bambu
+  (valeur par défaut reprise, à vérifier), listes de compatibilité
+  Bambu, script de post-traitement (jamais exécuté), découpage
+  Bambu contenu dans le fichier et ses statistiques (re-découper),
+  G-code personnalisé Bambu des plateaux (pauses et changements de
+  couleur gardés), plateau Bambu hors U1 adapté par plateau
+  (Cool/Engineering/Supertack → High Temp, Textured Cool →
+  Textured PEI, température à vérifier), buse d'origine différente
+  de la U1, objet plus grand
+  que 270³, plus de 16 couleurs, chambre chauffée et timelapse
+  Bambu signalés. Taille de plateau d'origine inconnue : positions
+  gardées et signalées, jamais devinées. Aucun profil U1 trouvé :
+  fichier ouvert sans conversion, message clair, rien cassé.
+- **Bobines ACE selon l'installation** : le résumé propose
+  **MultiACE Sync** (fenêtre existante, toutes les voies
+  Multi/Head/Normal, attribution par couleur la plus proche) ou
+  **Plus tard** ; annuler la Sync garde les couleurs du projet,
+  peinture intacte. Aucune lecture imprimante sans ce clic.
+- **Fichier d'origine jamais modifié** : lecture seule, conversion
+  en mémoire, projet renommé « nom - U1 » après chargement pour
+  qu'enregistrer écrive un nouveau fichier à côté, jamais par-dessus
+  l'original MakerWorld.
+- Cœur pur `overlay/src/libslic3r/MultiAceConvert3mf.hpp`
+  (détection, translations plateaux, incompatibles, résumé FR),
+  adaptateur dans `Plater::priv::load_files` + lecture préalable
+  dans `open_3mf_file` / `load_project` ; `kCurrentRev = 17`.
+  Sync, fenêtre impression, lancement direct, envoi en file,
+  séchage et mise à jour rev15/rev16 inchangés (diff patch confiné
+  à l'ouverture 3MF + liste d'en-têtes). Principes repris des
+  convertisseurs existants (identité imprimante remplacée par le
+  profil U1 de référence, réglages du créateur gardés, fichier
+  « - U1 », conversion locale sans envoi sur un serveur, vérifier
+  avant d'imprimer), aucun code copié ; ici en plus les bobines ACE
+  de l'installation via MultiACE Sync, pas un remappage 4 slots.
+- Tests simulation verts : `tests/test_multiace_convert3mf.cpp`
+  (X1C 4 couleurs, P1S 4 plateaux + tour de purge, A1 mini 180,
+  H2D plus grand que la U1, modèle inconnu, incompatibles complets,
+  G-code générique gardé, déjà U1 / non Bambu / imprimante tierce
+  avec filament Bambu intacts, plateau même taille) +
+  `tests/test_3mf_fixtures.py` (vrais fichiers .3mf variés
+  construits et relus, original byte-identique) +
+  `tests/test_convert_paths.py` (glisser plateau vide/non vide,
+  ouvrir, récents, import géométrie, multi-fichiers, ZIP, nom
+  « - U1 ») + toute la suite rev16. Patch vérifié applicable sur
+  Snapmaker Orca 2.4.3 (`git apply --check` sur arbre propre).
+  Rien compilé (slicer), rien publié, en attente du test rev16.
+- À prouver en vrai : glisser un 3MF MakerWorld X1/P1 multicolore
+  sur le plateau (objets recentrés, profil U1 affiché, couleurs et
+  peinture gardées, résumé juste), même chose plateau déjà occupé,
+  MultiACE Sync depuis le résumé puis découpage et petite pièce
+  surveillée, fichier multi-plateaux (tour de purge sur chaque
+  plateau), fichier A1 mini, enregistrer = nouveau fichier
+  « - U1 » et original inchangé, rouvrir un projet U1 = aucun
+  résumé ni changement. Tant que ce test n'est pas fait : piste,
+  pas « réglé ».
+
+## Rev18 — Séchage Appareil (crash rev16) + attente Print Hub ET imprimante (2026-12-30)
+
+Base rev17 (convertisseur 3MF MakerWorld/Bambu inclus, inchangé),
+`kCurrentRev = 18`. Rien compilé (slicer), rien publié.
+
+- **Séchage onglet Appareil fermait tout le slicer (rev15 et
+  rev16, vidéo rev16 : dialogue ACE 1, 45 °C, 2 h, clic
+  « Démarrer le séchage », bureau, séchage jamais lancé).** Audit
+  complet contre le flux bobine « Charger » qui marche en vrai :
+  zones de clic, clic différé, dialogue, timers, parent, commande
+  `ACE_DRY ACE=0 TEMP=45 DURATION=120` et encodage URL sont
+  identiques à Android et à Charger. Le seul enchaînement après
+  validation que Charger n'utilise jamais était celui de la
+  rev16 : lecture des choix après retour de `ShowModal`, envoi
+  sur un thread séparé capturant un `wxString`, résultat relu par
+  `CallAfter` avec fenêtre active comme parent. Rev18 supprime
+  tout cet enchaînement et copie exactement le patron prouvé de
+  Charger : un seul dialogue parenté au panneau, bouton
+  « Démarrer le séchage » en `wxID_ANY` avec handler explicite
+  dans la boucle modale, choix lus là, `send_script` synchrone
+  sur le thread UI (même appel que `ACE_LOAD_HEAD`), puis
+  `EndModal` et compte rendu parenté au dialogue. Aucun thread,
+  aucun `CallAfter`, aucun `wxString` entre threads. Arrêter le
+  séchage suit le même envoi synchrone. Timers/refresh restent en
+  pause pendant le dialogue (`m_dry_busy`, garde de sortie).
+- **Journal de diagnostic séchage sûr** : une ligne flushée par
+  étape dans `multiace-device.log` (dossier de données
   utilisateur), étapes `dry_click`, `dry_dialog_open`,
   `dry_start_click`, `dry_before_send` (script), `dry_after_send`
   (ok=0/1), `dry_report_done`, `dry_dialog_closed_ok` /
   `dry_dialog_cancelled`, `dry_exception`. Aucune adresse IP,
-  aucun identifiant ; format pur testé (`dry_journal_line`),
-  rotation à 256 Kio, échec du journal sans effet sur l'action.
+  aucun identifiant : étape + script/indices/ok seulement,
+  format pur testé (`dry_journal_line`), rotation à 256 Kio,
+  échec du journal sans effet sur l'action. Si ça fermait
+  encore, la dernière ligne nomme l'étape exacte.
+- **« Envoyer sans imprimer » visible Print Hub ET fichiers
+  imprimante (retour réel rev16 : Print Hub OK, fichier absent
+  des fichiers imprimante).** Le contrat d'origine exige le
+  fichier enregistré sous `gcodes/multiace_queue/`, que la liste
+  de fichiers d'origine de l'imprimante ne montre pas (racine
+  seulement) : un seul fichier physique ne peut pas être aux
+  deux endroits. Même fichier préparé, même nom, deux
+  emplacements liés, les deux `print=false`, rien ne démarre
+  tout seul : d'abord la copie racine `gcodes/<nom>` (fichiers
+  imprimante, prouvée rev11), puis la copie file
+  `gcodes/multiace_queue/<hash>_<nom>` enregistrée dans Print
+  Hub (prouvée rev16, revérification des bobines au lancement
+  depuis Print Hub). Même nom = même travail préparé : lancer
+  depuis Print Hub OU depuis les fichiers imprimante, pas les
+  deux. Échec net après la copie racine (envoi file refusé ou
+  enregistrement refusé) : les deux copies sont retirées, rien
+  en attente, réessai possible. Issue inconnue : rien supprimé,
+  rien renvoyé, message « vérifie Print Hub et les fichiers de
+  la U1 ». Résultat runner : `queue_path` + `printer_path`.
 - Tests simulation verts : suite C++ complète (dont journal
-  séchage rev19 et `kCurrentRev=19`, rev19 à jour / rev20
-  proposée) + `tests/test_direct_runner.py` rev16 inchangé (un
-  seul upload `multiace_queue/` + un seul POST `/queue`, refus =
-  suppression, inconnu = ni suppression ni renvoi). Patch vérifié
-  applicable sur Snapmaker Orca 2.4.3 propre (`git apply
-  --check`). Rien compilé (slicer), rien publié.
+  séchage rev18 et `kCurrentRev=18`, rev18 à jour / rev19
+  proposée, convertisseur rev17) + `tests/test_direct_runner.py`
+  (attente deux emplacements même nom/bytes, les deux
+  `print=false`, refus enregistrement = deux copies retirées,
+  refus envoi file = copie racine retirée, inconnu = rien
+  supprimé/renvoyé, direct sans file) + tests convertisseur
+  rev17. Patch vérifié applicable sur Snapmaker Orca 2.4.3
+  propre (`git apply --check`), diff rev17→rev18 confiné au
+  panneau Appareil séchage, au runner d'attente et au message
+  d'envoi. Rien compilé (slicer), rien publié.
 - À prouver en vrai : Sécher ACE 1 (45 °C, 2 h) sans fermeture,
   séchage réellement lancé, Arrêter, Sécher ACE 2 indépendant ;
-  « Envoyer sans imprimer » comme en rev16 (Print Hub seulement).
-  Tant que ce test n'est pas fait : piste, pas « réglé ».
+  Envoyer sans imprimer : entrée visible Print Hub / Queue ET
+  fichier visible dans les fichiers de l'imprimante, lancement
+  depuis l'un des deux seulement. Tant que ce test n'est pas
+  fait : piste, pas « réglé ».
+
+
+## Rev20 — Base rev18 + u8string + vraie cause séchage (2026-12-30)
+
+Préparée, **rien compilé (slicer), rien publié**, en attente du
+retour de publication rev19. `kCurrentRev = 20`.
+
+- **Base = rev18 complète, pas rev16/rev19** : convertisseur 3MF
+  MakerWorld/Bambu rev17 (`MultiAceConvert3mf`, glisser/ouvrir/
+  récents/double-clic, résumé + MultiACE Sync, original jamais
+  modifié) et « Envoyer sans imprimer » aux **deux endroits**
+  rev18 (copie racine fichiers imprimante + copie
+  `multiace_queue/` Print Hub, même nom, les deux `print=false`,
+  échec net = deux copies retirées) repris tels quels.
+- **Erreur de compilation `u8string` corrigée** : les 3 appels
+  `filename.u8string()`, `path.stem().u8string()` et
+  `file_path.u8string()` du convertisseur ne compilent pas, car
+  dans `Plater.cpp` `fs` est `boost::filesystem` et
+  `boost::filesystem::path` n'a pas de membre `u8string()` (c'est
+  `std::filesystem`). Remplacés par l'idiome du code d'origine
+  `into_u8(from_path(...))`, qui garde l'UTF-8 sous Windows
+  (contrairement à `.string()`, page de codes ANSI) : noms de
+  fichiers accentués préservés pour la détection, le résumé et le
+  renommage « nom - U1 ». Aucun `u8string` ne reste dans le patch.
+- **Séchage : vraie cause trouvée, différente des pistes
+  rev16/rev18/rev19.** Le séchage fermait encore tout le slicer
+  en rev19 malgré le patron « Charger » synchrone, comme en
+  rev15 (dialogues enchaînés) et rev16 (thread + `CallAfter`) :
+  le point commun n'était ni le dialogue, ni le thread, ni les
+  timers, mais le transport `send_script`. Il POSTait un corps
+  **vide** via `Http::set_post_body("")`, et `Http::priv` ne
+  posait `CURLOPT_POSTFIELDS` que pour un corps non vide. Sans
+  `POSTFIELDS`, libcurl passe en upload **chunked** et appelle
+  le callback de lecture — que `Http::priv` posait
+  inconditionnellement à `form_file_read_cb`, lequel caste son
+  pointeur utilisateur en `form_file*`. Aucun `CURLOPT_READDATA`
+  n'étant posé pour un POST simple, ce pointeur est le `stdin`
+  par défaut de libcurl : comportement indéfini, crash pendant
+  l'envoi du corps, requête jamais terminée, donc Moonraker
+  n'exécutait jamais `ACE_DRY` (séchage jamais lancé, comme vu
+  en vidéo). Reproduit hors ligne avec libcurl : corps non posé
+  = `Transfer-Encoding: chunked` + callback de lecture appelé
+  sur `stdin` ; corps vide explicite = `Content-Length: 0`,
+  aucun appel au callback, exactement le contrat Android
+  `postGcode()` (écriture de 0 octet). Charger/Décharger/
+  Enregistrer partagent `send_script` : ils portaient le même
+  crash latent, le séchage était juste la commande essayée.
+- **Correctif transport (dans `Http::priv`, pas un contournement
+  séchage)** : un corps POST explicitement posé, même vide, est
+  envoyé en `Content-Length: 0` (`post_body_set`) ;
+  `form_file_read_cb` n'est installé que là où un vrai
+  `form_file` le soutient (parties formulaire `CURLFORM_STREAM`
+  et uploads PUT `READDATA = putFile`), sinon callback et
+  `READDATA` à `nullptr`. Les uploads fichier/formulaire et les
+  POST avec corps (étiquette bobine, préférences Preflight)
+  gardent leur chemin exact. Contrat filaire verrouillé en
+  logique pure testée (`gcode_script_request` : chemin encodé
+  identique Android, corps vide, type de contenu).
+- **Audit séchage complet refait** : journal rev19 (étapes
+  flushées, aucune adresse), `send_script`, hôte (normalisé et
+  gardé LAN/Tailscale à la lecture, **re-validé à l'envoi**,
+  hôte vide/périmé = rien envoyé), URL
+  (`/printer/gcode/script?script=` encodé `%20`/`%3D` comme
+  Android), index ACE (0-based depuis l'unité de l'état,
+  `ACE=0` pour ACE 1, borné 0-3 à l'entrée et dans le
+  constructeur de commande), destruction du dialogue, timers/
+  refresh (en pause pendant tout le flux, garde de sortie),
+  exceptions (`std::exception` **et** `catch (...)` : rien ne
+  s'échappe dans la boucle wx, ce qui terminerait le slicer).
+  En plus du transport : le bouton « Démarrer le séchage » ne
+  fait plus que noter les deux indices et fermer le dialogue
+  (double-clic gardé, un seul envoi) ; l'envoi et le compte
+  rendu se font **après** `ShowModal`, parentés au panneau,
+  comme l'arrêt — plus d'envoi ni de `wxMessageBox` imbriqués
+  dans la boucle modale, plus de compte rendu parenté à un
+  dialogue caché, enfants du dialogue jamais relus après
+  fermeture. Réponse bornée à 64 Kio, statut HTTP journalisé
+  (`dry_after_send status=200 ok=1`). Commandes `ACE_DRY` /
+  `ACE_STOP_DRYING` inchangées, aucun réglage decay71 touché.
+- Tests simulation : suite C++ complète (dont contrat corps
+  vide rev20, journal avec statut, `kCurrentRev=20`, rev20 à
+  jour / rev21 proposée, convertisseur rev17) +
+  `tests/test_direct_runner.py` (attente deux emplacements) +
+  tests convertisseur rev17. Patch vérifié textuellement hunk
+  par hunk contre Snapmaker Orca 2.4.3 propre (contexte et
+  lignes retirées exacts), sans compilation du slicer.
+- **Renommage intérieur SnapMultiACE (rev20, demande Fabrice)** :
+  l'application ne s'appelle plus « MultiACE U1 Snapmaker Test
+  Etape 3 » à l'intérieur. Titre de fenêtre / splash / À propos /
+  version affichée « SnapMultiACE » (`SLIC3R_APP_NAME`,
+  `SLIC3R_APP_FULL_NAME`), exe **`SnapMultiACE.exe`**
+  (`OUTPUT_NAME`, vérifié dans le workflow, échec de compilation
+  si l'ancre amont bouge), raccourci bureau + menu Démarrer
+  « SnapMultiACE » (ancien raccourci bureau retiré à
+  l'installation), dossier d'installation `SnapMultiACE`,
+  registre/désinstallation `SnapMultiACE`, installateur
+  `SnapMultiACE_Windows_Installer_V2.4.3.exe` (Release :
+  convention `SnapMultiACE-U1-Slicer-rev20_Windows_Installer.exe`
+  inchangée pour la mise à jour auto), portable
+  `SnapMultiACE-Windows-x64-portable.zip` contenant le dossier
+  `SnapMultiACE/`, `CompanyName` de l'exe « SnapMultiACE
+  unofficial » (ProductName suit déjà le nom d'application).
+- **Config séparée + migration des anciens réglages** :
+  `SLIC3R_APP_KEY = SnapMultiACE`, donc
+  `%APPDATA%\SnapMultiACE\SnapMultiACE.conf`, séparée de
+  Snapmaker Orca et de l'ancienne identité. Au premier lancement
+  (avant chargement de la config, `init_app_config`), si
+  `SnapMultiACE.conf` n'existe pas et que l'ancien dossier
+  `%APPDATA%\MultiACEU1SnapmakerTest3` existe, tout est
+  **copié** (profils, imprimantes, plugins, adresse U1 et options
+  MultiACE dans le `.conf`, chemins absolus réécrits vers le
+  nouveau dossier ; logs et payloads de mise à jour non copiés),
+  `.conf` en dernier via fichier temporaire, ancien dossier
+  intact, jamais d'écrasement d'une config SnapMultiACE
+  existante, échec = démarrage en config neuve. Portable :
+  `data_dir` à côté de l'exe, seul le nom du `.conf` change.
+  Cœur pur `overlay/src/libslic3r/MultiAceConfigMigration.hpp`,
+  tests `tests/test_multiace_config_migration.cpp` +
+  `tests/test_identity_rename.py` verts, suite complète verte.
+  Transition : installation manuelle rev20 conseillée la première
+  fois (nouveau dossier, réglages migrés, puis désinstaller
+  l'ancienne) ; mise à jour auto depuis rev19 = installation par
+  dessus l'ancien dossier, relance possible de l'ancien exe une
+  fois (le nouvel installeur crée le raccourci SnapMultiACE ; à
+  partir de rev20, l'aide de mise à jour relance toujours
+  `SnapMultiACE.exe`).
+- **Logo n°2 « S filaments »** (choisi par Fabrice) : famille
+  d'icônes amont remplacée par overlay
+  (`overlay/resources/images/Snapmaker_Orca*.ico/png`,
+  `SnapMultiACE.ico/png`, splash vectoriel `splash_app_icon.svg`)
+  donc exe, installeur, raccourcis, barre des tâches, dialogues
+  et À propos portent le même logo, sans toucher aux références
+  de code amont. Séchage rev20 et convertisseur rev17 inchangés
+  par le renommage (vérifié par test).
+- À prouver en vrai, seulement après le retour rev19 et un feu
+  vert de compilation : titre/logo/raccourci SnapMultiACE,
+  réglages repris au premier lancement (adresse U1, profils),
+  Sécher ACE 1 (45 °C, 2 h) sans
+  fermeture et séchage réellement lancé, Arrêter, Sécher ACE 2
+  indépendant, Charger/Décharger une bobine (même transport
+  réparé) ; glisser un 3MF MakerWorld (conversion, résumé,
+  Sync) ; Envoyer sans imprimer visible Print Hub ET fichiers
+  imprimante. Tant que ce test n'est pas fait : piste étayée
+  par la reproduction libcurl, pas « réglé ».

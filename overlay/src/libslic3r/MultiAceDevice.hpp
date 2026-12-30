@@ -510,7 +510,7 @@ inline std::optional<std::string> dry_start_command_for_indices(
     return dry_start_command(unit, *temp, *minutes);
 }
 
-// Rev19: dryer diagnostic journal line (from rev18) (pure formatting). The GUI
+// Rev20: dryer diagnostic journal line (from rev18) (pure formatting). The GUI
 // appends one flushed line per dryer stage to multiace-device.log
 // in the user data folder, so if the slicer ever closes during
 // drying again, the last line names the exact stage reached.
@@ -593,6 +593,27 @@ inline std::string gcode_script_query(const std::string& script) {
         }
     }
     return out;
+}
+
+// Rev20: exact wire contract for one stock command, identical to
+// U1 Home Android postGcode(): POST /printer/gcode/script?script=...
+// with an EMPTY body (Content-Length: 0). The GUI must send this
+// body as an explicit zero-length POST body, never as an unset
+// body: libcurl then switches to chunked upload and calls the
+// read callback, which Http::priv casts to its form_file type --
+// with no READDATA set that pointer is stdin, i.e. undefined
+// behaviour that closed the whole slicer on ACE_DRY (rev15-rev19,
+// drying never started). Http::priv now honours an explicit
+// empty body; this contract locks the empty body in tests.
+struct GcodeScriptRequest {
+    std::string path;        // path + encoded ?script= query
+    std::string body;        // always empty (Content-Length: 0)
+    const char* content_type;
+};
+inline GcodeScriptRequest gcode_script_request(const std::string& script) {
+    return {std::string(kGcodeScriptPath) + "?script=" +
+                gcode_script_query(script),
+            std::string(), "application/x-www-form-urlencoded"};
 }
 
 } // namespace multiace

@@ -10,10 +10,12 @@ POST), and rev13 same spool for several present colors (Head /
 Multi / Normal, direct and waiting send: duplicate filaments
 collapsed onto their representative before the printer code,
 tool references rewritten in a copy, original untouched,
-unknown tool reference refused before upload), and rev16 waiting
-send registered in the MultiACE Print Hub queue (one upload into
-multiace_queue/, POST /queue with used slots, definite refusal
-deletes the file, unknown outcome deletes/retries nothing).
+unknown tool reference refused before upload), rev16 waiting
+send registered in the MultiACE Print Hub queue, and rev18
+waiting send visible in Print Hub AND printer files (same
+prepared bytes/name, root copy first then queue copy, both
+print=false, definite failure deletes both, unknown outcome
+deletes/retries nothing, never auto-launches).
 Run: python3 test_direct_runner.py
 """
 import importlib.util
@@ -113,6 +115,7 @@ class FakePrinter:
         self.queue_refused = False
         self.queue_unknown = False
         self.queue_error_body = False
+        self.queue_upload_refused = False
         FakePrinter.instances.append(self)
 
     def check_free(self):
@@ -154,6 +157,9 @@ class FakePrinter:
         if self.upload_unknown:
             raise R.DirectError("envoi interrompu", fallback=False,
                                 stage="upload_unknown")
+        if self.queue_upload_refused and folder == "multiace_queue":
+            raise R.DirectError("envoi refusé par la U1 (400)",
+                                stage="upload_http")
         self.uploaded.append((path, name, os.path.getsize(path),
                               start_print, folder))
         item = {"path": (folder + "/" + name) if folder else name}
@@ -507,15 +513,22 @@ def main():
         assert fake_core.seen["remap"] == {"0": 4, "1": 2}
         printer = FakePrinter.instances[-1]
         assert not printer.prefs_sent  # current state untouched
-        # Rev16: ONE upload, into the queue dir, hash-prefixed,
-        # then ONE Print Hub registration with the used slots.
-        assert len(printer.uploaded) == 1
-        assert printer.uploaded[0][1].endswith("_piece.gcode")
-        assert len(printer.uploaded[0][1]) == 12 + 1 + len("piece.gcode")
+        # Rev18: same prepared file, same name, two linked
+        # places, both print=false: root copy first (printer
+        # files), then queue copy hash-prefixed + ONE Print Hub
+        # registration with the used slots. Nothing starts.
+        assert len(printer.uploaded) == 2
+        assert printer.uploaded[0][1] == "piece.gcode"
         assert printer.uploaded[0][3] is False  # print=false
-        assert printer.uploaded[0][4] == "multiace_queue"
+        assert printer.uploaded[0][4] is None  # root = printer files
+        assert printer.uploaded[1][1].endswith("_piece.gcode")
+        assert len(printer.uploaded[1][1]) == 12 + 1 + len("piece.gcode")
+        assert printer.uploaded[1][3] is False  # print=false
+        assert printer.uploaded[1][4] == "multiace_queue"
+        assert printer.uploaded[0][0] == printer.uploaded[1][0]
         assert out["queued"] and out["queue_path"].startswith(
             "multiace_queue/")
+        assert out["printer_path"] == "piece.gcode"
         assert len(printer.queue_posts) == 1
         qbody = printer.queue_posts[0]
         assert qbody["filename"] == "piece.gcode"
@@ -616,9 +629,9 @@ def main():
             assert e.fallback
         assert not FakePrinter.instances[-1].uploaded
 
-        # Rev16 queue refusal (HTTP answer): uploaded queue file
-        # deleted, clear retryable error, exactly one upload and
-        # one registration attempt, nothing left waiting.
+        # Rev18 queue refusal (HTTP answer): BOTH copies deleted,
+        # clear retryable error, two uploads and one registration
+        # attempt, nothing left waiting anywhere.
         FakePrinter.instances.clear()
         orig_init = FakePrinter.__init__
         def init_refused(self, host):
@@ -637,11 +650,12 @@ def main():
         finally:
             FakePrinter.__init__ = orig_init
         printer = FakePrinter.instances[-1]
-        assert len(printer.uploaded) == 1
+        assert len(printer.uploaded) == 2
         assert len(printer.queue_posts) == 1
-        assert printer.deleted == [printer.queue_posts[0]["path"]]
+        assert printer.deleted == [printer.queue_posts[0]["path"],
+                                   "piece.gcode"]
 
-        # Rev16 queue error body: same definite-refusal cleanup.
+        # Rev18 queue error body: same definite-refusal cleanup.
         FakePrinter.instances.clear()
         def init_errbody(self, host):
             orig_init(self, host)
@@ -658,10 +672,10 @@ def main():
         finally:
             FakePrinter.__init__ = orig_init
         printer = FakePrinter.instances[-1]
-        assert len(printer.uploaded) == 1 and len(printer.deleted) == 1
+        assert len(printer.uploaded) == 2 and len(printer.deleted) == 2
 
-        # Rev16 queue outcome unknown: nothing deleted, nothing
-        # retried, no blind resend, check Print Hub first.
+        # Rev18 queue outcome unknown: nothing deleted, nothing
+        # retried, no blind resend, check Print Hub + printer.
         FakePrinter.instances.clear()
         def init_unknown(self, host):
             orig_init(self, host)
@@ -679,9 +693,33 @@ def main():
         finally:
             FakePrinter.__init__ = orig_init
         printer = FakePrinter.instances[-1]
-        assert len(printer.uploaded) == 1
+        assert len(printer.uploaded) == 2
         assert len(printer.queue_posts) == 1
         assert not printer.deleted
+
+        # Rev18 queue upload definite refusal after the root copy:
+        # root copy deleted, no registration, nothing waiting.
+        FakePrinter.instances.clear()
+        def init_qupload(self, host):
+            orig_init(self, host)
+            self.queue_upload_refused = True
+        FakePrinter.__init__ = init_qupload
+        try:
+            j = job(folder)
+            j["send_only"] = True
+            try:
+                R.run(j)
+                raise AssertionError("queue upload refusal should raise")
+            except R.DirectError as e:
+                assert e.stage == "queue" and e.fallback
+                assert "rien en attente" in str(e)
+        finally:
+            FakePrinter.__init__ = orig_init
+        printer = FakePrinter.instances[-1]
+        assert len(printer.uploaded) == 1  # root only, queue refused
+        assert printer.uploaded[0][4] is None
+        assert not printer.queue_posts
+        assert printer.deleted == ["piece.gcode"]
 
         # Direct launch never touches the queue.
         FakePrinter.instances.clear()

@@ -1,13 +1,25 @@
-# MultiACE U1 Snapmaker Test Etape 3 — lancement direct sans Preflight
+# SnapMultiACE — lancement direct sans Preflight
 
-Test non officiel, base **Snapmaker Orca officiel stable 2.4.3**
-(Full Spectrum d'origine gardé), différent de MultiACE U1 Slicer et
-des tests étape 1 et étape 2. Identité distincte :
-« MultiACE U1 Snapmaker Test Etape 3 », config
-`MultiACEU1SnapmakerTest3`, installateur, registre et raccourci
-bureau séparés. S'installe à côté des étapes 1 et 2, de Snapmaker
-Orca et de MultiACE U1 Slicer, sans rien désinstaller ni tuer de
-processus.
+Projet non officiel, base **Snapmaker Orca officiel stable 2.4.3**
+(Full Spectrum d'origine gardé), différent de MultiACE U1 Slicer.
+Identité **SnapMultiACE** partout depuis la rev20 : titre de
+fenêtre, `SnapMultiACE.exe`, dossier d'installation `SnapMultiACE`,
+raccourci bureau et menu Démarrer « SnapMultiACE », installateur
+`SnapMultiACE_Windows_Installer_…`, portable
+`SnapMultiACE-Windows-x64-portable.zip` (dossier `SnapMultiACE`),
+config séparée `%APPDATA%\SnapMultiACE` (`SnapMultiACE.conf`),
+logo n°2 « S filaments » (application, raccourci, installeur,
+splash, À propos). Au premier lancement, les réglages de l'ancienne
+identité « MultiACE U1 Snapmaker Test Etape 3 »
+(`%APPDATA%\MultiACEU1SnapmakerTest3`) sont **copiés** dans la
+nouvelle config (adresse imprimante, profils, options ; ancien
+dossier intact, jamais écrasé si SnapMultiACE a déjà sa config).
+S'installe à côté de Snapmaker Orca et de MultiACE U1 Slicer, sans
+rien désinstaller ni tuer de processus. Première installation rev20
+conseillée à la main (nouveau dossier), puis désinstaller
+l'ancienne version ; la mise à jour auto depuis rev19 installe par
+dessus l'ancien dossier et peut relancer l'ancien exe une fois :
+fermer et ouvrir le raccourci SnapMultiACE.
 
 Compilation Windows par workflow manuel sur branche test visible
 séparée, **artefact seulement, aucune Release, rien publié**.
@@ -23,14 +35,51 @@ séparée, **artefact seulement, aucune Release, rien publié**.
   Comptes : Normal 4 ; Multi 1/2/3/4 ACE = 4/8/12/16 ;
   Head 1/2/3/4 ACE = 7/10/13/16 feeders inclus ; tête sur ACE
   déconnecté = aucune voie ; voie vide sans couleur inventée.
-- Rev19 : **base rev16, séchage seul corrigé** (correction reprise
-  de la rev18 : patron « Charger » synchrone dans le dialogue,
-  aucun thread/`CallAfter`, journal d'étapes
-  `multiace-device.log` sans adresse). **Aucun convertisseur 3MF
-  rev17, aucun changement Print Hub / fichiers imprimante rev18** :
-  « Envoyer sans imprimer » reste exactement celui de la rev16
-  (un seul envoi `multiace_queue/` + enregistrement Print Hub).
-  Détail dans README-MULTIACE.md.
+- Rev20 (**préparée, non compilée, non publiée**, en attente du
+  retour de publication rev19) : **base rev18 complète**
+  (convertisseur 3MF MakerWorld/Bambu rev17 + « Envoyer sans
+  imprimer » Print Hub ET fichiers imprimante rev18), erreur de
+  compilation `u8string` corrigée (`into_u8(from_path(...))`,
+  `boost::filesystem::path` n'a pas `u8string()`), et **vraie
+  cause du séchage qui fermait le slicer** (rev15/rev16/rev19) :
+  POST à corps vide sans `CURLOPT_POSTFIELDS`, libcurl passait
+  en upload chunked et appelait le callback de lecture fichier
+  de `Http::priv` sur son pointeur par défaut `stdin` casté en
+  `form_file*` — crash avant la fin de la requête, `ACE_DRY`
+  jamais exécuté. Corps vide explicite `Content-Length: 0`
+  comme Android, callback de lecture seulement pour les uploads
+  formulaire/PUT, envoi séchage après fermeture du dialogue,
+  journal avec statut HTTP. **Et renommage intérieur complet
+  SnapMultiACE** (fenêtre, exe, raccourcis, dossier installation,
+  installeur/portable, config séparée + migration des anciens
+  réglages, logo n°2 S filaments), séchage et convertisseur
+  inchangés. Détail dans README-MULTIACE.md.
+- Rev18 : **séchage Appareil aligné sur le flux Charger prouvé**
+  (crash rev16 après « Démarrer le séchage » : suppression de
+  l'envoi sur thread séparé + `CallAfter`, envoi synchrone dans
+  le handler du dialogue comme `ACE_LOAD_HEAD`, journal
+  d'étapes `multiace-device.log` sans adresse) + **« Envoyer
+  sans imprimer » visible Print Hub ET fichiers imprimante**
+  (même fichier préparé, même nom, copie racine + copie file
+  `multiace_queue/`, les deux `print=false`, rien ne démarre
+  tout seul, échec net = deux copies retirées). Détail dans
+  README-MULTIACE.md.
+- Rev17 : **glisser / ouvrir un 3MF MakerWorld / Bambu = conversion
+  automatique pour la Snapmaker U1** (plateau vide ou non, ouvrir,
+  récents, double-clic ; import géométrie seule gardé sans
+  conversion). Un projet Bambu (X1, P1, A1, A1 mini, H2…) est posé
+  sur le plateau U1 avec le profil
+  imprimante U1 de l'utilisateur : objets, plateaux (recentrés
+  256/180 → 270, multi-plateaux compris), couleurs et peinture,
+  réglages du projet compatibles gardés. Réglages incompatibles
+  retirés et listés dans un résumé (G-code machine/filament Bambu,
+  AMS mapping/purge, script post-traitement, découpage Bambu
+  contenu dans le fichier, plateau Bambu adapté) ; bobines ACE via
+  la fenêtre MultiACE Sync proposée juste après (annuler garde les
+  couleurs du projet). Fichier d'origine jamais modifié :
+  conversion en mémoire, projet renommé « nom - U1 », enregistrer
+  écrit un nouveau fichier. Fichier déjà U1 ou non Bambu : aucun
+  changement. Détail dans README-MULTIACE.md.
 - Rev16 : **séchage Appareil réparé (piste à confirmer en vrai)**
   + **« Envoyer sans imprimer » dans la file MultiACE** : le
   fichier préparé (attribution, options, miniature gardées) est
@@ -206,7 +255,9 @@ séparée, **artefact seulement, aucune Release, rien publié**.
 
 ## Test demandé (petite pièce multicolore surveillée)
 
-1. Installer à côté, ouvrir « MultiACE U1 Snapmaker Test Etape 3 ».
+1. Installer à côté, ouvrir « SnapMultiACE » (vérifier titre,
+   raccourci, logo S filaments, réglages repris : adresse U1,
+   profils).
 2. MultiACE Sync : Préparer = 8 vraies couleurs chez Fabrice (Multi
    2 ACE), badges et objet, capture.
 3. Petite pièce 2 couleurs ou plus, découper, Imprimer la plaque :

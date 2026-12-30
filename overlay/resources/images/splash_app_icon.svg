@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- SnapMultiACE logo (S filaments, logo n°2) vector splash version -->
+  <rect x="4" y="4" width="248" height="248" rx="44" fill="#04532e"/>
+  <g fill="none" stroke-linecap="round">
+    <path d="M176 62 C150 38 96 40 76 70 C58 97 84 116 122 126 C162 137 188 152 178 186 C168 218 104 222 76 196" stroke="#12b5cb" stroke-width="17"/>
+    <path d="M182 80 C158 58 108 58 90 84 C74 108 98 124 132 133 C168 143 190 158 182 188 C174 216 118 220 92 200" stroke="#e83e9b" stroke-width="15"/>
+    <path d="M186 100 C166 82 124 80 108 100 C94 118 114 132 144 140 C174 148 192 164 186 190 C180 214 134 218 110 204" stroke="#f5a623" stroke-width="14"/>
+  </g>
+  <circle cx="52" cy="52" r="17" fill="#3a3f44"/>
+  <circle cx="52" cy="52" r="10" fill="#2fbf71"/>
+  <circle cx="206" cy="52" r="17" fill="#3a3f44"/>
+  <circle cx="206" cy="52" r="10" fill="#e83e9b"/>
+  <circle cx="50" cy="206" r="17" fill="#3a3f44"/>
+  <circle cx="50" cy="206" r="10" fill="#f5a623"/>
+  <circle cx="208" cy="206" r="17" fill="#3a3f44"/>
+  <circle cx="208" cy="206" r="10" fill="#12b5cb"/>
+</svg>
