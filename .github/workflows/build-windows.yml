@@ -27,9 +27,9 @@ jobs:
       - name: Apply SnapMultiACE patch and overlay
         shell: pwsh
         run: |
-          git -C snap-src apply --check ../overlay-repo/multiace.patch
+          git -C snap-src apply --3way ../overlay-repo/multiace.patch
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          git -C snap-src apply ../overlay-repo/multiace.patch
+          Write-Host 'patch applied 3way'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item -Recurse -Force overlay-repo/overlay/* snap-src/
           Copy-Item overlay-repo/README-MULTIACE.md,overlay-repo/NOTICE-MULTIACE.md snap-src/
