@@ -1,0 +1,4 @@
+name: fix-rev18
+"on": {push: {branches: [test-snapmaker-durable-etape3-20261229], paths: [".github/workflows/fix-rev18.yml"]}}
+permissions: {contents: write}
+jobs: {fix: {runs-on: ubuntu-latest, steps: [{uses: actions/checkout@v4, with: {ref: test-snapmaker-durable-etape3-20261229}}, {name: fix, run: "set -eux; grep -rn u8string multiace.patch overlay tests || true; sed -i 's/u8string()/string()/g' multiace.patch; grep -rn u8string multiace.patch overlay tests || true; git diff; git config user.name github-actions[bot]; git config user.email 41898282+github-actions[bot]@users.noreply.github.com; git add multiace.patch; git commit -m 'test rev18 fix build: boost filesystem string au lieu de u8string'; git push origin HEAD:test-snapmaker-durable-etape3-20261229"}]}}
