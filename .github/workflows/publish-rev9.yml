@@ -12,7 +12,7 @@ jobs:
         run: |
           set -eux
           pip install -q gdown
-          gdown --id 1tV7D-zoBdvJRlb1tnK6EX6noJKNOQNtT -O SnapMultiACE-U1-Slicer-rev9_Windows_Installer.exe
+          gdown "https://drive.google.com/uc?id=1tV7D-zoBdvJRlb1tnK6EX6noJKNOQNtT" -O SnapMultiACE-U1-Slicer-rev9_Windows_Installer.exe
           ls -lh SnapMultiACE-U1-Slicer-rev9_Windows_Installer.exe
           test "$(stat -c%s SnapMultiACE-U1-Slicer-rev9_Windows_Installer.exe)" -gt 100000000
           test "$(head -c2 SnapMultiACE-U1-Slicer-rev9_Windows_Installer.exe)" = "MZ"
