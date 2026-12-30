@@ -1,0 +1,23 @@
+name: Publish rev19 installer
+on:
+  push:
+    paths:
+      - '.github/workflows/publish-rev19.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download installer from Drive and verify SHA256
+        run: |
+          pip install -q gdown
+          gdown 1ZufUxAUvq8SVdegv0niK5rPRzHAaNF1P -O SnapMultiACE-U1-Slicer-rev19_Windows_Installer.exe
+          ls -la
+          echo "d4e37679ba3b8107d08e604854b615cebc3d652c7c8577755085784e0ed0e394  SnapMultiACE-U1-Slicer-rev19_Windows_Installer.exe" | sha256sum -c -
+      - name: Upload installer to release v1.1.0-rev19
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload v1.1.0-rev19 SnapMultiACE-U1-Slicer-rev19_Windows_Installer.exe --clobber --repo fustvmax-png/snapmultiace
