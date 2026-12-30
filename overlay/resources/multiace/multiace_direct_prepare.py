@@ -88,22 +88,6 @@ the spools (origin behaviour). No multiACE/firmware setting is
 touched: no prefs POST, no inbox deposit (that would need a new
 Preflight and lose the chosen assignment/options).
 
-Rev18 (real rev16 return: Print Hub OK, but the file was only in
-Print Hub, not in the printer files): the origin queue contract
-requires the registered file under gcodes/multiace_queue/, which
-the stock printer file list does not show (root only). One
-physical file therefore cannot be both places. The same prepared
-bytes are now deposited in the two linked places, same target
-name, both print=false, nothing ever starts: first the root copy
-gcodes/<name> (visible in the printer files, rev11 proven), then
-the queue copy gcodes/multiace_queue/<hash>_<name> registered in
-Print Hub (rev16 proven, spool recheck on launch there). Same
-name = same prepared job; launch from Print Hub OR from the
-printer files, never both. Any definite failure after the root
-copy deletes both copies and leaves nothing waiting (retryable);
-an unknown queue outcome deletes/retries nothing and says to
-check Print Hub and the printer files first.
-
 Rev9: the job may carry progress_path + cancel_path. Progress is
 written atomically as {stage, sent, total} (spools, prepare, prefs,
 upload with real bytes, starting, done) so the print page shows a
@@ -521,55 +505,20 @@ def used_slots_for(core, final_path, assignment):
 
 def enqueue_waiting(printer, final_path, name, mode, used_slots,
                     progress=None):
-    """Waiting send visible in Print Hub AND printer files.
+    """Register the prepared file in the MultiACE Print Hub queue.
 
-    Rev18: same prepared bytes, same target name, two linked
-    places, both print=false, nothing starts: root copy
-    gcodes/<name> first (printer files, rev11 proven), then queue
-    copy multiace_queue/<hash>_<name> + one POST /multiace/api/
-    queue (Print Hub, rev16 proven origin contract; the stock
-    printer file list never shows the queue subfolder, real rev16
-    return). Returns (queue_path, printer_path). Definite failure
-    after the root copy: both copies deleted, clear retryable
-    error, nothing left waiting. Unknown queue outcome: nothing
-    deleted, nothing retried, check Print Hub + printer files."""
+    Exact proven Pro enqueue shape: one Moonraker upload into
+    multiace_queue/<hash>_<name> (print=false), then one
+    POST /multiace/api/queue. Returns the queue file path.
+    Definite refusal: uploaded file deleted, clear retryable
+    error, nothing left waiting. Unknown outcome: nothing
+    deleted, nothing retried, check Print Hub first."""
     target = os.path.basename(name or final_path)
     if not re.search(r"\.(gcode|gco|g)$", target, re.IGNORECASE):
         target += ".gcode"
-    # 1) Root copy: visible in the printer files. print=false.
-    resp = printer.upload_start(final_path, target, progress,
-                                start_print=False, folder=None)
-    verify_upload(resp, True)  # must not have started/queued to print
-    r = resp.get("result") if isinstance(resp, dict) else None
-    r = r if isinstance(r, dict) else (resp if isinstance(resp, dict)
-                                       else {})
-    root_rel = str((r.get("item") or {}).get("path") or "")
-    if "/" in root_rel or not root_rel:
-        # .ufp uploads unzip to <stem>.gcode at the root.
-        root_rel = re.sub(r"\.(gcode|gco|g)$", "", target,
-                          flags=re.IGNORECASE) + ".gcode"
-        root_rel = re.sub(r"[\x00-\x1f\x7f\"\\/]", "_",
-                          root_rel)[-180:]
-    # 2) Queue copy + Print Hub registration (origin contract).
     upname = uuid.uuid4().hex[:12] + "_" + target
-    try:
-        resp = printer.upload_start(final_path, upname, progress,
-                                    start_print=False,
-                                    folder=QUEUE_DIR)
-    except DirectError as e:
-        if e.stage == "upload_http":
-            printer.delete_printer_file(root_rel)
-            raise DirectError(
-                "envoi du fichier en attente refusé par la U1 "
-                "(%s) : copie imprimante retirée, rien en attente, "
-                "tu peux réessayer" % e,
-                fallback=True, stage="queue") from e
-        raise DirectError(
-            "envoi en attente non confirmé (%s) : vérifie les "
-            "fichiers de la U1 et Print Hub / Queue avant de "
-            "renvoyer, ne renvoie pas à l'aveugle ; cet envoi ne "
-            "lance pas l'impression" % e,
-            fallback=False, stage="queue_unknown") from e
+    resp = printer.upload_start(final_path, upname, progress,
+                                start_print=False, folder=QUEUE_DIR)
     verify_upload(resp, True)  # must not have started/queued to print
     r = resp.get("result") if isinstance(resp, dict) else None
     r = r if isinstance(r, dict) else (resp if isinstance(resp, dict)
@@ -590,30 +539,27 @@ def enqueue_waiting(printer, final_path, name, mode, used_slots,
     except DirectError as e:
         if "a répondu" in str(e):
             printer.delete_printer_file(rel)
-            printer.delete_printer_file(root_rel)
             raise DirectError(
                 "la file MultiACE (Print Hub) a refusé "
-                "l'enregistrement (%s) : fichiers retirés, rien "
-                "en attente, tu peux réessayer" % e,
+                "l'enregistrement (%s) : fichier retiré, rien en "
+                "attente, tu peux réessayer" % e,
                 fallback=True, stage="queue") from e
         raise DirectError(
             "enregistrement dans la file MultiACE non confirmé "
             "(%s) : vérifie Print Hub / Queue sur le site "
-            "MultiACE et les fichiers de la U1 avant de "
-            "renvoyer, ne renvoie pas à l'aveugle ; cet envoi ne "
-            "lance pas l'impression" % e,
+            "MultiACE avant de renvoyer, ne renvoie pas à "
+            "l'aveugle ; cet envoi ne lance pas l'impression" % e,
             fallback=False, stage="queue_unknown") from e
     if isinstance(answer, dict) and (answer.get("ok") is False
                                      or answer.get("error")):
         printer.delete_printer_file(rel)
-        printer.delete_printer_file(root_rel)
         raise DirectError(
             "la file MultiACE (Print Hub) a refusé "
-            "l'enregistrement (%s) : fichiers retirés, rien en "
+            "l'enregistrement (%s) : fichier retiré, rien en "
             "attente, tu peux réessayer"
             % str(answer.get("error") or "refus")[:200],
             fallback=True, stage="queue")
-    return rel, root_rel
+    return rel
 
 
 # --- .ufp + thumbnail (proven build 35/39 fix) --------------------------
@@ -1168,10 +1114,9 @@ def run(job):
         progress.check_cancel()
         progress.write("upload", 0, -1, force=True)
         queue_path = ""
-        printer_path = ""
         if send_only:
-            # Rev18: Print Hub queue + printer files, same name.
-            queue_path, printer_path = enqueue_waiting(
+            # Rev16: Print Hub queue + printer file, one upload.
+            queue_path = enqueue_waiting(
                 printer, send_path, job["name"], mode,
                 used_slots_for(None, send_path, job["assignment"]),
                 progress.upload_bytes)
@@ -1187,7 +1132,6 @@ def run(job):
                 "print_started": not send_only,
                 "send_only": send_only, "waiting": send_only,
                 "queued": send_only, "queue_path": queue_path,
-                "printer_path": printer_path,
                 "autoload": []}
     live = printer.livedata()
     validate_assignment(job, live)
@@ -1221,11 +1165,10 @@ def run(job):
     progress.check_cancel()
     progress.write("upload", 0, -1, force=True)
     queue_path = ""
-    printer_path = ""
     if send_only:
-        # Rev18: Print Hub queue + printer files, same name; the
+        # Rev16: Print Hub queue + printer file, one upload; the
         # prepared file keeps assignment, options and thumbnail.
-        queue_path, printer_path = enqueue_waiting(
+        queue_path = enqueue_waiting(
             printer, final, job["name"], mode,
             used_slots_for(core, final, job["assignment"]),
             progress.upload_bytes)
@@ -1241,7 +1184,6 @@ def run(job):
             "print_started": not send_only,
             "send_only": send_only, "waiting": send_only,
             "queued": send_only, "queue_path": queue_path,
-                "printer_path": printer_path,
             "autoload": autoload_heads(final)}
 
 
@@ -1254,7 +1196,7 @@ def main(argv):
     result = {"ok": False, "stage": "check", "error": "",
               "fallback_inbox": True, "print_started": False,
               "send_only": False, "waiting": False,
-              "queued": False, "queue_path": "", "printer_path": "",
+              "queued": False, "queue_path": "",
               "autoload": None}
     code = 2
     try:

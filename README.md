@@ -23,32 +23,14 @@ séparée, **artefact seulement, aucune Release, rien publié**.
   Comptes : Normal 4 ; Multi 1/2/3/4 ACE = 4/8/12/16 ;
   Head 1/2/3/4 ACE = 7/10/13/16 feeders inclus ; tête sur ACE
   déconnecté = aucune voie ; voie vide sans couleur inventée.
-- Rev18 : **séchage Appareil aligné sur le flux Charger prouvé**
-  (crash rev16 après « Démarrer le séchage » : suppression de
-  l'envoi sur thread séparé + `CallAfter`, envoi synchrone dans
-  le handler du dialogue comme `ACE_LOAD_HEAD`, journal
-  d'étapes `multiace-device.log` sans adresse) + **« Envoyer
-  sans imprimer » visible Print Hub ET fichiers imprimante**
-  (même fichier préparé, même nom, copie racine + copie file
-  `multiace_queue/`, les deux `print=false`, rien ne démarre
-  tout seul, échec net = deux copies retirées). Détail dans
-  README-MULTIACE.md.
-- Rev17 : **glisser / ouvrir un 3MF MakerWorld / Bambu = conversion
-  automatique pour la Snapmaker U1** (plateau vide ou non, ouvrir,
-  récents, double-clic ; import géométrie seule gardé sans
-  conversion). Un projet Bambu (X1, P1, A1, A1 mini, H2…) est posé
-  sur le plateau U1 avec le profil
-  imprimante U1 de l'utilisateur : objets, plateaux (recentrés
-  256/180 → 270, multi-plateaux compris), couleurs et peinture,
-  réglages du projet compatibles gardés. Réglages incompatibles
-  retirés et listés dans un résumé (G-code machine/filament Bambu,
-  AMS mapping/purge, script post-traitement, découpage Bambu
-  contenu dans le fichier, plateau Bambu adapté) ; bobines ACE via
-  la fenêtre MultiACE Sync proposée juste après (annuler garde les
-  couleurs du projet). Fichier d'origine jamais modifié :
-  conversion en mémoire, projet renommé « nom - U1 », enregistrer
-  écrit un nouveau fichier. Fichier déjà U1 ou non Bambu : aucun
-  changement. Détail dans README-MULTIACE.md.
+- Rev19 : **base rev16, séchage seul corrigé** (correction reprise
+  de la rev18 : patron « Charger » synchrone dans le dialogue,
+  aucun thread/`CallAfter`, journal d'étapes
+  `multiace-device.log` sans adresse). **Aucun convertisseur 3MF
+  rev17, aucun changement Print Hub / fichiers imprimante rev18** :
+  « Envoyer sans imprimer » reste exactement celui de la rev16
+  (un seul envoi `multiace_queue/` + enregistrement Print Hub).
+  Détail dans README-MULTIACE.md.
 - Rev16 : **séchage Appareil réparé (piste à confirmer en vrai)**
   + **« Envoyer sans imprimer » dans la file MultiACE** : le
   fichier préparé (attribution, options, miniature gardées) est

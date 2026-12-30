@@ -510,7 +510,7 @@ inline std::optional<std::string> dry_start_command_for_indices(
     return dry_start_command(unit, *temp, *minutes);
 }
 
-// Rev18: dryer diagnostic journal line (pure formatting). The GUI
+// Rev19: dryer diagnostic journal line (from rev18) (pure formatting). The GUI
 // appends one flushed line per dryer stage to multiace-device.log
 // in the user data folder, so if the slicer ever closes during
 // drying again, the last line names the exact stage reached.

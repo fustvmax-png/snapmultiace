@@ -211,7 +211,7 @@ int main() {
     assert(!dry_start_command_for_indices(4, 0, 0));
     assert(!dry_start_command_for_indices(-1, 0, 0));
 
-    // --- Rev18: dryer journal line, one bounded safe line ---
+    // --- Rev19: dryer journal line (from rev18), one bounded safe line ---
     assert(dry_journal_line("dry_before_send",
                             "ACE_DRY ACE=0 TEMP=45 DURATION=120") ==
            "dry_before_send ACE_DRY ACE=0 TEMP=45 DURATION=120");
@@ -225,6 +225,6 @@ int main() {
                             std::string(300, 'd'))
                .size() == 48 + 1 + 160);
 
-    std::cout << "rev8+rev10+rev16+rev18 device/compact tests OK\n";
+    std::cout << "rev8+rev10+rev16+rev19 device/compact tests OK\n";
     return 0;
 }

@@ -154,10 +154,10 @@ index c05e434..1a00b15 100644
  #define Snapmaker_VERSION "2.4.3"
  #define MIN_FIRM_VER "2.0.0"
 diff --git a/src/libslic3r/CMakeLists.txt b/src/libslic3r/CMakeLists.txt
-index d6b6822..fa7321a 100644
+index d6b6822..0af8504 100644
 --- a/src/libslic3r/CMakeLists.txt
 +++ b/src/libslic3r/CMakeLists.txt
-@@ -295,6 +295,14 @@ set(lisbslic3r_sources
+@@ -295,6 +295,13 @@ set(lisbslic3r_sources
      MinimumSpanningTree.hpp
      MixedFilament.cpp
      MixedFilament.hpp
@@ -168,7 +168,6 @@ index d6b6822..fa7321a 100644
 +    MultiAceDirect.hpp
 +    MultiAceDevice.hpp
 +    MultiAceUpdate.hpp
-+    MultiAceConvert3mf.hpp
      filament_mixer.cpp
      filament_mixer.h
      filament_mixer_model.h
@@ -278,8 +277,8 @@ index d8d4bd4..c6c0894 100644
 +#include <atomic>
 +#include <cmath>
 +#include <thread>
-+#include <boost/filesystem/fstream.hpp> // rev18 dryer journal
-+#include <wx/datetime.h> // rev18 dryer journal timestamps
++#include <boost/filesystem/fstream.hpp> // rev19 dryer journal
++#include <wx/datetime.h> // rev19 dryer journal timestamps
  
  #ifdef _WIN32
  #include <dbt.h>
@@ -342,7 +341,7 @@ index d8d4bd4..c6c0894 100644
 +        sizer->Add(m_canvas, 1, wxEXPAND);
 +        SetSizer(sizer);
 +        m_refresh_timer.Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
-+            // Rev18: never refresh under the dryer dialog.
++            // Rev19: never refresh under the dryer dialog.
 +            if (!m_dry_busy && IsShownOnScreen())
 +                refresh_now();
 +        });
@@ -503,7 +502,7 @@ index d8d4bd4..c6c0894 100644
 +                    return;
 +                m_fetching.store(false);
 +                if (m_dry_busy)
-+                    return; // rev18: next refresh re-reads state
++                    return; // rev19: next refresh re-reads state
 +                if (!view) {
 +                    m_status->SetLabel(wxString::FromUTF8(error));
 +                    return;
@@ -1239,7 +1238,7 @@ index d8d4bd4..c6c0894 100644
 +            }
 +    }
 +
-+    // Rev18 diagnostic journal for the dryer flow only: one
++    // Rev19 diagnostic journal for the dryer flow only: one
 +    // flushed line per stage in the user data folder
 +    // (multiace-device.log), so if the slicer ever closes again
 +    // the last line names the exact stage reached. No host, no
@@ -1280,7 +1279,7 @@ index d8d4bd4..c6c0894 100644
 +    // temperature 45/50/55, duration 2/4/6 h, explicit start,
 +    // stop per ACE. Stock multiACE commands only, no decay71
 +    // setting touched.
-+    // Rev18 fix (real bug rev16, video: dialog ACE 1 45 C / 2 h,
++    // Rev19 fix (from rev18, on rev16 base; bug rev16 video:
 +    // click "Demarrer le sechage", whole slicer closed, drying
 +    // never started; rev15 closed the same way): audit against
 +    // the spool Charger flow, which works in real use. Zones,
@@ -1290,7 +1289,7 @@ index d8d4bd4..c6c0894 100644
 +    // rev16 one: read choices after ShowModal returned, spawn a
 +    // worker thread, POST from that thread capturing a wxString,
 +    // then report from a CallAfter with the active window as
-+    // parent. Rev18 removes that whole chain and copies the
++    // parent. Rev19 removes that whole chain and copies the
 +    // proven Charger pattern exactly: ONE wxDialog parented to
 +    // this panel, start button wxID_ANY with an explicit handler
 +    // running inside the modal loop, choices read there,
@@ -1387,7 +1386,7 @@ index d8d4bd4..c6c0894 100644
 +            note->Wrap(FromDIP(340));
 +            sizer->Add(note, 0, wxALL, FromDIP(8));
 +            auto* buttons = new wxBoxSizer(wxHORIZONTAL);
-+            // Rev18: wxID_ANY + explicit handler, exactly like the
++            // Rev19: wxID_ANY + explicit handler, exactly like the
 +            // spool Charger button; never wxID_OK default handling
 +            // followed by work after ShowModal returns.
 +            auto* start_btn = new wxButton(
@@ -1688,7 +1687,7 @@ index d8d4bd4..c6c0894 100644
 +    std::atomic<bool> m_fetching{false};
 +    multiace::DeviceView m_view;
 +    bool m_have_view{false};
-+    bool m_dry_busy{false}; // rev18: dryer dialog open, timers paused
++    bool m_dry_busy{false}; // rev19: dryer dialog open, timers paused
 +    std::string m_host;
 +    int m_angle{0};
 +    std::vector<std::pair<wxRect, int>> m_hit;
@@ -2504,22 +2503,21 @@ index b56d19e..44b50ff 100644
      // BBS
      //wxBookCtrlBase*       m_tabpanel { nullptr };
 diff --git a/src/slic3r/GUI/Plater.cpp b/src/slic3r/GUI/Plater.cpp
-index e8894df..8cd2e63 100644
+index e8894df..97765fa 100644
 --- a/src/slic3r/GUI/Plater.cpp
 +++ b/src/slic3r/GUI/Plater.cpp
-@@ -10,6 +10,11 @@
+@@ -10,6 +10,10 @@
  #include "libslic3r/Config.hpp"
  #include "libslic3r/MixedFilament.hpp"
  #include "libslic3r/MixedFilamentConfigRemap.hpp"
 +#include "libslic3r/MultiAceSync.hpp" // MultiACE durable native core
 +#include "libslic3r/MultiAcePrint.hpp" // MultiACE durable step 2 print core
 +#include "libslic3r/MultiAceDevice.hpp" // MultiACE rev8 compact plans + Device
-+#include "libslic3r/MultiAceConvert3mf.hpp" // SnapMultiACE rev17 Bambu 3MF -> U1
 +#include "../Utils/Http.hpp"
  #include "libslic3r/filament_mixer.h"
  #include "common_func/common_func.hpp"
  #include "slic3r/Utils/SnapLogClient.hpp"
-@@ -69,6 +74,20 @@
+@@ -69,6 +73,20 @@
  #include <wx/gauge.h>
  #include <wx/slider.h>
  #include <wx/textctrl.h>
@@ -2540,7 +2538,7 @@ index e8894df..8cd2e63 100644
  #include <wx/weakref.h>
  #ifdef _WIN32
  #include <wx/richtooltip.h>
-@@ -3142,6 +3161,16 @@ Sidebar::Sidebar(Plater *parent)
+@@ -3142,6 +3160,16 @@ Sidebar::Sidebar(Plater *parent)
      });
      p->m_bpButton_add_filament = add_btn;
  
@@ -2557,7 +2555,7 @@ index e8894df..8cd2e63 100644
      h_physical_title->Add(sync_filament_btn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
      h_physical_title->Add(del_btn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(4));
      h_physical_title->Add(add_btn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
-@@ -3610,7 +3639,11 @@ void Sidebar::update_all_preset_comboboxes(bool reload_printer_view)
+@@ -3610,7 +3638,11 @@ void Sidebar::update_all_preset_comboboxes(bool reload_printer_view)
  
              p_mainframe->set_print_button_to_default(print_btn_type);
          } else {
@@ -2570,7 +2568,7 @@ index e8894df..8cd2e63 100644
                                                               MainFrame::PrintSelectType::eSendGcode;
              p_mainframe->set_print_button_to_default(print_btn_type);
  
-@@ -9101,7 +9134,3274 @@ void Sidebar::load_ams_list(std::string const &device, MachineObject* obj)
+@@ -9101,7 +9133,2820 @@ void Sidebar::load_ams_list(std::string const &device, MachineObject* obj)
          c->update();
  }
  
@@ -2616,459 +2614,6 @@ index e8894df..8cd2e63 100644
 +        for (const std::string& id : ids->values)
 +            out += id + ";";
 +    return out;
-+}
-+
-+
-+// ---------------------------------------------------------------------------
-+// SnapMultiACE rev17: MakerWorld / Bambu Lab 3MF -> Snapmaker U1
-+// conversion on open (Fabrice 2026-12-30). Runs on the config / model
-+// / plates the stock importer just read, BEFORE plate structure,
-+// embedded presets and config selection, so the project lands on the
-+// U1 plate with the U1 printer profile directly. Objects, plates,
-+// paint colors and compatible project settings are kept; printer
-+// keys come from the user's U1 preset; incompatible Bambu settings
-+// are reset and reported in the summary; ACE filaments then come
-+// from the existing MultiACE Sync window. The original file is only
-+// read: conversion is in memory and the project is renamed
-+// "<name> - U1" afterwards, so Save writes a new file. A file
-+// already for the U1, or not Bambu, returns false untouched.
-+// ---------------------------------------------------------------------------
-+
-+// Cheap read-only peek at a 3MF's project settings, used before the
-+// stock geometry/project choice: dropping or opening a MakerWorld /
-+// Bambu project always loads it as a project so the conversion
-+// below runs, whatever the geometry/project preference says and
-+// even when the plate is not empty (the stock dialog preselects
-+// geometry-only there). Geometry-only import stays available
-+// through File > Import (add_model). Any failure = not Bambu, the
-+// stock behaviour then applies exactly. The file is never written.
-+bool multiace_peek_bambu_3mf(const std::string& path_utf8)
-+{
-+    mz_zip_archive archive;
-+    mz_zip_zero_struct(&archive);
-+    if (!open_zip_reader(&archive, path_utf8))
-+        return false;
-+    bool result = false;
-+    const int index = mz_zip_reader_locate_file(
-+        &archive, "Metadata/project_settings.config", nullptr, 0);
-+    mz_zip_archive_file_stat stat;
-+    if (index >= 0 &&
-+        mz_zip_reader_file_stat(&archive, mz_uint(index), &stat) &&
-+        stat.m_uncomp_size > 0 && stat.m_uncomp_size <= 32 * 1024 * 1024) {
-+        std::string buffer(size_t(stat.m_uncomp_size), 0);
-+        if (mz_zip_reader_extract_to_mem(&archive, stat.m_file_index,
-+                                         (void*)buffer.data(),
-+                                         buffer.size(), 0)) {
-+            try {
-+                const nlohmann::json project =
-+                    nlohmann::json::parse(buffer);
-+                auto text = [&project](const char* key) {
-+                    const auto it = project.find(key);
-+                    return (it != project.end() && it->is_string())
-+                               ? it->get<std::string>()
-+                               : std::string();
-+                };
-+                std::vector<std::string> filament_ids;
-+                const auto it = project.find("filament_settings_id");
-+                if (it != project.end() && it->is_array())
-+                    for (const auto& value : *it)
-+                        if (value.is_string())
-+                            filament_ids.push_back(value.get<std::string>());
-+                result = multiace::convert_is_bambu_project(
-+                    text("printer_model"), text("printer_settings_id"),
-+                    text("print_settings_id"), filament_ids);
-+            } catch (...) {
-+                result = false;
-+            }
-+        }
-+    }
-+    close_zip_reader(&archive);
-+    return result;
-+}
-+
-+bool multiace_convert_bambu_3mf(DynamicPrintConfig& config_loaded,
-+                                Model& model,
-+                                PlateDataPtrs& plate_data,
-+                                std::vector<Preset*>& project_presets,
-+                                const std::string& file_name,
-+                                std::string& summary_out)
-+{
-+    summary_out.clear();
-+    PresetBundle* pb = wxGetApp().preset_bundle;
-+    if (pb == nullptr)
-+        return false;
-+
-+    auto cfg_string = [&config_loaded](const char* key) -> std::string {
-+        const auto* opt = config_loaded.option<ConfigOptionString>(key);
-+        return opt != nullptr ? opt->value : std::string();
-+    };
-+    auto cfg_strings = [&config_loaded](const char* key) {
-+        const auto* opt = config_loaded.option<ConfigOptionStrings>(key);
-+        return opt != nullptr ? opt->values : std::vector<std::string>();
-+    };
-+    auto bed_size = [](const DynamicPrintConfig& cfg,
-+                       double& w, double& d, double& h) {
-+        w = d = h = 0;
-+        if (const auto* area = cfg.option<ConfigOptionPoints>("printable_area")) {
-+            double min_x = 1e9, min_y = 1e9, max_x = -1e9, max_y = -1e9;
-+            for (const Vec2d& p : area->values) {
-+                min_x = std::min(min_x, p.x()); max_x = std::max(max_x, p.x());
-+                min_y = std::min(min_y, p.y()); max_y = std::max(max_y, p.y());
-+            }
-+            if (max_x > min_x) w = max_x - min_x;
-+            if (max_y > min_y) d = max_y - min_y;
-+        }
-+        if (const auto* height = cfg.option<ConfigOptionFloat>("printable_height"))
-+            h = height->value;
-+    };
-+    auto first_float = [](const DynamicPrintConfig& cfg, const char* key) {
-+        const auto* opt = cfg.option<ConfigOptionFloats>(key);
-+        return (opt != nullptr && !opt->values.empty()) ? opt->values.front() : 0.0;
-+    };
-+
-+    multiace::Convert3mfInput in;
-+    in.printer_model = cfg_string("printer_model");
-+    in.printer_settings_id = cfg_string("printer_settings_id");
-+    in.print_settings_id = cfg_string("print_settings_id");
-+    in.filament_settings_ids = cfg_strings("filament_settings_id");
-+    in.filament_colors = cfg_strings("filament_colour");
-+    in.filament_types = cfg_strings("filament_type");
-+    bed_size(config_loaded, in.source_bed_w, in.source_bed_d, in.source_bed_h);
-+    in.source_nozzle = first_float(config_loaded, "nozzle_diameter");
-+    in.plate_count = plate_data.empty() ? 1 : static_cast<int>(plate_data.size());
-+    in.object_count = static_cast<int>(model.objects.size());
-+    in.present_keys = config_loaded.keys();
-+    in.scalar_values["post_process"] = cfg_string("post_process");
-+    {
-+        static const std::pair<BedType, const char*> bed_names[] = {
-+            {btDefault, "Default Plate"}, {btPC, "Cool Plate"},
-+            {btEP, "Engineering Plate"}, {btPEI, "High Temp Plate"},
-+            {btPTE, "Textured PEI Plate"}, {btPCT, "Textured Cool Plate"},
-+            {btGESP, "Graphic Effect Plate"}, {btSuperTack, "Supertack Plate"},
-+        };
-+        if (config_loaded.option("curr_bed_type") != nullptr) {
-+            const BedType bed = config_loaded.opt_enum<BedType>("curr_bed_type");
-+            for (const auto& entry : bed_names)
-+                if (entry.first == bed)
-+                    in.scalar_values["curr_bed_type"] = entry.second;
-+        }
-+    }
-+    if (const auto* chamber = config_loaded.option<ConfigOptionFloats>("chamber_temperature")) {
-+        double top = 0;
-+        for (double v : chamber->values) top = std::max(top, v);
-+        if (top > 0) in.scalar_values["chamber_temperature"] = std::to_string(top);
-+    }
-+    if (const auto* timelapse = config_loaded.option("timelapse_type"))
-+        in.scalar_values["timelapse_type"] = timelapse->serialize();
-+    in.filament_start_gcodes = cfg_strings("filament_start_gcode");
-+    in.filament_end_gcodes = cfg_strings("filament_end_gcode");
-+    for (const auto* plate : plate_data)
-+        if (plate != nullptr && (!plate->gcode_file.empty() || plate->is_sliced_valid))
-+            in.has_sliced_gcode = true;
-+    for (const auto& entry : model.plates_custom_gcodes)
-+        for (const auto& item : entry.second.gcodes)
-+            if (item.type == CustomGCode::Custom &&
-+                multiace::convert_gcode_is_bambu_only(item.extra))
-+                ++in.foreign_custom_gcode_count;
-+
-+    // Target: the user's current U1 preset when selected (nozzle
-+    // variant and tweaks kept), else the stock U1 0.4 system preset.
-+    Preset* u1_edited = nullptr;
-+    Preset* u1_base = nullptr;
-+    {
-+        Preset& edited = pb->printers.get_edited_preset();
-+        const auto* model_opt = edited.config.option<ConfigOptionString>("printer_model");
-+        if (multiace::convert_is_u1_printer(model_opt != nullptr ? model_opt->value
-+                                                                 : std::string(),
-+                                            edited.name)) {
-+            u1_edited = &edited;
-+            u1_base = &pb->printers.get_selected_preset();
-+        } else {
-+            for (Preset& preset : pb->printers) {
-+                const auto* opt = preset.config.option<ConfigOptionString>("printer_model");
-+                if (opt == nullptr ||
-+                    !multiace::convert_is_u1_printer(opt->value, preset.name))
-+                    continue;
-+                if (u1_base == nullptr || preset.name.find("0.4") != std::string::npos)
-+                    u1_base = &preset;
-+                if (preset.name.find("0.4") != std::string::npos)
-+                    break;
-+            }
-+            u1_edited = u1_base;
-+        }
-+    }
-+    if (u1_base == nullptr || u1_edited == nullptr) {
-+        if (multiace::convert_is_bambu_project(in.printer_model, in.printer_settings_id,
-+                                               in.print_settings_id,
-+                                               in.filament_settings_ids))
-+            summary_out =
-+                "Fichier Bambu ouvert sans conversion : aucun profil "
-+                "Snapmaker U1 trouvé dans le slicer. Installe le profil "
-+                "U1, puis rouvre le fichier. Le fichier d'origine "
-+                "n'est pas modifié.";
-+        return false;
-+    }
-+    in.target_printer_preset = u1_base->name;
-+    bed_size(u1_edited->config, in.target_bed_w, in.target_bed_d, in.target_bed_h);
-+    if (in.target_bed_w <= 0) in.target_bed_w = 270;
-+    if (in.target_bed_d <= 0) in.target_bed_d = 270;
-+    if (in.target_bed_h <= 0) in.target_bed_h = 270;
-+    in.target_nozzle = first_float(u1_edited->config, "nozzle_diameter");
-+    for (ModelObject* object : model.objects)
-+        for (size_t i = 0; i < object->instances.size(); ++i) {
-+            const Vec3d size = object->instance_bounding_box(i).size();
-+            if (size.x() > in.target_bed_w || size.y() > in.target_bed_d ||
-+                size.z() > in.target_bed_h)
-+                in.object_exceeds_target = true;
-+        }
-+
-+    const multiace::Convert3mfPlan plan = multiace::plan_convert_3mf(in);
-+    if (!plan.convert)
-+        return false;
-+
-+    // Same count load_config_model will use (filament_colour size):
-+    // sizing the preset groups any larger would push the printer
-+    // inherits entry past its resize and lose it.
-+    const size_t filament_count = std::max<size_t>(
-+        in.filament_colors.empty() ? in.filament_settings_ids.size()
-+                                   : in.filament_colors.size(),
-+        1);
-+
-+    // 1) Printer keys from the U1 preset (machine G-code, bed,
-+    //    limits, extruders...). Host credentials are never copied
-+    //    into the converted project.
-+    {
-+        std::set<std::string> printer_keys;
-+        for (const std::string& key : Preset::printer_options())
-+            printer_keys.insert(key);
-+        for (const std::string& key : Preset::machine_limits_options())
-+            printer_keys.insert(key);
-+        for (const std::string& key : Preset::nozzle_options())
-+            printer_keys.insert(key);
-+        static const char* host_keys[] = {
-+            "print_host", "print_host_webui", "printhost_apikey",
-+            "printhost_cafile", "printhost_user", "printhost_password",
-+            "printhost_port", "printhost_authorization_type",
-+            "printhost_ssl_ignore_revoke", "bbl_use_printhost",
-+        };
-+        for (const char* key : host_keys) {
-+            printer_keys.erase(key);
-+            config_loaded.erase(key);
-+        }
-+        for (const std::string& key : printer_keys) {
-+            if (const ConfigOption* src = u1_edited->config.option(key)) {
-+                if (ConfigOption* dst = config_loaded.option(key, true))
-+                    dst->set(src);
-+            } else {
-+                config_loaded.erase(key);
-+            }
-+        }
-+    }
-+    config_loaded.option<ConfigOptionString>("printer_settings_id", true)->value =
-+        u1_base->name;
-+
-+    // 2) Incompatible keys reset; Bambu-only filament G-code
-+    //    entries cleared, generic entries kept.
-+    for (const std::string& key : plan.reset_keys)
-+        config_loaded.erase(key);
-+    if (plan.clear_filament_gcode) {
-+        for (const char* key : {"filament_start_gcode", "filament_end_gcode"})
-+            if (auto* opt = config_loaded.option<ConfigOptionStrings>(key))
-+                for (std::string& value : opt->values)
-+                    if (multiace::convert_gcode_is_bambu_only(value))
-+                        value.clear();
-+    }
-+    if (!plan.mapped_bed_type.empty()) {
-+        const BedType mapped = plan.mapped_bed_type == "Textured PEI Plate"
-+                                   ? btPTE : btPEI;
-+        config_loaded.set_key_value("curr_bed_type",
-+                                    new ConfigOptionEnum<BedType>(mapped));
-+    }
-+
-+    // 3) Preset groups: printer inherits the U1 system preset, only
-+    //    the user's own U1 tweaks stay "different"; Bambu machine
-+    //    compatibility conditions are dropped so kept process /
-+    //    filament presets stay visible and selectable on the U1.
-+    {
-+        auto group_values = [&config_loaded, filament_count](const char* key) {
-+            std::vector<std::string> values;
-+            if (const auto* opt = config_loaded.option<ConfigOptionStrings>(key))
-+                values = opt->values;
-+            values.resize(filament_count + 2);
-+            return values;
-+        };
-+        std::vector<std::string> inherits = group_values("inherits_group");
-+        inherits.back() = u1_base->name;
-+        config_loaded.option<ConfigOptionStrings>("inherits_group", true)->values =
-+            inherits;
-+
-+        std::vector<std::string> machine_cond =
-+            group_values("compatible_machine_expression_group");
-+        for (std::string& value : machine_cond) value.clear();
-+        config_loaded
-+            .option<ConfigOptionStrings>("compatible_machine_expression_group", true)
-+            ->values = machine_cond;
-+
-+        std::vector<std::string> different =
-+            group_values("different_settings_to_system");
-+        std::set<std::string> removed(plan.reset_keys.begin(), plan.reset_keys.end());
-+        if (plan.clear_filament_gcode &&
-+            !plan.filament_gcode_kept_generic) {
-+            removed.insert("filament_start_gcode");
-+            removed.insert("filament_end_gcode");
-+        }
-+        for (size_t i = 0; i + 1 < different.size(); ++i) {
-+            std::vector<std::string> keys;
-+            unescape_strings_cstyle(different[i], keys);
-+            keys.erase(std::remove_if(keys.begin(), keys.end(),
-+                                      [&removed](const std::string& key) {
-+                                          return removed.count(key) > 0;
-+                                      }),
-+                       keys.end());
-+            different[i] = escape_strings_cstyle(keys);
-+        }
-+        std::vector<std::string> u1_tweaks;
-+        if (u1_edited != u1_base)
-+            u1_tweaks = u1_edited->config.diff(u1_base->config);
-+        different.back() = escape_strings_cstyle(u1_tweaks);
-+        config_loaded
-+            .option<ConfigOptionStrings>("different_settings_to_system", true)
-+            ->values = different;
-+    }
-+
-+    // 4) Embedded presets: the Bambu printer preset is dropped (the
-+    //    U1 profile replaces it); kept print / filament presets are
-+    //    sanitized like the project config.
-+    {
-+        std::vector<Preset*> kept;
-+        for (Preset* preset : project_presets) {
-+            if (preset == nullptr)
-+                continue;
-+            const auto* model_opt =
-+                preset->config.option<ConfigOptionString>("printer_model");
-+            const bool foreign_printer =
-+                preset->type == Preset::TYPE_PRINTER &&
-+                !multiace::convert_is_u1_printer(
-+                    model_opt != nullptr ? model_opt->value : std::string(),
-+                    preset->name);
-+            if (foreign_printer) {
-+                delete preset;
-+                continue;
-+            }
-+            preset->config.erase("post_process");
-+            if (plan.clear_filament_gcode)
-+                for (const char* key : {"filament_start_gcode", "filament_end_gcode"})
-+                    if (auto* opt = preset->config.option<ConfigOptionStrings>(key))
-+                        for (std::string& value : opt->values)
-+                            if (multiace::convert_gcode_is_bambu_only(value))
-+                                value.clear();
-+            kept.push_back(preset);
-+        }
-+        project_presets = kept;
-+    }
-+
-+    // 5) Plates: recenter instances on the U1 bed, drop Bambu-sliced
-+    //    G-code and its statistics, map each plate's bed type,
-+    //    recenter the (plate-relative) wipe tower. Objects / paint /
-+    //    plate layout are otherwise kept.
-+    {
-+        {
-+            double src_w = in.source_bed_w, src_d = in.source_bed_d;
-+            if (src_w <= 0 || src_d <= 0) {
-+                double src_h = 0;
-+                multiace::convert_known_bambu_bed(in.printer_model, src_w, src_d, src_h);
-+            }
-+            for (ModelObject* object : model.objects) {
-+                for (size_t i = 0; i < object->instances.size(); ++i) {
-+                    const BoundingBoxf3 box = object->instance_bounding_box(i);
-+                    const Vec3d center = box.center();
-+                    const int plate_index = multiace::convert_plate_index_for_center(
-+                        center.x(), center.y(), in.plate_count, src_w, src_d);
-+                    if (plate_index < 0 ||
-+                        plate_index >= static_cast<int>(plan.plate_shifts.size()))
-+                        continue; // outside the plate grid: left as-is
-+                    const auto shift = plan.plate_shifts[plate_index];
-+                    if (shift.first == 0.0 && shift.second == 0.0)
-+                        continue;
-+                    ModelInstance* instance = object->instances[i];
-+                    instance->set_offset(instance->get_offset() +
-+                                         Vec3d(shift.first, shift.second, 0.0));
-+                    if (instance->is_assemble_initialized())
-+                        instance->set_assemble_offset(
-+                            instance->get_assemble_offset() +
-+                            Vec3d(shift.first, shift.second, 0.0));
-+                }
-+                object->invalidate_bounding_box();
-+            }
-+        }
-+        for (size_t p = 0; p < plate_data.size(); ++p) {
-+            PlateData* plate = plate_data[p];
-+            if (plate == nullptr)
-+                continue;
-+            if (plan.drop_sliced_gcode) {
-+                plate->gcode_file.clear();
-+                plate->gcode_file_md5.clear();
-+                plate->is_sliced_valid = false;
-+                plate->slice_filaments_info.clear();
-+                plate->gcode_prediction.clear();
-+                plate->gcode_weight.clear();
-+                plate->toolpath_outside = false;
-+                plate->timelapse_warning_code = 0;
-+                plate->warnings.clear();
-+            }
-+            // Each plate's own bed type, not only the project one.
-+            if (plate->config.option("curr_bed_type") != nullptr) {
-+                static const std::pair<BedType, const char*> bed_names[] = {
-+                    {btDefault, "Default Plate"}, {btPC, "Cool Plate"},
-+                    {btEP, "Engineering Plate"}, {btPEI, "High Temp Plate"},
-+                    {btPTE, "Textured PEI Plate"}, {btPCT, "Textured Cool Plate"},
-+                    {btGESP, "Graphic Effect Plate"}, {btSuperTack, "Supertack Plate"},
-+                };
-+                const BedType bed =
-+                    plate->config.opt_enum<BedType>("curr_bed_type");
-+                for (const auto& entry : bed_names) {
-+                    if (entry.first != bed)
-+                        continue;
-+                    const auto mapped =
-+                        multiace::convert_map_bed_type(entry.second);
-+                    if (mapped.second)
-+                        plate->config.set_key_value(
-+                            "curr_bed_type",
-+                            new ConfigOptionEnum<BedType>(
-+                                mapped.first == "Textured PEI Plate" ? btPTE
-+                                                                     : btPEI));
-+                }
-+            }
-+        }
-+        // Wipe tower positions are plate-relative (the plate origin
-+        // is added when slicing): recentering delta only, on every
-+        // entry, never the plate-grid pitch.
-+        if (auto* tower_x =
-+                config_loaded.option<ConfigOptionFloats>("wipe_tower_x"))
-+            for (double& value : tower_x->values)
-+                value += plan.wipe_tower_shift.first;
-+        if (auto* tower_y =
-+                config_loaded.option<ConfigOptionFloats>("wipe_tower_y"))
-+            for (double& value : tower_y->values)
-+                value += plan.wipe_tower_shift.second;
-+        for (auto& entry : model.plates_custom_gcodes) {
-+            auto& gcodes = entry.second.gcodes;
-+            gcodes.erase(std::remove_if(gcodes.begin(), gcodes.end(),
-+                                        [](const CustomGCode::Item& item) {
-+                                            return item.type == CustomGCode::Custom &&
-+                                                   multiace::convert_gcode_is_bambu_only(
-+                                                       item.extra);
-+                                        }),
-+                         gcodes.end());
-+        }
-+    }
-+
-+    summary_out = multiace::convert_summary_fr(plan, file_name);
-+    BOOST_LOG_TRIVIAL(info) << "MultiACE rev17: converted Bambu 3MF "
-+                            << file_name << " (" << plan.source_label
-+                            << ") to " << u1_base->name << ", "
-+                            << plan.warnings_fr.size() << " warning(s)";
-+    return true;
 +}
 +
 +} // namespace
@@ -5607,9 +5152,8 @@ index e8894df..8cd2e63 100644
 +                progress_label->SetLabel(wxString::Format(
 +                    wxString::FromUTF8(
 +                        "Envoyé sans imprimer : « %s » en attente "
-+                        "dans Print Hub et dans les fichiers de "
-+                        "l'imprimante (même fichier préparé, "
-+                        "lance depuis l'un ou l'autre).  100 %%"),
++                        "dans la file MultiACE (Print Hub), "
++                        "visible aussi sur l'imprimante.  100 %%"),
 +                    wxString::FromUTF8(upload_name)));
 +                progress_label->Wrap(std::max(FromDIP(320),
 +                    dlg.GetSize().GetWidth() - FromDIP(36)));
@@ -5845,7 +5389,7 @@ index e8894df..8cd2e63 100644
  {
      // Force load ams list
      auto obj = wxGetApp().getDeviceManager()->get_selected_machine();
-@@ -9291,6 +12591,24 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
+@@ -9291,6 +12136,24 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
  }
  void Sidebar::show_sync_filament_dialog()
  {
@@ -5870,81 +5414,7 @@ index e8894df..8cd2e63 100644
      if (!wxGetApp().plater())
          return;
  
-@@ -11634,6 +14952,10 @@ void read_binary_stl(const std::string& filename, std::string& model_id, std::st
- std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_files, LoadStrategy strategy, bool ask_multi)
- {
-     std::vector<size_t> empty_result;
-+    // SnapMultiACE rev17: Bambu -> U1 conversion summary, shown once
-+    // the converted project is on the plate (see end of load_files).
-+    std::string multiace_convert_summary;
-+    std::string multiace_convert_stem;
-     bool dlg_cont = true;
-     bool is_user_cancel = false;
-     bool translate_old = false;
-@@ -11783,6 +15105,25 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
- 
-                     handle_newer_3mf_schema(q, config_loaded);
- 
-+                    // SnapMultiACE rev17: MakerWorld / Bambu 3MF opened
-+                    // as a project is converted to the Snapmaker U1 in
-+                    // memory (objects/plates/paint/compatible settings
-+                    // kept, U1 printer profile, incompatible settings
-+                    // reset + reported). Geometry-only import onto an
-+                    // existing project is left to the stock path.
-+                    if (load_config) {
-+                        std::string convert_summary;
-+                        if (multiace_convert_bambu_3mf(config_loaded, model,
-+                                                       plate_data, project_presets,
-+                                                       filename.string(),
-+                                                       convert_summary)) {
-+                            multiace_convert_summary = convert_summary;
-+                            multiace_convert_stem = path.stem().string();
-+                        } else if (!convert_summary.empty()) {
-+                            multiace_convert_summary = convert_summary;
-+                        }
-+                    }
-+
-                     auto imported_string_count = [&config_loaded](const char *key) -> size_t {
-                         if (const auto *opt = config_loaded.option<ConfigOptionStrings>(key))
-                             return opt->values.size();
-@@ -12716,6 +16057,36 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
-             if (msg.ShowModal() == wxID_YES) {}
-         }
-     }
-+    // SnapMultiACE rev17: conversion summary after the project is on
-+    // the plate. Deferred so load_project's own set_project_filename
-+    // runs first: renaming to "<name> - U1" then wins, and a later
-+    // Save writes a new file, never the Bambu original. The Sync
-+    // button opens the existing MultiACE Sync window (ACE lanes of
-+    // the installation; cancelling it keeps the project colors).
-+    if (!multiace_convert_summary.empty() && !obj_idxs.empty()) {
-+        const std::string summary = multiace_convert_summary;
-+        const std::string stem = multiace_convert_stem;
-+        wxWeakRef<Plater> weak_q(q);
-+        wxTheApp->CallAfter([this, weak_q, summary, stem]() {
-+            Plater* plater = weak_q.get();
-+            if (plater == nullptr)
-+                return;
-+            if (!stem.empty())
-+                set_project_name(wxString::FromUTF8(stem + " - U1"));
-+            if (stem.empty()) {
-+                show_info(plater, wxString::FromUTF8(summary),
-+                          wxString::FromUTF8("Conversion Snapmaker U1"));
-+                return;
-+            }
-+            MessageDialog dlg(plater, wxString::FromUTF8(summary),
-+                              wxString::FromUTF8("Conversion Snapmaker U1"),
-+                              wxYES | wxNO | wxICON_INFORMATION);
-+            dlg.SetButtonLabel(wxID_YES, wxString::FromUTF8("MultiACE Sync"));
-+            dlg.SetButtonLabel(wxID_NO, wxString::FromUTF8("Plus tard"));
-+            if (dlg.ShowModal() == wxID_YES)
-+                plater->sidebar().multiace_sync_dialog();
-+        });
-+    }
-     return obj_idxs;
- }
- 
-@@ -15838,6 +19209,20 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
+@@ -15838,6 +18701,20 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
      }
  
      PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
@@ -5965,7 +5435,7 @@ index e8894df..8cd2e63 100644
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
-@@ -15963,6 +19348,26 @@ void Plater::priv::on_action_print_all(SimpleEvent&)
+@@ -15963,6 +18840,26 @@ void Plater::priv::on_action_print_all(SimpleEvent&)
      }
  
      PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
@@ -5992,7 +5462,7 @@ index e8894df..8cd2e63 100644
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
-@@ -15988,6 +19393,27 @@ void Plater::priv::on_action_send_gcode(SimpleEvent&)
+@@ -15988,6 +18885,27 @@ void Plater::priv::on_action_send_gcode(SimpleEvent&)
  {
      if (q != nullptr) {
          BOOST_LOG_TRIVIAL(debug) << __FUNCTION__ << ":received export gcode event\n" ;
@@ -6020,36 +5490,6 @@ index e8894df..8cd2e63 100644
          q->send_gcode_legacy();
      }
  }
-@@ -17862,7 +21288,12 @@ void Plater::load_project(wxString const& filename2,
-     } else if (originfile != "-") {
-         strategy = strategy | LoadStrategy::Restore;
-     } else {
--        switch (determine_load_type(filename.ToStdString())) {
-+        // SnapMultiACE rev17: opening a MakerWorld / Bambu project
-+        // always loads it as a project (U1 conversion), whatever
-+        // the geometry/project preference says.
-+        switch (multiace_peek_bambu_3mf(into_u8(filename))
-+                    ? LoadType::OpenProject
-+                    : determine_load_type(filename.ToStdString())) {
-             case LoadType::OpenProject: break; // Do nothing
-             case LoadType::LoadGeometry:; strategy = LoadStrategy::LoadModel; break;
-             default: return; // User cancelled
-@@ -20052,7 +23483,14 @@ bool Plater::open_3mf_file(const fs::path &file_path)
- 
-     bool not_empty_plate = !model().objects.empty();
-     bool load_setting_ask_when_relevant = wxGetApp().app_config->get(SETTING_PROJECT_LOAD_BEHAVIOUR) == OPTION_PROJECT_LOAD_BEHAVIOUR_ASK_WHEN_RELEVANT;
--    LoadType load_type = determine_load_type(filename, (not_empty_plate && load_setting_ask_when_relevant) ? OPTION_PROJECT_LOAD_BEHAVIOUR_ALWAYS_ASK : "");
-+    // SnapMultiACE rev17: a MakerWorld / Bambu project dropped on
-+    // the plate (or added) always opens as a project so it is
-+    // converted to the U1; the stock dialog preselects
-+    // geometry-only on a non-empty plate, which would skip the
-+    // conversion. Geometry-only stays in File > Import.
-+    LoadType load_type = multiace_peek_bambu_3mf(file_path.string())
-+        ? LoadType::OpenProject
-+        : determine_load_type(filename, (not_empty_plate && load_setting_ask_when_relevant) ? OPTION_PROJECT_LOAD_BEHAVIOUR_ALWAYS_ASK : "");
- 
-     if (load_type == LoadType::Unknown) return false;
- 
 diff --git a/src/slic3r/GUI/Plater.hpp b/src/slic3r/GUI/Plater.hpp
 index 68d72ec..2cd4a45 100644
 --- a/src/slic3r/GUI/Plater.hpp
