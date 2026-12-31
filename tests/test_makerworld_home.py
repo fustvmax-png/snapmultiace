@@ -24,7 +24,7 @@ def check(cond, msg):
 
 
 # --- Identity / base rev20 kept ---
-check("kCurrentRev = 33" in update, "kCurrentRev 33")
+check("kCurrentRev = 34" in update, "kCurrentRev 34")
 check("post_body_set" in patch, "rev20 dryer transport fix kept")
 check((ROOT / "overlay/src/libslic3r/MultiAceConvert3mf.hpp").exists(),
       "rev20 converter kept")
@@ -397,4 +397,20 @@ for needle in ["add_DownloadStarting",
                "multiace_tab_action",
                "load_project(from_path(target))"]:
     check(needle in patch, f"rev33 kept layer missing {needle}")
-print("makerworld home rev33 static checks OK")
+# --- Rev34: arrow menu of "Ouvrir dans Bambu Studio" ---
+# The retrieve script opens the small arrow menu beside the
+# green Bambu Studio button and clicks "Telecharger en 3MF"
+# itself; the button itself and the STL item are never
+# clicked; converter / Prepare path unchanged (rev32/rev33).
+for needle in ["findBambu", "findToggle", "find3mf",
+               "aria-haspopup", "elementFromPoint",
+               "waitMenu(40)", "bambu studio", "3mf",
+               "Télécharger en 3MF"]:
+    check(needle in header, f"rev34 menu click missing {needle}")
+check("main.click" not in header,
+      "rev34 must never click the Bambu Studio button itself")
+check(header.index("var direct=find3mf()")
+      < header.index("var main=findBambu()")
+      < header.index("toggle.click()"),
+      "rev34 order: direct 3MF, then menu, then fallback")
+print("makerworld home rev34 static checks OK")

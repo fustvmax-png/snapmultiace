@@ -116,6 +116,22 @@
 // browser + Downloads watcher + latest-download button) are
 // removed: navigation is the site's own, a file downloaded
 // by hand can still be dragged in and is converted the same.
+// Rev34 (real MakerWorld page: the model download is NOT a
+// visible "Telecharger" button; the green button says
+// "Ouvrir dans Bambu Studio" / "Open in Bambu Studio" and
+// "Telecharger en 3MF" / "Download 3MF" hides in the small
+// arrow menu beside it, next to "Telecharger en STL", so the
+// rev33 script found no visible download control): the
+// retrieve script now does the user's own two clicks by
+// itself -- open that arrow menu (never the Bambu Studio
+// button itself, which would hand the model to Bambu
+// Studio), then click the 3MF menu item (never the STL one)
+// as soon as it shows. Everything after that click is the
+// rev29/rev22 retrieval and the rev32 converter, settings
+// kept as they are, model opened converted on the Prepare
+// plate. Still no cookie read, no unofficial API, no
+// endpoint guessed: only the site's own controls are clicked,
+// in the page session.
 #include <algorithm>
 #include <cctype>
 #include <string>
@@ -950,12 +966,14 @@ inline std::string makerworld_page_fetch_message(
 {
     if (detail == "native-not-found")
         return "MakerWorld n'a pas de bouton de "
-               "téléchargement sur cette page (connexion "
-               "demandée, ou page du site changée) : rien n'a "
-               "été ouvert. Connecte-toi sur la page si tu le "
-               "souhaites, puis réessaie, ou télécharge le "
-               "fichier toi-même et glisse le .3mf dans "
-               "SnapMultiACE.";
+               "téléchargement sur cette page : le menu "
+               "« Télécharger en 3MF » à côté de « Ouvrir "
+               "dans Bambu Studio » n'a pas été trouvé "
+               "(connexion demandée, ou page du site "
+               "changée), rien n'a été ouvert. Connecte-toi "
+               "sur la page si tu le souhaites, puis "
+               "réessaie, ou télécharge le fichier toi-même "
+               "et glisse le .3mf dans SnapMultiACE.";
     if (detail == "401" || detail == "403")
         return makerworld_download_message(
             MakerWorldDownload::LoginRequired, 403);
@@ -1540,7 +1558,11 @@ inline bool makerworld_progress_should_show(
            kMakerWorldProgressMinIntervalMs;
 }
 
-// --- Rev33: native retrieve button ------------------------------
+// --- Rev33/rev34: native retrieve button ------------------------
+// (rev34: the arrow menu of "Ouvrir dans Bambu Studio" is
+// opened and its "Telecharger en 3MF" item clicked, see the
+// header comment; the button itself and the STL item are
+// never clicked.)
 //
 // The one button above the MakerWorld page. It does not call
 // any API and does not guess an endpoint: it asks the model
@@ -1574,48 +1596,138 @@ inline bool makerworld_is_model_page(const std::string& url)
            std::isdigit(static_cast<unsigned char>(path[id]));
 }
 
-// Script run on the model page only: click the site's own
-// download control. Preference: a visible link to the
-// profile file endpoint ("/instance/.../f3mf|download|file"),
-// then the visible button/link whose label is the download
-// action (FR/EN, shortest label wins, app-download labels
-// excluded). No cookie, no form, no credential is read; the
-// click is the site's own, in its own session. Nothing found
-// = refusal sentinel "native-not-found", said plainly.
+// Script run on the model page only (rev34): the site's own
+// download is a two-step menu, not a visible button. Order:
+//  1. a visible "Telecharger en 3MF" / "Download 3MF" control
+//     already on the page (menu already open, or the green
+//     button itself set to download) is clicked directly;
+//  2. else the small arrow beside "Ouvrir dans Bambu Studio"
+//     / "Open in Bambu Studio" is clicked -- the toggle is
+//     found by aria-haspopup in the button's container, by a
+//     small clickable immediately right of the button on the
+//     same row, or by the chevron inside the button's right
+//     edge -- and the 3MF menu item is clicked as soon as it
+//     becomes visible (polled ~6 s, menu animation included).
+//     The Bambu Studio button itself is NEVER clicked (it
+//     would hand the model to Bambu Studio) and the STL/CAD
+//     item is never clicked (geometry only, creator settings
+//     lost);
+//  3. else the rev33 fallbacks: a visible profile file link
+//     ("/instance/.../f3mf|download|file"), then a visible
+//     generic Telecharger/Download control (app and STL
+//     labels excluded).
+// No cookie, no form, no credential is read; the clicks are
+// the site's own, in its own session. Nothing found, or a
+// menu with no 3MF item, = refusal sentinel
+// "native-not-found", said plainly.
 inline std::string makerworld_native_retrieve_script()
 {
     return "(function(){function fail(kind){window.location.href="
            "'https://makerworld.com/?snapmultiace_dl_error='"
            "+encodeURIComponent(kind);}"
-           "try{function vis(e){var r=e.getBoundingClientRect();"
+           "try{function vis(e){if(!e)return false;"
+           "var r=e.getBoundingClientRect();"
            "var s=window.getComputedStyle(e);"
            "return r.width>0&&r.height>0&&"
-           "s.display!=='none'&&s.visibility!=='hidden';}"
+           "s.display!=='none'&&s.visibility!=='hidden'&&"
+           "s.opacity!=='0';}"
+           "function txt(e){var a='';"
+           "if(e.getAttribute)a=(e.getAttribute('aria-label')||'')"
+           "+' '+(e.getAttribute('title')||'');"
+           "return ((e.innerText||e.textContent||'')+' '+a)"
+           ".trim().toLowerCase().replace(/\\s+/g,' ');}"
+           "function isDl(t){return t.indexOf('télécharger')>=0||"
+           "t.indexOf('telecharger')>=0||"
+           "t.indexOf('download')>=0;}"
+           "function bad(t){return t.indexOf('stl')>=0||"
+           "t.indexOf('cad')>=0||"
+           "t.indexOf('application')>=0||"
+           "t.indexOf('app store')>=0||"
+           "t.indexOf('google play')>=0;}"
+           "var SEL='button,a,[role=button],[role=menuitem],"
+           "[role=option]';"
+           "function find3mf(){var els="
+           "document.querySelectorAll(SEL);var best=null;"
+           "for(var i=0;i<els.length;i++){if(!vis(els[i]))continue;"
+           "var t=txt(els[i]);"
+           "if(t.length===0||t.length>60)continue;"
+           "if(isDl(t)&&t.indexOf('3mf')>=0&&!bad(t)){"
+           "if(!best||t.length<best.t.length)"
+           "best={e:els[i],t:t};}}"
+           "return best?best.e:null;}"
+           "function findBambu(){var els="
+           "document.querySelectorAll(SEL);var best=null;"
+           "for(var i=0;i<els.length;i++){if(!vis(els[i]))continue;"
+           "var t=txt(els[i]);"
+           "if(t.length===0||t.length>60)continue;"
+           "if(t.indexOf('bambu studio')>=0&&"
+           "(t.indexOf('ouvrir')>=0||t.indexOf('open')>=0)){"
+           "if(!best||t.length<best.t.length)"
+           "best={e:els[i],t:t};}}"
+           "return best?best.e:null;}"
+           "function findToggle(main){"
+           "var mr=main.getBoundingClientRect();var geo=null;"
+           "function consider(c){"
+           "if(!c||c===main||c.contains(main)||!vis(c))return null;"
+           "var t=txt(c);"
+           "if(t.indexOf('bambu studio')>=0||isDl(t))return null;"
+           "var r=c.getBoundingClientRect();"
+           "var sameRow=r.top<mr.bottom&&r.bottom>mr.top;"
+           "if(!sameRow)return null;"
+           "var hp=c.getAttribute&&"
+           "c.getAttribute('aria-haspopup');"
+           "if(hp&&hp!=='false')return c;"
+           "if(r.left>=mr.right-8&&r.left<mr.right+120&&"
+           "r.width<=90&&r.width>0){"
+           "var d=Math.abs(r.left-mr.right);"
+           "if(!geo||d<geo.d)geo={e:c,d:d};}"
+           "return null;}"
+           "var node=main;"
+           "for(var up=0;up<5&&node;up++){"
+           "node=node.parentElement;if(!node)break;"
+           "var cands=node.querySelectorAll("
+           "'button,[role=button],[aria-haspopup]');"
+           "for(var i=0;i<cands.length;i++){"
+           "var hit=consider(cands[i]);if(hit)return hit;}}"
+           "var all=document.querySelectorAll(SEL);"
+           "for(var j=0;j<all.length;j++){"
+           "var hit2=consider(all[j]);if(hit2)return hit2;}"
+           "return geo?geo.e:null;}"
+           "function fallback(){"
            "var links=document.querySelectorAll('a[href]');"
            "for(var i=0;i<links.length;i++){"
            "var href=(links[i].getAttribute('href')||'')"
            ".toLowerCase();"
            "if(vis(links[i])&&href.indexOf('/instance/')>=0&&"
+           "href.indexOf('stl')<0&&"
            "(href.indexOf('f3mf')>=0||"
            "href.indexOf('/download')>=0||"
            "href.indexOf('/file')>=0)){links[i].click();return;}}"
-           "var els=document.querySelectorAll("
-           "'button,a,[role=button]');var best=null;"
+           "var els=document.querySelectorAll(SEL);var best=null;"
            "for(var j=0;j<els.length;j++){if(!vis(els[j]))continue;"
-           "var t=(els[j].innerText||els[j].textContent||'')"
-           ".trim().toLowerCase();"
+           "var t=txt(els[j]);"
            "if(t.length===0||t.length>40)continue;"
-           "if(t.indexOf('application')>=0||"
-           "t.indexOf('bambu studio')>=0||"
-           "t.indexOf('app store')>=0||"
-           "t.indexOf('google play')>=0)continue;"
-           "if(t.indexOf('télécharger')>=0||"
-           "t.indexOf('telecharger')>=0||"
-           "t.indexOf('download')>=0){"
+           "if(t.indexOf('bambu studio')>=0||bad(t))continue;"
+           "if(isDl(t)){"
            "if(!best||t.length<best.t.length)"
            "best={e:els[j],t:t};}}"
            "if(best){best.e.click();return;}"
-           "fail('native-not-found');"
+           "fail('native-not-found');}"
+           "function waitMenu(tries){var item=find3mf();"
+           "if(item){item.click();return;}"
+           "if(tries<=0){fallback();return;}"
+           "setTimeout(function(){waitMenu(tries-1);},150);}"
+           "var direct=find3mf();"
+           "if(direct){direct.click();return;}"
+           "var main=findBambu();"
+           "if(main){var toggle=findToggle(main);"
+           "if(toggle){toggle.click();waitMenu(40);return;}"
+           "var mr=main.getBoundingClientRect();"
+           "var el=document.elementFromPoint("
+           "mr.right-14,mr.top+mr.height/2);"
+           "if(el&&el!==main&&main.contains(el)){"
+           "el.click();waitMenu(40);return;}}"
+           "fallback();"
            "}catch(e){fail('native-not-found');}})();";
 }
 
@@ -1635,12 +1747,14 @@ inline std::string makerworld_retrieve_not_model_message()
 inline std::string makerworld_retrieve_no_start_message()
 {
     return "MakerWorld n'a pas démarré le téléchargement : "
-           "si la page affiche un choix de profil, choisis-le "
-           "dans la page ; si elle demande une connexion, "
-           "connecte-toi sur la page si tu le souhaites ; "
-           "sinon réessaie, ou télécharge le fichier toi-même "
-           "et glisse le .3mf dans SnapMultiACE, il sera "
-           "converti pour la U1.";
+           "si le menu à côté de « Ouvrir dans Bambu Studio » "
+           "est ouvert, touche « Télécharger en 3MF » dans "
+           "la page ; si la page affiche un choix de profil, "
+           "choisis-le dans la page ; si elle demande une "
+           "connexion, connecte-toi sur la page si tu le "
+           "souhaites ; sinon réessaie, ou télécharge le "
+           "fichier toi-même et glisse le .3mf dans "
+           "SnapMultiACE, il sera converti pour la U1.";
 }
 
 // Hint shown once the page is up: the one native button is

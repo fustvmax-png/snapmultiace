@@ -660,18 +660,32 @@ int main()
     assert(!makerworld_is_model_page(
         "http://makerworld.com/fr/models/123-loup"));
     assert(!makerworld_is_model_page("about:blank"));
-    // The script clicks the site's own download control
-    // (profile file link first, then the FR/EN download
-    // label, app labels excluded) and reports the refusal
-    // sentinel when there is none. No cookie is read.
+    // Rev34: the script does the user's two clicks itself --
+    // arrow menu beside "Ouvrir dans Bambu Studio" / "Open in
+    // Bambu Studio", then "Telecharger en 3MF" / "Download
+    // 3MF" when it shows (polled), STL/CAD and app labels
+    // excluded, rev33 fallbacks kept -- and reports the
+    // refusal sentinel when there is none. The Bambu Studio
+    // button itself is never clicked. No cookie is read.
     {
         const std::string script =
             makerworld_native_retrieve_script();
         for (const char* needle :
-             {"/instance/", "f3mf", "télécharger", "download",
-              "application", "bambu studio", ".click()",
-              "native-not-found", "snapmultiace_dl_error="})
+             {"ouvrir", "open", "bambu studio", "3mf",
+              "télécharger", "telecharger", "download",
+              "aria-haspopup", "elementFromPoint", "setTimeout",
+              "waitMenu(40)", "findToggle", "find3mf",
+              "/instance/", "f3mf", "application", "stl",
+              ".click()", "native-not-found",
+              "snapmultiace_dl_error="})
             assert(script.find(needle) != std::string::npos);
+        // Direct 3MF first, menu second, fallback last.
+        assert(script.find("var direct=find3mf()") <
+               script.find("var main=findBambu()"));
+        assert(script.find("toggle.click()") <
+               script.rfind("fallback();"));
+        // Never the Bambu Studio button itself.
+        assert(script.find("main.click") == std::string::npos);
         assert(script.find("document.cookie") ==
                std::string::npos);
         assert(script.find("api/v1") == std::string::npos);
@@ -689,6 +703,10 @@ int main()
     assert(makerworld_page_fetch_message("native-not-found")
                .find("pas de bouton de téléchargement") !=
            std::string::npos);
+    assert(makerworld_page_fetch_message("native-not-found")
+               .find("Télécharger en 3MF") != std::string::npos);
+    assert(makerworld_retrieve_no_start_message()
+               .find("Télécharger en 3MF") != std::string::npos);
     assert(!makerworld_page_fetch_fallback("native-not-found"));
     // --- Rev31: site health, said plainly -------------------
     assert(makerworld_site_health(
@@ -777,6 +795,6 @@ int main()
             health));
     }
 
-    std::cout << "makerworld rev33 simulation OK\n";
+    std::cout << "makerworld rev34 simulation OK\n";
     return 0;
 }

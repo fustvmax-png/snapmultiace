@@ -2022,3 +2022,67 @@ identique).
   Accueil ni navigateur ; onglet MultiACE toujours affiché
   après. Tant que ce test n'est pas fait : préparé et testé
   hors ligne, pas « réglé ».
+
+## Rev34 — MakerWorld : menu « Télécharger en 3MF » cliqué automatiquement (2026-12-31)
+
+Base **rev33 complète**, **rien compilé (slicer), rien publié** :
+zip de test seulement, compilation après feu vert de Fabrice.
+`kCurrentRev = 34`. Page réelle MakerWorld : le téléchargement
+du modèle n'est pas un bouton « Télécharger » visible, le
+bouton vert dit « Ouvrir dans Bambu Studio » et
+« Télécharger en 3MF » est caché dans le menu de la petite
+flèche à côté (avec « Télécharger en STL »), donc le script
+rev33 ne trouvait aucun bouton. Convertisseur rev32/rev33
+strictement inchangé (audit diff rev33 → rev34 : seuls
+MakerWorld, l'identité de rev et les tests diffèrent ;
+`multiace.patch` et `MultiAceConvert3mf.hpp` identiques).
+
+- **La touche « Récupérer ce modèle sur le plateau » fait
+  les deux clics toute seule** : elle ouvre le menu de la
+  petite flèche à côté de « Ouvrir dans Bambu Studio »
+  (flèche trouvée par `aria-haspopup`, par la petite touche
+  juste à droite du bouton sur la même ligne, ou par le
+  chevron dans le bord droit du bouton), puis clique
+  « Télécharger en 3MF » / « Download 3MF » dès qu'il
+  apparaît (attente jusqu'à ~6 s, animation du menu
+  comprise). Si « Télécharger en 3MF » est déjà visible
+  (menu déjà ouvert, ou bouton vert réglé sur télécharger),
+  clic direct. **Le bouton « Ouvrir dans Bambu Studio »
+  lui-même n'est jamais cliqué** (il enverrait le modèle
+  dans Bambu Studio) et **« Télécharger en STL » n'est
+  jamais cliqué** (géométrie seule, réglages du créateur
+  perdus).
+- **Ensuite inchangé** : gestionnaire natif rev29 /
+  interception rev22 récupèrent le fichier, ouvert converti
+  sur le plateau **Préparer**, réglages du créateur gardés
+  tels quels (convertisseur rev32). Replis rev33 gardés
+  (lien fichier du profil, bouton Télécharger générique),
+  aucun cookie lu, aucune API non officielle, aucun
+  endpoint deviné : seuls les contrôles du site sont
+  cliqués, dans la session de la page. Menu sans 3MF ou
+  rien trouvé : message clair qui nomme le menu, rien
+  ouvert au hasard ; rien démarré sous 25 s : message clair
+  dit aussi de toucher « Télécharger en 3MF » si le menu
+  est ouvert.
+- **Tests** : `test_multiace_makerworld.cpp` rev34 (script :
+  ouvrir/open + bambu studio + 3MF, ordre direct → menu →
+  repli, `main.click` absent, messages menu) +
+  `test_makerworld_home.py` rev34 + mise à jour rev34.
+  Harnais JS sur fausse page MakerWorld (node) : menu fermé
+  FR → flèche puis 3MF, bouton Bambu et STL non cliqués ;
+  menu ouvert EN → 3MF direct ; bouton vert 3MF direct ;
+  rien sur la page → message clair ; menu STL seul → STL
+  jamais cliqué, message clair ; chevron dans le bouton et
+  `aria-haspopup` OK. Suite hors ligne : 5 Python verts,
+  14 C++ verts, `git apply --check` OK sur source propre
+  v2.4.3.
+- **À prouver en vrai, après feu vert de compilation** :
+  MakerWorld → ouvrir un modèle → « Récupérer ce modèle
+  sur le plateau » → le menu s'ouvre tout seul,
+  « Télécharger en 3MF » se clique tout seul, fichier
+  récupéré, modèle converti sur le plateau Préparer,
+  hauteur/réglages du créateur identiques, Bambu Studio ne
+  s'ouvre pas ; hors page modèle : message clair, rien
+  attrapé ; onglet MultiACE toujours affiché après. Tant
+  que ce test n'est pas fait : préparé et testé hors ligne,
+  pas « réglé ».
