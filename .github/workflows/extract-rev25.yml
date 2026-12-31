@@ -20,9 +20,19 @@ jobs:
           set -euo pipefail
           test -f snapmaker-durable-step3-rev25-build-repo.zip
           echo "4eebcfafcc9f174d4c65d7e89b2c067469b979688b57740aa90f8ce969f30f96  snapmaker-durable-step3-rev25-build-repo.zip" | sha256sum -c -
-          unzip -q -o snapmaker-durable-step3-rev25-build-repo.zip
-          test -f VERSION.txt
-          cp .github/workflows/build-windows.yml build-windows-rev25.txt
+          mkdir -p /tmp/rev25
+          unzip -q -o snapmaker-durable-step3-rev25-build-repo.zip -d /tmp/rev25
+          find /tmp/rev25 -maxdepth 2 | sort | head -200
+          SRC=/tmp/rev25
+          if [ ! -f "$SRC/VERSION.txt" ]; then
+            V=$(find /tmp/rev25 -maxdepth 3 -name VERSION.txt | head -1)
+            test -n "$V"
+            SRC=$(dirname "$V")
+          fi
+          echo "SRC=$SRC"
+          cat "$SRC/VERSION.txt"
+          cp -a "$SRC/." .
+          if [ -f "$SRC/.github/workflows/build-windows.yml" ]; then cp "$SRC/.github/workflows/build-windows.yml" build-windows-rev25.txt; fi
           git checkout HEAD -- .github/workflows
           git clean -fd .github/workflows
           rm -f snapmaker-durable-step3-rev25-build-repo.zip
