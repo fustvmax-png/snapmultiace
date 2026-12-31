@@ -1,0 +1,55 @@
+name: Extract rev30 sources (test branch)
+
+on:
+  push:
+    branches:
+      - test-snapmaker-durable-etape3-20261229
+    paths:
+      - ".github/workflows/extract-rev30.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+      - name: Verify and extract rev30 archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP="snapmaker-durable-step3-rev30-build-repo.zip"
+          EXPECTED="6ee920e5f19c8336ef021fca555b234ea945e31d6d4ad8f54aa3550ca48ed607"
+          test -f "$ZIP"
+          echo "$EXPECTED  $ZIP" | sha256sum -c -
+          rm -rf /tmp/rev30
+          mkdir -p /tmp/rev30
+          unzip -q "$ZIP" -d /tmp/rev30
+          echo "Extracted top-level entries:"
+          find /tmp/rev30 -maxdepth 2 -print | sort | head -n 100
+          if [ -f /tmp/rev30/.github/workflows/build-windows.yml ]; then
+            cp /tmp/rev30/.github/workflows/build-windows.yml build-windows-rev30.txt
+          fi
+          rsync -a --delete \
+            --exclude ".git/" \
+            --exclude "$ZIP" \
+            --exclude ".github/workflows/extract-*.yml" \
+            --exclude ".github/workflows/recover-*.yml" \
+            --exclude ".github/workflows/build-windows.yml" \
+            --exclude "build-windows-rev30.txt" \
+            /tmp/rev30/ ./
+          rm -f "$ZIP"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          git commit -m "test: extract rev30 sources"
+          git push origin "HEAD:${{ github.ref_name }}"
