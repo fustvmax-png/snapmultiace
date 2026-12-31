@@ -5,6 +5,7 @@ on:
     branches: [test-snapmaker-durable-etape3-20261229]
     paths:
       - snapmaker-durable-step3-rev25-build-repo.zip
+      - .github/workflows/extract-rev25.yml
 permissions:
   contents: write
 jobs:
