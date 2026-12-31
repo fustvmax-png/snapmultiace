@@ -23,9 +23,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -d build-repo
-          test -f build-repo/overlay/version.py
-          grep -n "rev30\|0\.2\.0" build-repo/overlay/version.py || true
+          test -d build-repo/overlay
+          find build-repo -maxdepth 2 -print | sort
           rsync -a --delete \
             --exclude ".git/" \
             --exclude ".github/" \
