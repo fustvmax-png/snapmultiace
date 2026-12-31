@@ -36,9 +36,12 @@ jobs:
           ls -la "$SRC"
           cp -a "$SRC"/. .
           if [ -f overlay/.github/workflows/build-windows.yml ]; then
-            mkdir -p .github/workflows
-            cp -f overlay/.github/workflows/build-windows.yml .github/workflows/build-windows.yml
+            cp -f overlay/.github/workflows/build-windows.yml build-windows-rev21.txt
           fi
+          git checkout HEAD -- .github/workflows || true
+          for f in .github/workflows/*; do
+            git ls-files --error-unmatch "$f" >/dev/null 2>&1 || rm -f "$f"
+          done
           rm -f snapmaker-durable-step3-rev21-build-repo.zip
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
