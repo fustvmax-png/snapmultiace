@@ -24,7 +24,7 @@ def check(cond, msg):
 
 
 # --- Identity / base rev20 kept ---
-check("kCurrentRev = 25" in update, "kCurrentRev 25")
+check("kCurrentRev = 27" in update, "kCurrentRev 27")
 check("post_body_set" in patch, "rev20 dryer transport fix kept")
 check((ROOT / "overlay/src/libslic3r/MultiAceConvert3mf.hpp").exists(),
       "rev20 converter kept")
@@ -50,8 +50,9 @@ check("m_makerworld_view = wxWebView::New()" in patch,
 for line in added:
     if "m_makerworld_view = new PrinterWebView" in line:
         check(False, "MakerWorld must not use PrinterWebView bridge")
-check("CanGoBack" in patch and "CanGoForward" in patch
-      and "Reload()" in patch, "back/forward/reload navigation")
+check("Reload()" in patch and "begin_back()" in patch
+      and "begin_forward()" in patch,
+      "back/forward/reload navigation")
 
 # --- Navigation decisions + interception ---
 for needle in ["makerworld_navigation", "InterceptDownload",
@@ -86,11 +87,15 @@ check("glisse le .3mf" in header, "manual fallback in message")
 # Profile endpoint asked by the page itself (its session, cookies
 # never read by us), signed file navigation intercepted after it.
 for needle in ["makerworld_is_profile_endpoint", "RunScript",
-               "credentials:'include'", "snapmultiace_dl_error",
                "makerworld_is_page_fetch_error",
                "m_makerworld_awaiting_file",
                "makerworld_parse_profile_answer"]:
     check(needle in patch, f"rev22 profile fetch missing {needle}")
+# Rev26: the fetch script itself lives in the pure header.
+check("credentials:'include'" in header
+      and "snapmultiace_dl_error" in header
+      and "kMakerWorldStallSeconds = 45" in header,
+      "rev22 profile fetch missing credentials/sentinel")
 for forbidden in ['header("Cookie"', "GetCookies", "document.cookie"]:
     check(forbidden not in patch, f"cookie handling forbidden: {forbidden}")
 # Visible progress, cancel button, stall watchdog, long total
@@ -98,8 +103,7 @@ for forbidden in ['header("Cookie"', "GetCookies", "document.cookie"]:
 for needle in ["on_progress", "makerworld_progress_text",
                "Annuler le téléchargement",
                "multiace_makerworld_cancel",
-               "makerworld_download_stalled",
-               "kMakerWorldStallSeconds",
+               "makerworld_download_timeout",
                "kMakerWorldTotalTimeoutSeconds",
                "m_makerworld_generation"]:
     check(needle in patch, f"rev22 progress/cancel missing {needle}")
@@ -129,11 +133,9 @@ for needle in ["m_makerworld_back_button", "m_makerworld_forward_button",
                "multiace_makerworld_go_home",
                "makerworld_nav_buttons", "MakerWorldHistory",
                "m_makerworld_history.observe",
-               "back_target()", "forward_target()",
-               "makerworld_is_home_url",
                "wxEVT_WEBVIEW_NAVIGATED", "wxEVT_WEBVIEW_LOADED",
                "wxEVT_WEBVIEW_TITLE_CHANGED",
-               "IsShownOnScreen", "nav_timer->Start(500)",
+               "nav_timer->Start(500)",
                "GetCurrentURL"]:
     check(needle in patch, f"rev23 navigation missing {needle}")
 for needle in ["MakerWorldHistory", "makerworld_nav_buttons",
@@ -143,13 +145,83 @@ for needle in ["MakerWorldHistory", "makerworld_nav_buttons",
 # Old always-enabled handlers and the loaded-flag home hack are gone.
 check("m_makerworld_loaded = false;\n+                multiace_show_home_page(true)" not in patch,
       "rev22 home hack gone")
-check("back_button->Disable()" in patch
-      and "forward_button->Disable()" in patch,
-      "back/forward start disabled")
+check("back_button->Disable()" not in patch
+      and "forward_button->Disable()" not in patch,
+      "rev27: buttons never start greyed out")
 # Poll is local only: no network call in the refresh function.
 refresh = patch.split("multiace_makerworld_refresh_nav()")[1].split(
     "multiace_makerworld_go_back()")[0]
 for forbidden in ["LoadURL", "Http", "RunScript"]:
     check(forbidden not in refresh, f"refresh must stay local: {forbidden}")
 
-print("makerworld home rev23 static checks OK")
+# --- Rev26: page-fetch audit, timeouts, navigation fallback ---
+for needle in ["makerworld_page_fetch_script",
+               "makerworld_page_fetch_fallback",
+               "makerworld_page_fetch_message",
+               "multiace_makerworld_fallback_navigation",
+               "m_makerworld_profile_url",
+               "m_makerworld_fallback_tried",
+               "m_makerworld_fallback_navigating",
+               "kMakerWorldPageWatchdogSeconds",
+               "makerworld_download_timeout",
+               "NoAnswer",
+               "timeout-navigation",
+               "réponse attendue sous 20 s"]:
+    check(needle in patch, f"rev26 makerworld missing {needle}")
+for needle in ["makerworld_page_fetch_script",
+               "AbortController",
+               "makerworld_js_string_escape",
+               "kMakerWorldPageFetchTimeoutSeconds = 20",
+               "kMakerWorldFirstByteTimeoutSeconds = 20"]:
+    check(needle in header, f"rev26 pure core missing {needle}")
+# Old inline script + silent 45s page watchdog are gone.
+check("std::string escaped" not in patch, "rev22 inline escaping gone")
+check('"pas de réponse du site"' not in patch,
+      "rev22 vague watchdog detail gone")
+for forbidden in ['header("Cookie"', "GetCookies", "document.cookie"]:
+    check(forbidden not in patch, f"cookie handling forbidden: {forbidden}")
+
+# --- Rev27: buttons really functional, authoritative history ---
+# Native GoBack/GoForward gone (blank/login/query-variant
+# landings desynced the SPA history); explicit LoadURL to the
+# stack target, index moved at click, pending-load protection,
+# always-active buttons with a status message on every click,
+# id-bound poll timer running once MakerWorld was opened.
+for needle in ["begin_back()", "begin_forward()", "begin_home(",
+               "begin_reload(", "observe_loaded",
+               "cancel_pending()", "makerworld_nav_message",
+               "MakerWorldNavAction::NoBack",
+               "MakerWorldNavAction::NoForward",
+               "m_makerworld_nav_status",
+               "refresh_nav(true)",
+               "nav_timer->GetId()",
+               "m_makerworld_loaded)"]:
+    check(needle in patch, f"rev27 navigation missing {needle}")
+for forbidden in ["->GoBack()", "->GoForward()", "CanGoBack()",
+                  "CanGoForward()",
+                  "m_makerworld_page->IsShownOnScreen"]:
+    check(forbidden not in patch,
+          f"rev27 native-history path back: {forbidden}")
+for needle in ["begin_back", "begin_forward", "begin_home",
+               "begin_reload", "observe_loaded", "cancel_pending",
+               "makerworld_nav_message", "MakerWorldNavAction"]:
+    check(needle in header, f"rev27 pure core missing {needle}")
+# Handlers observe the shown URL before deciding, and every
+# handler writes the status line (no silent click).
+for fn in ["multiace_makerworld_go_back()",
+           "multiace_makerworld_go_forward()",
+           "multiace_makerworld_go_home()",
+           "multiace_makerworld_reload()"]:
+    body = patch.split("void MainFrame::" + fn)[1].split(
+        "\n+void MainFrame::")[0]
+    check("multiace_makerworld_refresh_nav()" in body,
+          f"rev27 handler observes first: {fn}")
+    check("makerworld_nav_message" in body,
+          f"rev27 handler status message: {fn}")
+# Download rev26 kept: nav disabled at once when the page
+# fetch starts, progress/cancel/watchdog untouched above.
+check("m_makerworld_awaiting_file = true;\n+        "
+      "multiace_makerworld_refresh_nav();" in patch,
+      "rev27 nav disabled immediately during page fetch")
+
+print("makerworld home rev27 static checks OK")

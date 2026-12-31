@@ -198,7 +198,19 @@ def main():
         assert f"reset_if({key}" not in header, key
     print("static: foreign peek/convert + Prusa injection in patch, "
           "no Sync proposal, filaments never reset")
-    print("rev25 convert paths simulation OK")
+    # Rev26: invalid sentinel values normalized, GUI wired in
+    # project config + embedded preset + plate config.
+    for needle in ("prime_tower_brim_width", "solid_infill_filament",
+                   "sparse_infill_filament", "wall_filament",
+                   "tree_support_wall_count",
+                   "convert_normalize_invalid_value",
+                   "plan.normalized_values"):
+        assert needle in patch, f"patch missing {needle}"
+        assert needle in header, f"header missing {needle}"
+    assert patch.count("convert_normalize_invalid_value") >= 2
+    print("static: rev26 invalid values normalized in project, "
+          "embedded preset and plate configs")
+    print("rev26 convert paths simulation OK")
 
 
 if __name__ == "__main__":

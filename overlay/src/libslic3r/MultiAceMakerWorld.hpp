@@ -34,6 +34,18 @@
 // polls the current URL lightly while the page is shown and
 // feeds MakerWorldHistory below; native GoBack/GoForward stays
 // first choice, our history is the fallback and the state).
+// Rev26 (download stuck on "connexion au site", nothing after):
+// the in-page fetch is audited and bounded -- proper JS string
+// escaping, an AbortController timeout inside the page, redirect
+// and non-JSON answers handled, error kinds reported instead of
+// raw exception text. A fetch that times out or fails on the
+// network/CORS side falls back ONCE to a plain navigation to
+// the profile endpoint in the web view (the site's own session
+// and redirects, no CORS), whose signed file navigation is
+// intercepted as before; a login refusal never falls back. The
+// direct file fetch gets a short first-byte timeout (20 s) with
+// a clear message, instead of sitting on "connexion au site"
+// until the 45 s stall watchdog.
 #include <algorithm>
 #include <cctype>
 #include <string>
@@ -64,6 +76,16 @@ inline constexpr std::size_t kMakerWorldMaxBytes = 200u * 1024u * 1024u;
 // plainly and cancelled instead of an endless static message
 // (rev21 waited silently up to its 300 s total timeout).
 inline constexpr long long kMakerWorldStallSeconds = 45;
+// Rev26: the in-page profile fetch aborts itself after this
+// long; the GUI watchdog behind it (a few seconds later, in
+// case the script never ran) then starts the navigation
+// fallback instead of leaving a static message.
+inline constexpr long long kMakerWorldPageFetchTimeoutSeconds = 20;
+inline constexpr long long kMakerWorldPageWatchdogSeconds = 25;
+// Rev26: direct file fetch with no first byte at all (the
+// "connexion au site" hang) is stopped and said after this
+// long; once bytes flow, the 45 s stall rule above applies.
+inline constexpr long long kMakerWorldFirstByteTimeoutSeconds = 20;
 // A download that keeps progressing may take this long in total
 // (large multi-plate models); the stall watchdog above is what
 // bounds silence, not this total.
@@ -391,6 +413,7 @@ enum class MakerWorldDownload {
     BlockedBySite, // anti-bot / protection page, not a login wall
     Cancelled,     // user cancelled: nothing saved, nothing opened
     Stalled,       // no byte for kMakerWorldStallSeconds
+    NoAnswer,      // rev26: no first byte, connexion sans réponse
     HttpError,     // other HTTP / network failure
     NotModel,      // answered, but not a model file (html/json/...)
     TooLarge,      // above kMakerWorldMaxBytes
@@ -476,6 +499,13 @@ inline std::string makerworld_download_message(MakerWorldDownload kind,
                "reçue depuis 45 secondes) : il a été arrêté, rien "
                "n'a été ouvert. Vérifie ta connexion, puis "
                "réessaie depuis la page du modèle.";
+    case MakerWorldDownload::NoAnswer:
+        return "MakerWorld : connexion au site sans réponse "
+               "depuis 20 secondes, téléchargement arrêté, rien "
+               "n'a été ouvert. Vérifie ta connexion, puis "
+               "réessaie depuis la page du modèle, ou télécharge "
+               "le fichier toi-même et glisse le .3mf dans "
+               "SnapMultiACE.";
     case MakerWorldDownload::TooLarge:
         return "Ce fichier MakerWorld dépasse 200 Mo : il n'a pas été "
                "téléchargé. Télécharge-le toi-même puis glisse le .3mf "
@@ -627,6 +657,147 @@ inline bool makerworld_download_stalled(long long now_seconds,
            kMakerWorldStallSeconds;
 }
 
+// --- Rev26: page-fetch audit, timeouts, navigation fallback ---
+
+// Which timeout a direct fetch has hit, if any. No first byte
+// yet = the "connexion au site" hang: stopped after
+// kMakerWorldFirstByteTimeoutSeconds from the hop start. Bytes
+// already flowing: the 45 s stall rule from the last byte.
+enum class MakerWorldTimeout { None, NoAnswer, Stalled };
+
+inline MakerWorldTimeout makerworld_download_timeout(
+    long long now_seconds, long long hop_start_seconds,
+    long long last_byte_seconds, bool received_any)
+{
+    if (!received_any)
+        return now_seconds - hop_start_seconds >=
+                       kMakerWorldFirstByteTimeoutSeconds
+                   ? MakerWorldTimeout::NoAnswer
+                   : MakerWorldTimeout::None;
+    return makerworld_download_stalled(now_seconds, last_byte_seconds)
+               ? MakerWorldTimeout::Stalled
+               : MakerWorldTimeout::None;
+}
+
+// Escape a string for a double-quoted JS string literal in the
+// in-page fetch script. The rev22 inline escaping dropped
+// newlines silently and missed control characters; a URL with
+// a quote or backslash could break (or bend) the script.
+inline std::string makerworld_js_string_escape(const std::string& in)
+{
+    std::string out;
+    for (const unsigned char c : in) {
+        switch (c) {
+        case '"':  out += "\\\""; break;
+        case '\\': out += "\\\\"; break;
+        case '\n': out += "\\n"; break;
+        case '\r': out += "\\r"; break;
+        case '\t': out += "\\t"; break;
+        case '<':  out += "\\u003c"; break; // never "</script>"
+        default:
+            if (c < 0x20) {
+                const char* hex = "0123456789abcdef";
+                out += "\\u00";
+                out += hex[c >> 4];
+                out += hex[c & 0xF];
+            } else {
+                out += static_cast<char>(c);
+            }
+        }
+    }
+    return out;
+}
+
+// The in-page profile fetch, built here so it is testable.
+// Audit vs rev22: AbortController timeout (the fetch can no
+// longer hang silently), redirect answers followed to their
+// signed URL when they are not JSON, tolerant JSON shapes
+// (url / data.url / download_url / file_url, https only),
+// error KINDS on the sentinel ("timeout", "reseau", "non-json",
+// "sans-lien", or the HTTP status) instead of raw exception
+// text. Cookies stay in the page session, never read by us.
+inline std::string makerworld_page_fetch_script(const std::string& url)
+{
+    const std::string timeout_ms =
+        std::to_string(kMakerWorldPageFetchTimeoutSeconds * 1000);
+    return "(function(){var u=\"" + makerworld_js_string_escape(url) +
+           "\";var ctl=(typeof AbortController!=='undefined')"
+           "?new AbortController():null;"
+           "var timer=ctl?setTimeout(function(){ctl.abort();}," +
+           timeout_ms +
+           "):0;"
+           "function done(){if(timer)clearTimeout(timer);}"
+           "function fail(kind){done();window.location.href="
+           "'https://makerworld.com/?snapmultiace_dl_error='"
+           "+encodeURIComponent(kind);}"
+           "fetch(u,{credentials:'include',cache:'no-store',"
+           "redirect:'follow',"
+           "headers:{'Accept':'application/json, */*'},"
+           "signal:ctl?ctl.signal:undefined})"
+           ".then(function(r){"
+           "if(!r.ok)throw String(r.status);"
+           "var type=(r.headers.get('content-type')||'')"
+           ".toLowerCase();"
+           "if(type.indexOf('json')<0){"
+           "if(r.redirected&&r.url&&r.url!==u){done();"
+           "window.location.href=r.url;return null;}"
+           "throw 'non-json';}"
+           "return r.json().catch(function(){throw 'non-json';});})"
+           ".then(function(j){if(j===null)return;done();"
+           "var d=(j&&(j.url||j.download_url||j.file_url||"
+           "(j.data&&(j.data.url||j.data.download_url||"
+           "j.data.file_url))))||'';"
+           "if(typeof d!=='string'||d.indexOf('https://')!==0)"
+           "throw 'sans-lien';"
+           "window.location.href=d;})"
+           ".catch(function(e){"
+           "if(e&&e.name==='AbortError')fail('timeout');"
+           "else if(e&&e.name==='TypeError')fail('reseau');"
+           "else fail(String(e&&e.message?e.message:e)"
+           ".slice(0,40));});})();";
+}
+
+// What the GUI should do with a page-fetch refusal sentinel.
+// Timeout / network (CORS included: fetch following a redirect
+// to the signed CDN can fail there while a plain navigation
+// works) / unexpected answer shape fall back ONCE to navigating
+// to the profile endpoint in the web view. A login refusal
+// (401/403) and a plain 404 never fall back: navigating would
+// only lose the model page for the same answer.
+inline bool makerworld_page_fetch_fallback(const std::string& detail)
+{
+    if (detail == "timeout" || detail == "reseau" ||
+        detail == "non-json" || detail == "sans-lien" ||
+        detail == "script-refuse")
+        return true;
+    // Transient server answers: a navigation is a different
+    // transport, worth the one try.
+    return detail == "408" || detail == "429" ||
+           detail.rfind("5", 0) == 0;
+}
+
+// Clear French message for a page-fetch refusal that is shown
+// (no fallback left, or login). Timeout says timeout, plainly.
+inline std::string makerworld_page_fetch_message(
+    const std::string& detail)
+{
+    if (detail == "401" || detail == "403")
+        return makerworld_download_message(
+            MakerWorldDownload::LoginRequired, 403);
+    if (detail == "timeout" || detail == "timeout-navigation")
+        return "MakerWorld n'a pas répondu à temps pour le "
+               "téléchargement (délai dépassé) : rien n'a été "
+               "ouvert. Vérifie ta connexion, puis réessaie "
+               "depuis la page du modèle, ou télécharge le "
+               "fichier toi-même et glisse le .3mf dans "
+               "SnapMultiACE.";
+    return "MakerWorld n'a pas donné le fichier modèle" +
+           (detail.empty() ? std::string() : " (" + detail + ")") +
+           " : rien n'a été ouvert. Réessaie depuis la page du "
+           "modèle, ou télécharge le fichier toi-même et glisse "
+           "le .3mf dans SnapMultiACE.";
+}
+
 // --- Rev23: navigation buttons + SPA history --------------------
 
 // The site home, in any language variant the site itself uses
@@ -680,63 +851,127 @@ inline std::string makerworld_history_key(const std::string& url)
     return key;
 }
 
-// Our own back/forward stack, fed with the URLs the GUI observes
-// (navigation events + light polling of the current URL while
-// the MakerWorld page is shown). MakerWorld is a SPA: most
-// in-site moves are history.pushState, which fire no wxWebView
-// navigation event, so without this the buttons could neither
-// show a truthful state nor fall back when the backend does not
-// expose the SPA entries through CanGoBack. Native
-// GoBack/GoForward remains the first choice in the GUI (it
-// preserves the page state through popstate); this stack only
-// decides the enabled state and provides the fallback target.
+// Rev27: our own back/forward stack is now AUTHORITATIVE for
+// the four buttons. Rev23/rev26 tried the native web-view
+// history first (GoBack/GoForward): in the real build that can
+// land on the initial about:blank, on a sign-in redirect, or
+// on a same-page query variant (search filters), which looks
+// like "Retour does nothing" and then desynchronises this
+// stack (the landed URL was pushed as a brand-new page, losing
+// Avancer). Rev27 navigates explicitly to the target this
+// stack chooses (LoadURL), moves the index at click time, and
+// protects the stack while that load is in flight ("pending"):
+// intermediate redirect URLs seen by polling are ignored, the
+// final loaded URL either confirms the entry or replaces it
+// (redirect / sign-in wall), never pushes a phantom page.
+// Trade-off, deliberate: the target page reloads instead of
+// restoring SPA scroll state -- predictable beats clever.
+// Organic in-site moves (links, SPA pushState) still feed the
+// stack through observe(): navigation events + light polling
+// of the current URL. Only real pages become entries:
+// about:blank, downloads, the rev22 error sentinel and
+// refused/external URLs never do. A same-path query change
+// (replaceState filters/sort) updates the entry instead of
+// creating a phantom Retour step.
 class MakerWorldHistory {
 public:
-    // Observe the URL now shown. Only real pages are kept:
-    // about:blank, downloads, the rev22 error sentinel and
-    // refused/external URLs never become history entries.
+    // Polling observation (also TITLE_CHANGED): while one of
+    // our own button navigations is pending, only the exact
+    // target confirms it; anything else is the old page or an
+    // intermediate redirect and must not move the stack. If
+    // the target never shows up (load silently failed), the
+    // pending state expires after ~20 s of polling and normal
+    // observation resumes, which self-heals the index.
     void observe(const std::string& url)
     {
-        if (url.empty() || url == "about:blank")
-            return;
-        std::string detail;
-        if (makerworld_is_page_fetch_error(url, detail))
-            return;
-        if (makerworld_navigation(url) != MakerWorldNav::AllowPage)
-            return;
-        const std::string key = makerworld_history_key(url);
-        if (m_index >= 0 &&
-            makerworld_history_key(m_entries[m_index]) == key)
-            return; // still on the same page (polling, reload)
-        if (m_index > 0 &&
-            makerworld_history_key(m_entries[m_index - 1]) == key) {
-            --m_index; // native Retour landed on the previous page
+        if (!m_pending.empty()) {
+            if (is_real_page(url) &&
+                makerworld_history_key(url) ==
+                    makerworld_history_key(m_pending)) {
+                confirm_pending(url);
+                return;
+            }
+            if (++m_pending_polls < kPendingPollLimit)
+                return;
+            cancel_pending(); // fall through, observe normally
+        }
+        observe_organic(url);
+    }
+
+    // Final-load observation (NAVIGATED / LOADED): the page
+    // that really landed. During a pending button navigation
+    // it confirms the entry, or replaces it when the site
+    // redirected elsewhere (language, sign-in wall) -- the
+    // stack then holds the page actually shown, no phantom.
+    void observe_loaded(const std::string& url)
+    {
+        if (!m_pending.empty()) {
+            if (is_real_page(url))
+                confirm_pending(url);
+            else
+                cancel_pending(); // blank/download/error landing
             return;
         }
-        if (m_index >= 0 &&
-            m_index + 1 < static_cast<int>(m_entries.size()) &&
-            makerworld_history_key(m_entries[m_index + 1]) == key) {
-            ++m_index; // native Avancer landed on the next page
-            return;
+        observe_organic(url);
+    }
+
+    void cancel_pending()
+    {
+        m_pending.clear();
+        m_pending_polls = 0;
+    }
+    bool pending() const { return !m_pending.empty(); }
+
+    // Button navigations: move the index NOW and return the
+    // exact URL the GUI must LoadURL (empty = nowhere to go,
+    // the GUI says so instead of a dead grey button).
+    std::string begin_back()
+    {
+        if (!can_back())
+            return std::string();
+        --m_index;
+        return start_pending(m_entries[m_index]);
+    }
+    std::string begin_forward()
+    {
+        if (!can_forward())
+            return std::string();
+        ++m_index;
+        return start_pending(m_entries[m_index]);
+    }
+    // Accueil: reuse the home entry already in the stack when
+    // there is one (Avancer then returns where the user was),
+    // otherwise push it like a browser navigation. Already on
+    // the home entry: reload it, never a silent no-op.
+    std::string begin_home(const std::string& home_url)
+    {
+        const std::string key = makerworld_history_key(home_url);
+        for (int i = 0; i < static_cast<int>(m_entries.size());
+             ++i) {
+            if (makerworld_history_key(m_entries[i]) == key) {
+                m_index = i;
+                return start_pending(m_entries[m_index]);
+            }
         }
-        if (m_index >= 0 && same_page_other_query(
-                                m_entries[m_index], url)) {
-            // replaceState (search filters, sort, ...): same page,
-            // new query -- update the entry, no phantom Retour step.
-            m_entries[m_index] = url;
-            return;
-        }
-        // New page: any forward entries are gone, as in a browser.
         m_entries.resize(static_cast<std::size_t>(m_index + 1));
-        m_entries.push_back(url);
+        m_entries.push_back(home_url);
         m_index = static_cast<int>(m_entries.size()) - 1;
-        if (m_entries.size() > kMaxEntries) {
-            const std::size_t drop = m_entries.size() - kMaxEntries;
-            m_entries.erase(m_entries.begin(),
-                            m_entries.begin() +
-                                static_cast<std::ptrdiff_t>(drop));
-            m_index -= static_cast<int>(drop);
-        }
+        trim();
+        return start_pending(m_entries[m_index]);
+    }
+    // Recharger the page shown: index unchanged, pending set
+    // so a redirect landing replaces the entry truthfully.
+    std::string begin_reload(const std::string& current_url)
+    {
+        if (!is_real_page(current_url))
+            return std::string();
+        if (m_index < 0 ||
+            makerworld_history_key(m_entries[m_index]) !=
+                makerworld_history_key(current_url))
+            observe_organic(current_url);
+        if (m_index < 0)
+            return std::string();
+        return start_pending(m_entries[m_index]);
     }
 
     bool can_back() const { return m_index > 0; }
@@ -749,9 +984,6 @@ public:
     {
         return m_index >= 0 ? m_entries[m_index] : std::string();
     }
-    // Fallback targets (native history unavailable): peek only,
-    // the index moves when observe() sees the loaded page, so a
-    // failed load leaves the stack exactly as it was.
     std::string back_target() const
     {
         return can_back() ? m_entries[m_index - 1] : std::string();
@@ -765,6 +997,78 @@ public:
 
 private:
     static constexpr std::size_t kMaxEntries = 100;
+    // 40 polls at 500 ms = ~20 s for a button load to land.
+    static constexpr int kPendingPollLimit = 40;
+
+    static bool is_real_page(const std::string& url)
+    {
+        if (url.empty() || url == "about:blank")
+            return false;
+        std::string detail;
+        if (makerworld_is_page_fetch_error(url, detail))
+            return false;
+        return makerworld_navigation(url) ==
+               MakerWorldNav::AllowPage;
+    }
+
+    std::string start_pending(const std::string& target)
+    {
+        m_pending = target;
+        m_pending_polls = 0;
+        return target;
+    }
+    void confirm_pending(const std::string& landed_url)
+    {
+        if (m_index >= 0)
+            m_entries[m_index] = landed_url;
+        cancel_pending();
+    }
+    void trim()
+    {
+        if (m_entries.size() > kMaxEntries) {
+            const std::size_t drop =
+                m_entries.size() - kMaxEntries;
+            m_entries.erase(m_entries.begin(),
+                            m_entries.begin() +
+                                static_cast<std::ptrdiff_t>(drop));
+            m_index -= static_cast<int>(drop);
+        }
+    }
+
+    void observe_organic(const std::string& url)
+    {
+        if (!is_real_page(url))
+            return;
+        const std::string key = makerworld_history_key(url);
+        if (m_index >= 0 &&
+            makerworld_history_key(m_entries[m_index]) == key)
+            return; // still on the same page (polling, reload)
+        if (m_index > 0 &&
+            makerworld_history_key(m_entries[m_index - 1]) == key) {
+            --m_index; // landed on the previous page
+            return;
+        }
+        if (m_index >= 0 &&
+            m_index + 1 < static_cast<int>(m_entries.size()) &&
+            makerworld_history_key(m_entries[m_index + 1]) == key) {
+            ++m_index; // landed on the next page
+            return;
+        }
+        if (m_index >= 0 && same_page_other_query(
+                                m_entries[m_index], url)) {
+            // replaceState (search filters, sort, ...): same
+            // page, new query -- update, no phantom step.
+            m_entries[m_index] = url;
+            return;
+        }
+        // New page: any forward entries are gone, as in a
+        // browser.
+        m_entries.resize(static_cast<std::size_t>(m_index + 1));
+        m_entries.push_back(url);
+        m_index = static_cast<int>(m_entries.size()) - 1;
+        trim();
+    }
+
     static bool same_page_other_query(const std::string& a,
                                       const std::string& b)
     {
@@ -782,6 +1086,8 @@ private:
     }
     std::vector<std::string> m_entries;
     int                      m_index = -1;
+    std::string              m_pending;
+    int                      m_pending_polls = 0;
 };
 
 struct MakerWorldNavButtons {
@@ -791,40 +1097,66 @@ struct MakerWorldNavButtons {
     bool home    = false;
 };
 
-// Enabled state of the four buttons. Rules:
-// - no web view (unsupported computer): everything disabled;
-// - while the page itself is fetching a profile file
-//   (awaiting_file), navigation would kill that fetch: all four
-//   disabled for those few seconds, the cancel button stays;
-// - Retour: our history has a previous page, or the native
-//   history does and we are not on the home page (at home the
-//   only native entry behind is the initial about:blank, which
-//   must never be shown);
-// - Avancer: our history or the native history has a next page;
-// - Recharger: always with a view (before the first load or
-//   after an error it loads the home page instead of reloading
-//   about:blank);
-// - Accueil MakerWorld: disabled on the home page itself.
+// Enabled state of the four buttons, rev27: with a web view
+// they are ALWAYS active (except while the page itself is
+// fetching a profile file, rev22, when navigation would kill
+// that fetch; the cancel button stays). Rev23 greyed Retour /
+// Accueil on the home page and Avancer without a next page:
+// in the real build that reads as "the buttons do not work".
+// Now every click does something visible or says plainly why
+// there is nowhere to go (makerworld_nav_message). The extra
+// parameters stay for call-site stability; the state no
+// longer depends on them.
 inline MakerWorldNavButtons makerworld_nav_buttons(
     bool has_view, bool loaded, const std::string& current_url,
     bool native_can_back, bool native_can_forward,
     bool history_can_back, bool history_can_forward,
     bool awaiting_file)
 {
+    (void)loaded;
+    (void)current_url;
+    (void)native_can_back;
+    (void)native_can_forward;
+    (void)history_can_back;
+    (void)history_can_forward;
     MakerWorldNavButtons out;
     if (!has_view || awaiting_file)
         return out;
-    const bool on_page = loaded && !current_url.empty() &&
-                         current_url != "about:blank";
-    out.back = on_page &&
-               (history_can_back ||
-                (native_can_back &&
-                 !makerworld_is_home_url(current_url)));
-    out.forward = on_page &&
-                  (history_can_forward || native_can_forward);
-    out.reload  = true;
-    out.home    = !makerworld_is_home_url(current_url);
+    out.back = out.forward = out.reload = out.home = true;
     return out;
+}
+
+// What each button click says in the status line, so a click
+// is never silent: the action started, or plainly nowhere to
+// go (first/last page) instead of a dead grey button.
+enum class MakerWorldNavAction {
+    Back,
+    Forward,
+    Reload,
+    Home,
+    NoBack,
+    NoForward,
+};
+
+inline std::string makerworld_nav_message(
+    MakerWorldNavAction action)
+{
+    switch (action) {
+    case MakerWorldNavAction::Back:
+        return "Retour : page MakerWorld précédente…";
+    case MakerWorldNavAction::Forward:
+        return "Avancer : page MakerWorld suivante…";
+    case MakerWorldNavAction::Reload:
+        return "Rechargement de la page MakerWorld…";
+    case MakerWorldNavAction::Home:
+        return "Chargement de la page officielle MakerWorld…";
+    case MakerWorldNavAction::NoBack:
+        return "Retour : déjà sur la première page MakerWorld "
+               "visitée.";
+    case MakerWorldNavAction::NoForward:
+        return "Avancer : aucune page MakerWorld suivante.";
+    }
+    return std::string();
 }
 
 } // namespace multiace

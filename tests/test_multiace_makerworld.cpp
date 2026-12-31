@@ -286,28 +286,169 @@ int main()
         true, true, "https://makerworld.com/fr/models/123-loup",
         true, false, true, false, true);
     assert(!btn.back && !btn.forward && !btn.reload && !btn.home);
-    // First opening, home still loading from about:blank.
+    // Rev27: with a view, all four buttons are always active
+    // (greyed buttons read as dead in the real build); a
+    // click with nowhere to go says so in the status line.
     btn = makerworld_nav_buttons(true, true, "about:blank",
                                  false, false, false, false, false);
-    assert(!btn.back && !btn.forward && btn.reload && btn.home);
-    // On the home page: native history points at about:blank,
-    // Retour and Accueil stay off, Recharger on.
+    assert(btn.back && btn.forward && btn.reload && btn.home);
     btn = makerworld_nav_buttons(true, true,
                                  "https://makerworld.com/fr/",
                                  true, false, false, false, false);
-    assert(!btn.back && !btn.forward && btn.reload && !btn.home);
-    // On a model page reached by SPA: Retour + Accueil on.
+    assert(btn.back && btn.forward && btn.reload && btn.home);
     btn = makerworld_nav_buttons(
         true, true, "https://makerworld.com/fr/models/123-loup",
         false, false, true, false, false);
-    assert(btn.back && !btn.forward && btn.reload && btn.home);
-    // Back on home with a forward page: Avancer on, Accueil off,
-    // Retour on only through our history (previous real page).
-    btn = makerworld_nav_buttons(true, true,
-                                 "https://makerworld.com/fr/",
-                                 true, true, true, true, false);
-    assert(btn.back && btn.forward && btn.reload && !btn.home);
+    assert(btn.back && btn.forward && btn.reload && btn.home);
 
-    std::cout << "makerworld rev23 simulation OK\n";
+    // --- Rev26: page-fetch audit, timeouts, navigation fallback --
+    // JS escaping: quote, backslash, newline and "</script>"
+    // can never break out of the string literal.
+    assert(makerworld_js_string_escape("a\"b\\c\nd") ==
+           "a\\\"b\\\\c\\nd");
+    assert(makerworld_js_string_escape("</script>") ==
+           "\\u003c/script>");
+    const std::string script = makerworld_page_fetch_script(
+        "https://makerworld.com/api/v1/design-service/instance/"
+        "42/f3mf?type=download");
+    assert(script.find("AbortController") != std::string::npos);
+    assert(script.find("20000") != std::string::npos);
+    assert(script.find("credentials:'include'") !=
+           std::string::npos);
+    assert(script.find("snapmultiace_dl_error=") !=
+           std::string::npos);
+    assert(script.find("'timeout'") != std::string::npos);
+    assert(script.find("'reseau'") != std::string::npos);
+    assert(script.find("download_url") != std::string::npos);
+    assert(script.find("document.cookie") == std::string::npos);
+    // Fallback matrix: timeout/network/shape/transient server
+    // fall back once to navigation; login and 404 never do.
+    assert(makerworld_page_fetch_fallback("timeout"));
+    assert(makerworld_page_fetch_fallback("reseau"));
+    assert(makerworld_page_fetch_fallback("non-json"));
+    assert(makerworld_page_fetch_fallback("sans-lien"));
+    assert(makerworld_page_fetch_fallback("script-refuse"));
+    assert(makerworld_page_fetch_fallback("503"));
+    assert(makerworld_page_fetch_fallback("429"));
+    assert(!makerworld_page_fetch_fallback("401"));
+    assert(!makerworld_page_fetch_fallback("403"));
+    assert(!makerworld_page_fetch_fallback("404"));
+    assert(!makerworld_page_fetch_fallback("timeout-navigation"));
+    assert(!makerworld_page_fetch_fallback(""));
+    // Timeout message says timeout; login keeps its message.
+    assert(makerworld_page_fetch_message("timeout")
+               .find("délai dépassé") != std::string::npos);
+    assert(makerworld_page_fetch_message("timeout-navigation")
+               .find("délai dépassé") != std::string::npos);
+    assert(makerworld_page_fetch_message("403")
+               .find("Aucun compte n'est forcé") !=
+           std::string::npos);
+    // First-byte deadline: silent connexion stopped at 20 s,
+    // flowing download keeps the 45 s stall rule.
+    assert(makerworld_download_timeout(1019, 1000, 1000, false) ==
+           MakerWorldTimeout::None);
+    assert(makerworld_download_timeout(1020, 1000, 1000, false) ==
+           MakerWorldTimeout::NoAnswer);
+    assert(makerworld_download_timeout(1044, 1000, 1000, true) ==
+           MakerWorldTimeout::None);
+    assert(makerworld_download_timeout(1045, 1000, 1000, true) ==
+           MakerWorldTimeout::Stalled);
+    assert(makerworld_download_message(MakerWorldDownload::NoAnswer,
+                                       0)
+               .find("connexion au site sans réponse") !=
+           std::string::npos);
+    assert(makerworld_download_message(MakerWorldDownload::NoAnswer,
+                                       0)
+               .find("20 secondes") != std::string::npos);
+    assert(kMakerWorldPageFetchTimeoutSeconds == 20);
+    assert(kMakerWorldPageWatchdogSeconds == 25);
+    assert(kMakerWorldFirstByteTimeoutSeconds == 20);
+
+    // --- Rev27: authoritative history, explicit navigation ---
+    // Walk home -> search -> model (SPA), then the buttons.
+    MakerWorldHistory nav;
+    assert(nav.begin_back().empty());
+    assert(nav.begin_forward().empty());
+    assert(nav.begin_home("https://makerworld.com/fr/") ==
+           "https://makerworld.com/fr/");
+    assert(nav.pending());
+    // Poll still sees about:blank / old page: stack untouched.
+    nav.observe("about:blank");
+    assert(nav.pending() && nav.size() == 1);
+    nav.observe_loaded("https://makerworld.com/fr/");
+    assert(!nav.pending() && !nav.can_back());
+    nav.observe("https://makerworld.com/fr/search/models"
+                "?keyword=loup");
+    nav.observe("https://makerworld.com/fr/models/123-loup");
+    assert(nav.size() == 3 && nav.can_back() &&
+           !nav.can_forward());
+    // Retour: index moves at click, exact target returned.
+    assert(nav.begin_back().find("keyword=loup") !=
+           std::string::npos);
+    assert(nav.can_back() && nav.can_forward());
+    // Intermediate redirect seen by polling never pushes a
+    // phantom page; final load confirms the entry.
+    nav.observe("https://makerworld.com/fr/models/123-loup");
+    assert(nav.pending() && nav.size() == 3);
+    nav.observe_loaded("https://makerworld.com/fr/search/models"
+                       "?keyword=loup");
+    assert(!nav.pending() && nav.can_forward());
+    // Avancer back to the model.
+    assert(nav.begin_forward().find("123-loup") !=
+           std::string::npos);
+    nav.observe_loaded("https://makerworld.com/fr/models/"
+                       "123-loup");
+    assert(!nav.can_forward());
+    // Accueil reuses the home entry: Avancer returns to the
+    // search, Retour at home then has nowhere to go.
+    assert(nav.begin_home("https://makerworld.com/fr/") ==
+           "https://makerworld.com/fr/");
+    nav.observe_loaded("https://makerworld.com/fr/");
+    assert(!nav.can_back() && nav.can_forward());
+    assert(nav.begin_back().empty());
+    assert(nav.begin_forward().find("keyword=loup") !=
+           std::string::npos);
+    nav.observe_loaded("https://makerworld.com/fr/search/"
+                       "models?keyword=loup");
+    // Reload: same entry, redirect landing replaces it.
+    assert(nav.begin_reload(nav.current()) == nav.current());
+    nav.observe_loaded("https://makerworld.com/fr/search/"
+                       "models?keyword=loup");
+    assert(nav.size() == 3 && !nav.pending());
+    // Reload from blank: nowhere, GUI loads home instead.
+    MakerWorldHistory blank;
+    assert(blank.begin_reload("about:blank").empty());
+    // Pending load that never lands expires by polling and
+    // the stack self-heals on the page actually shown.
+    MakerWorldHistory stuck;
+    stuck.observe("https://makerworld.com/fr/");
+    stuck.observe("https://makerworld.com/fr/models/123-loup");
+    assert(stuck.begin_back() == "https://makerworld.com/fr/");
+    for (int i = 0; i < 60; ++i)
+        stuck.observe("https://makerworld.com/fr/models/"
+                      "123-loup");
+    assert(!stuck.pending());
+    assert(stuck.current().find("123-loup") !=
+           std::string::npos);
+    // Redirect on a button load replaces the entry, no push.
+    MakerWorldHistory redir;
+    redir.observe("https://makerworld.com/fr/");
+    redir.observe("https://makerworld.com/fr/models/123-loup");
+    redir.begin_back();
+    redir.observe_loaded("https://makerworld.com/fr/");
+    assert(redir.size() == 2 && redir.can_forward());
+    // Every click says something, nowhere-to-go included.
+    assert(makerworld_nav_message(MakerWorldNavAction::Back)
+               .find("Retour") != std::string::npos);
+    assert(makerworld_nav_message(MakerWorldNavAction::NoBack)
+               .find("première page") != std::string::npos);
+    assert(makerworld_nav_message(MakerWorldNavAction::NoForward)
+               .find("aucune page") != std::string::npos);
+    assert(makerworld_nav_message(MakerWorldNavAction::Reload)
+               .find("Rechargement") != std::string::npos);
+    assert(makerworld_nav_message(MakerWorldNavAction::Home)
+               .find("MakerWorld") != std::string::npos);
+
+    std::cout << "makerworld rev27 simulation OK\n";
     return 0;
 }

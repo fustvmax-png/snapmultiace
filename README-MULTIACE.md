@@ -1416,3 +1416,152 @@ Blocs repris, un par un, sur la rev19 :
   de chaque famille converti filaments identiques sans
   proposition Sync. Tant que ce test n'est pas fait : préparé
   et testé hors ligne, pas « réglé ».
+
+## Rev26 — Valeurs 3MF invalides normalisées + MakerWorld débloqué (2026-12-31)
+
+Base **rev25 complète**, **rien compilé (slicer), rien publié** :
+zip de test seulement, compilation après feu vert de Fabrice.
+`kCurrentRev = 26`.
+
+- **Valeurs invalides des 3MF récents normalisées** : les
+  slicers récents écrivent des valeurs « auto / par défaut »
+  que le slicer U1 (2.4.3) refuse en rouge. À la conversion
+  d'un projet étranger, exactement ces cinq valeurs sont
+  normalisées en valeurs compatibles U1 et dites dans le
+  résumé : `prime_tower_brim_width` -1 → 3,
+  `solid_infill_filament` 0 → 1, `sparse_infill_filament`
+  0 → 1, `wall_filament` 0 → 1,
+  `tree_support_wall_count` -1 → 0. Appliqué au projet, au
+  preset intégré gardé et aux réglages de plateau ; valeur
+  valide du créateur jamais touchée, rôle pointant au-delà du
+  nombre actuel de filaments gardé (lanes Sync futures).
+  **Filaments inchangés** : liste, ordre, couleurs, peinture
+  et réglages tels quels, aucune Sync proposée ; le résumé
+  prévient de vérifier murs/remplissage sur pièce multicolore
+  (le filament « par défaut » 0 n'existe pas sur la U1).
+- **MakerWorld : téléchargement bloqué « connexion au site »**
+  audité et borné. Fetch dans la page refait en logique pure
+  testée : échappement JS correct, timeout AbortController
+  20 s dans la page, redirections vers l'URL signée suivies,
+  réponses non-JSON et formes JSON variées gérées, erreurs
+  par type (`timeout`, `reseau`, `non-json`, `sans-lien`,
+  statut HTTP) au lieu du texte d'exception brut. Timeout ou
+  échec réseau/CORS du fetch : **repli une seule fois par
+  navigation directe** vers l'endpoint du profil dans la vue
+  (session et redirections du site, URL signée interceptée
+  comme avant) ; refus de connexion 401/403 sans repli,
+  message clair. Chien de garde page 25 s (avant 45 s sans
+  message utile), puis message de délai dépassé explicite.
+  Récupération directe du fichier : **premier octet attendu
+  sous 20 s**, sinon arrêt et message « connexion au site
+  sans réponse depuis 20 secondes » (avant : attente sur
+  « connexion au site » jusqu'au chien de garde 45 s) ;
+  blocage en cours de transfert toujours 45 s. Statuts
+  affichent le délai attendu, bouton Annuler inchangé.
+  Aucun cookie lu, aucun compte forcé, TLS vérifié, 200 Mo max.
+- **Tests** : `test_multiace_convert3mf.cpp` rev26 (les cinq
+  valeurs exactes normalisées et dites, valeurs valides et
+  rôle futur intacts, filaments jamais réinitialisés) +
+  `test_multiace_makerworld.cpp` rev26 (échappement JS,
+  script fetch timeout/types d'erreur, matrice de repli
+  navigation, messages délai, premier octet 20 s contre
+  blocage 45 s) + statiques `test_convert_paths.py` /
+  `test_makerworld_home.py` rev26 + mise à jour rev26.
+  Suite hors ligne : 7 C++ et 5 Python verts dans cet
+  environnement ; 7 C++ (état/Sync/Appareil/mise à jour)
+  non compilables ici faute de `nlohmann/json.hpp` système,
+  échec identique sur la rev25, aucun rapport avec rev26.
+  Patch vérifié `git apply --stat` (compteurs de hunks
+  recalculés) ; pas de `git apply --check` sur source propre
+  dans cet environnement.
+- **À prouver en vrai, après feu vert de compilation** : le
+  3MF qui affichait les cinq valeurs en rouge s'ouvre converti
+  sans valeur invalide, filaments identiques, résumé qui les
+  dit ; MakerWorld : téléchargement du modèle qui restait sur
+  « connexion au site » aboutit (fetch, ou repli navigation
+  visible dans le statut), ou message clair sous 25 s, jamais
+  d'attente muette ; annulation pendant l'attente OK. Tant que
+  ce test n'est pas fait : préparé et testé hors ligne, pas
+  « réglé ».
+
+## Rev27 — Touches MakerWorld Retour / Avancer / Recharger / Accueil vraiment fonctionnelles (2026-12-31)
+
+Base **rev26 complète**, **rien compilé (slicer), rien publié** :
+zip de test seulement, compilation après feu vert de Fabrice.
+`kCurrentRev = 27`. Système, séchage, convertisseur et
+téléchargement rev26 inchangés (audit diff rev26 → rev27 :
+seuls la navigation MakerWorld, l'identité de rev et les
+tests diffèrent).
+
+- **Audit rev23-rev26** : les quatre touches existaient, mais
+  Retour/Avancer essayaient d'abord l'historique natif de la
+  vue web, qui peut retomber sur la page blanche initiale
+  (`about:blank`), une redirection de connexion ou une
+  variante de recherche (même page, autre requête) — effet
+  « Retour ne fait rien » — puis désynchronisaient notre
+  historique SPA (la page atteinte était poussée comme une
+  nouvelle page, Avancer perdu). Boutons grisés à l'accueil
+  lus comme morts, aucun retour visuel au clic, sondage de
+  l'URL seulement quand la page était physiquement affichée,
+  handler timer sans id sur MainFrame (risque de conflit avec
+  le timer de mise à jour), boutons de navigation encore
+  actifs un instant au début du fetch profil.
+- **Historique propre autoritaire** (`MakerWorldHistory`,
+  logique pure) : chaque touche navigue explicitement
+  (`LoadURL`) vers la cible choisie par notre historique SPA,
+  indice déplacé dès le clic ; pendant le chargement
+  (« pending »), les URL intermédiaires de redirection vues
+  par le sondage sont ignorées, la page finale confirme
+  l'entrée ou la remplace (redirection/connexion), jamais de
+  page fantôme ; chargement qui n'aboutit jamais = expiration
+  après ~20 s de sondage et auto-réparation sur la page
+  réellement affichée. Compromis assumé : la page cible se
+  recharge au lieu de restaurer l'état SPA (défilement) —
+  prévisible plutôt que malin. Accueil réutilise l'entrée
+  accueil déjà dans l'historique (Avancer revient où on
+  était), déjà à l'accueil = rechargement, jamais de silence.
+  Recharger sur page blanche/erreur = accueil officiel.
+- **Touches toujours actives** avec une vue (sauf pendant le
+  fetch profil rev22/rev26, Annuler reste actif, désactivation
+  immédiate dès le début du fetch) : un clic sans page
+  précédente/suivante dit plainement « déjà sur la première
+  page » / « aucune page suivante » dans la ligne de statut ;
+  chaque action écrit son message (« Retour : page
+  précédente… »), effacé à la fin du chargement sans jamais
+  toucher aux messages de téléchargement. Chaque handler
+  observe d'abord l'URL réellement affichée (déplacement SPA
+  pas encore sondé inclus) avant de décider.
+- **Sondage SPA fiabilisé** : timer lié par id (aucun conflit
+  avec le timer de mise à jour), sondage 500 ms dès que
+  MakerWorld a été ouvert une fois, même derrière Snapmaker
+  Cloud (redirection de connexion terminée en arrière-plan
+  comptée) ; appels locaux seulement, aucun réseau.
+  `NAVIGATED`/`LOADED` = observation finale, erreur web =
+  pending annulé.
+- **Inchangé** : page officielle sous Snapmaker Cloud, aucun
+  compte forcé, aucun cookie lu, téléchargement rev26 complet
+  (fetch page, repli navigation, progression, annulation,
+  chien de garde, conversion, bascule Préparer), convertisseur
+  rev26, séchage, système/mise à jour.
+- **Tests** : `test_multiace_makerworld.cpp` rev27 (marche
+  accueil → recherche → modèle, Retour/Avancer explicites,
+  redirection intermédiaire sans page fantôme, Accueil +
+  Avancer, Recharger, pending expiré auto-réparé, messages
+  de chaque clic, boutons toujours actifs) +
+  `test_makerworld_home.py` rev27 (handlers observent puis
+  écrivent le statut, ancien historique natif absent, timer
+  par id, désactivation immédiate pendant fetch) + mise à
+  jour rev27. Suite hors ligne : 5 Python et 7 C++ verts ;
+  7 C++ non compilables ici faute de `nlohmann/json.hpp`
+  système, échec identique sur la rev26. Patch vérifié
+  `git apply --stat` (compteurs et offsets de hunks
+  recalculés) ; pas de `git apply --check` sur source propre
+  dans cet environnement.
+- **À prouver en vrai, après feu vert de compilation** :
+  accueil MakerWorld → recherche → modèle → Retour revient à
+  la recherche → Avancer revient au modèle → Accueil →
+  Avancer revient à la recherche → Recharger ; Retour à la
+  première page = message clair, pas de page blanche ;
+  téléchargement modèle toujours OK ; retour Snapmaker Cloud
+  intact. Tant que ce test n'est pas fait : préparé et testé
+  hors ligne, pas « réglé ».

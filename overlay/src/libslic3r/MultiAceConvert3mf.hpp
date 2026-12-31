@@ -20,6 +20,13 @@
 // written (conversion in memory, project renamed "<name> - U1").
 // A file already for the U1, or with no printer identity at all
 // (plain geometry 3MF), is left completely untouched.
+// Rev26: newer Bambu/Orca files carry "auto / default" sentinel
+// values the Snapmaker U1 slicer (2.4.3) rejects as invalid:
+// prime_tower_brim_width -1, solid/sparse/wall filament 0 and
+// tree_support_wall_count -1. Those five values only are
+// normalized to U1-compatible ones (see
+// convert_normalize_invalid_value) and reported; the filament
+// list, order, colors and every other setting stay as they are.
 // Pure logic, no GUI / network / file access: the GUI layer reads
 // the archive with the stock importer, asks here for a plan, then
 // applies it before anything is selected. PrusaSlicer projects
@@ -341,12 +348,64 @@ struct Convert3mfInput {
     int source_config_skipped = 0; // Prusa keys with no equivalent
 };
 
+// Rev26: sentinel values newer slicers write for "auto /
+// default" that the U1 slicer flags invalid, normalized to the
+// closest U1-compatible value. Exactly these keys, exactly when
+// the value is out of the U1 range; a valid creator value is
+// never touched, and an unreadable value is left for the stock
+// validation to report rather than guessed. Filament roles
+// above the current filament count are kept: a later MultiACE
+// Sync may add the lanes they point at.
+//   prime_tower_brim_width  -1 (auto)    -> 3 mm standard brim
+//   tree_support_wall_count -1 (auto)    -> 0 (U1 auto/default)
+//   solid_infill_filament    0 (default) -> 1 (first filament)
+//   sparse_infill_filament   0 (default) -> 1
+//   wall_filament            0 (default) -> 1
+// The filament list itself is never changed: role 0 has no
+// equivalent on the U1, so it becomes filament 1 and the
+// summary tells the user to check walls/infill on a multicolor
+// piece. Returns true and fills `normalized` when a change is
+// needed; `value` is the serialized scalar from the file.
+inline bool convert_normalize_invalid_value(const std::string& key,
+                                            const std::string& value,
+                                            std::string& normalized) {
+    const std::string text = convert_trim(value);
+    if (text.empty()) return false;
+    double number = 0;
+    try {
+        size_t used = 0;
+        number = std::stod(text, &used);
+        if (used != text.size() || !std::isfinite(number))
+            return false;
+    } catch (...) {
+        return false;
+    }
+    if (key == "prime_tower_brim_width" && number < 0) {
+        normalized = "3";
+        return true;
+    }
+    if (key == "tree_support_wall_count" && number < 0) {
+        normalized = "0";
+        return true;
+    }
+    if ((key == "solid_infill_filament" ||
+         key == "sparse_infill_filament" ||
+         key == "wall_filament") && number < 1) {
+        normalized = "1";
+        return true;
+    }
+    return false;
+}
+
 struct Convert3mfPlan {
     bool convert = false;
     std::string reason; // why not, when convert == false
     std::string source_label;
     std::string source_kind; // Bambu Lab / Prusa / Creality / ...
     std::vector<std::pair<double, double>> plate_shifts; // per plate
+    // Rev26: key -> U1-compatible value for the invalid sentinel
+    // values above (deserialize-ready). Nothing else is rewritten.
+    std::vector<std::pair<std::string, std::string>> normalized_values;
     // Wipe/prime tower positions are plate-relative in Orca (the
     // plate origin is added when slicing), so they only take the
     // recentering delta, never the plate-grid pitch delta.
@@ -489,6 +548,42 @@ inline Convert3mfPlan plan_convert_3mf(const Convert3mfInput& in) {
         plan.warnings_fr.push_back(
             "Plateau « " + bed_type + " » remplacé par « " + mapped.first +
             " » (plateaux U1) : vérifie la température du plateau.");
+    }
+
+    // Rev26: invalid sentinel values (auto/default in newer
+    // slicers) normalized to U1-compatible ones, reported one by
+    // one. Filaments themselves are never changed.
+    {
+        static const char* invalid_keys[] = {
+            "prime_tower_brim_width", "solid_infill_filament",
+            "sparse_infill_filament", "wall_filament",
+            "tree_support_wall_count",
+        };
+        std::string detail;
+        bool role_normalized = false;
+        for (const char* key : invalid_keys) {
+            const std::string value = convert_scalar(in, key);
+            std::string normalized;
+            if (!convert_normalize_invalid_value(key, value, normalized))
+                continue;
+            plan.normalized_values.emplace_back(key, normalized);
+            if (!detail.empty()) detail += ", ";
+            detail += std::string(key) + " " + convert_trim(value) +
+                      " -> " + normalized;
+            role_normalized = role_normalized ||
+                std::string(key).find("_filament") != std::string::npos;
+        }
+        if (!plan.normalized_values.empty())
+            plan.warnings_fr.push_back(
+                "Valeurs invalides pour la U1 normalisées (" + detail +
+                ") : liste, ordre et couleurs des filaments "
+                "inchangés" +
+                (role_normalized
+                     ? ", vérifie murs et remplissage si la pièce est "
+                       "multicolore (le filament « par défaut » 0 "
+                       "n'existe pas sur la U1, remplacé par le "
+                       "filament 1)."
+                     : "."));
     }
 
     // G-code sliced for the other printer can never print on the U1.

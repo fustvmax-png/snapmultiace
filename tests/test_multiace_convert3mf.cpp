@@ -455,6 +455,81 @@ int main() {
         assert(has_gcode);
     }
 
-    std::printf("rev25 convert3mf tests OK\n");
+    // Rev26: invalid sentinel values from newer slicers
+    // (auto/default) normalized to U1-compatible ones, exactly
+    // those five, filaments themselves unchanged.
+    {
+        Convert3mfInput in = x1c();
+        in.scalar_values["prime_tower_brim_width"] = "-1";
+        in.scalar_values["solid_infill_filament"] = "0";
+        in.scalar_values["sparse_infill_filament"] = "0";
+        in.scalar_values["wall_filament"] = "0";
+        in.scalar_values["tree_support_wall_count"] = "-1";
+        const Convert3mfPlan plan = plan_convert_3mf(in);
+        assert(plan.convert);
+        assert(plan.normalized_values.size() == 5);
+        auto normalized = [&plan](const std::string& key) {
+            for (const auto& e : plan.normalized_values)
+                if (e.first == key) return e.second;
+            return std::string("<absent>");
+        };
+        assert(normalized("prime_tower_brim_width") == "3");
+        assert(normalized("solid_infill_filament") == "1");
+        assert(normalized("sparse_infill_filament") == "1");
+        assert(normalized("wall_filament") == "1");
+        assert(normalized("tree_support_wall_count") == "0");
+        assert(has_warning(plan, "Valeurs invalides pour la U1"));
+        assert(has_warning(plan, "prime_tower_brim_width -1 -> 3"));
+        assert(has_warning(plan, "wall_filament 0 -> 1"));
+        assert(has_warning(plan, "tree_support_wall_count -1 -> 0"));
+        assert(has_warning(plan, "couleurs des filaments inchangés"));
+        // Filament list/order/colors never reset or rewritten.
+        assert(!resets(plan, "filament_colour"));
+        assert(!resets(plan, "filament_settings_id"));
+        assert(!resets(plan, "filament_type"));
+        const std::string summary = convert_summary_fr(plan, "loup.3mf");
+        assert(summary.find("4 filament(s) gardé(s) tels quels") !=
+               std::string::npos);
+        assert(summary.find("MultiACE Sync") == std::string::npos);
+    }
+    {
+        // Valid creator values, absent keys and a role pointing
+        // past the current count (future Sync lanes) untouched.
+        Convert3mfInput in = x1c();
+        in.scalar_values["prime_tower_brim_width"] = "5";
+        in.scalar_values["solid_infill_filament"] = "2";
+        in.scalar_values["sparse_infill_filament"] = "9";
+        in.scalar_values["wall_filament"] = "4";
+        in.scalar_values["tree_support_wall_count"] = "2";
+        const Convert3mfPlan plan = plan_convert_3mf(in);
+        assert(plan.convert && plan.normalized_values.empty());
+        assert(!has_warning(plan, "Valeurs invalides"));
+        const Convert3mfPlan absent = plan_convert_3mf(x1c());
+        assert(absent.normalized_values.empty());
+    }
+    {
+        // Pure helper: serialized forms and refusals.
+        std::string out;
+        assert(convert_normalize_invalid_value(
+            "prime_tower_brim_width", "-1.000000", out) && out == "3");
+        assert(convert_normalize_invalid_value(
+            "tree_support_wall_count", " -1 ", out) && out == "0");
+        assert(convert_normalize_invalid_value(
+            "wall_filament", "-1", out) && out == "1");
+        assert(!convert_normalize_invalid_value(
+            "wall_filament", "1", out));
+        assert(!convert_normalize_invalid_value(
+            "prime_tower_brim_width", "0", out));
+        assert(!convert_normalize_invalid_value(
+            "tree_support_wall_count", "0", out));
+        assert(!convert_normalize_invalid_value(
+            "layer_height", "-1", out)); // other keys never touched
+        assert(!convert_normalize_invalid_value(
+            "wall_filament", "abc", out)); // unreadable: not guessed
+        assert(!convert_normalize_invalid_value(
+            "wall_filament", "", out));
+    }
+
+    std::printf("rev26 convert3mf tests OK\n");
     return 0;
 }
