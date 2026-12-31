@@ -34,6 +34,25 @@
 // polls the current URL lightly while the page is shown and
 // feeds MakerWorldHistory below; native GoBack/GoForward stays
 // first choice, our history is the fallback and the state).
+// Rev29 (download buttons still do nothing in rev27, other
+// track): a MakerWorld download button does not necessarily
+// navigate. The site can fetch the file itself and hand it to
+// the browser as a blob / Content-Disposition download, which
+// fires NO wxWebView navigation event at all -- our interception
+// then never sees the click, however correct it is. The GUI
+// therefore also registers the native WebView2 DownloadStarting
+// handler (Windows): every download the page starts, blob
+// included, is decided here (makerworld_native_download), a
+// model file is downloaded by WebView2 itself into the user's
+// download folder (page session, signed URL and blob all work,
+// cookies still never read by us) with the same progress bar,
+// then opened converted exactly like the intercepted path.
+// The navigation interception and the in-page profile fetch
+// stay as the other layers. The profile-endpoint fallback
+// navigation also learned the JSON answer: navigating to the
+// endpoint can land on a JSON document instead of redirecting,
+// so the landed page is asked to follow its own signed URL
+// (makerworld_page_json_redirect_script).
 // Rev26 (download stuck on "connexion au site", nothing after):
 // the in-page fetch is audited and bounded -- proper JS string
 // escaping, an AbortController timeout inside the page, redirect
@@ -46,6 +65,30 @@
 // direct file fetch gets a short first-byte timeout (20 s) with
 // a clear message, instead of sitting on "connexion au site"
 // until the 45 s stall watchdog.
+// Rev30 (real report rev29: after a MakerWorld download click
+// the MultiACE tab site is white; closing and reopening the
+// slicer makes it work again): the web views are isolated by
+// state and events, and the MultiACE tab recovers by itself.
+// Audit rev29: the MultiACE tab remembered only its loaded URL
+// and, on activation, returned at once when the URL matched --
+// so a view blanked while hidden (renderer/process failure,
+// error, dead page after the synchronous conversion froze the
+// UI) stayed white forever, only a restart or the manual
+// Recharger button revived it; a load error also left the
+// cached URL in place, so reactivation never retried. The
+// native download progress also repainted/layouted on every
+// BytesReceivedChanged event, unthrottled, which can starve
+// the other views' repaint. Decisions live below
+// (multiace_tab_action and friends, pure and tested): the
+// download state alone never reloads or touches the MultiACE
+// view; the end of a download only marks the tab "to reload"
+// (deferred, nothing loaded while hidden), and activation /
+// the health timer reload it automatically, bounded, with a
+// clear message instead of a silent white page. Note: this
+// wxWidgets version exposes no per-view WebView2 user-data
+// folder, so the browser profile stays shared by the process;
+// isolation here is state, events, sender checks and recovery,
+// not a separate profile (said plainly, not oversold).
 #include <algorithm>
 #include <cctype>
 #include <string>
@@ -158,8 +201,10 @@ inline bool makerworld_host_is(const std::string& host,
 inline bool makerworld_page_host_allowed(const std::string& host)
 {
     return makerworld_host_is(host, "makerworld.com") ||
+           makerworld_host_is(host, "makerworld.com.cn") ||
            makerworld_host_is(host, "bambulab.com") ||
            makerworld_host_is(host, "bambu-lab.com") ||
+           makerworld_host_is(host, "bambulab.cn") ||
            host == "accounts.google.com" ||
            host == "appleid.apple.com";
 }
@@ -192,11 +237,19 @@ inline bool makerworld_is_download_url(const MakerWorldUrl& url)
             makerworld_percent_decode(url.path), ".stl"))
         return true;
     if (!makerworld_host_is(url.host, "makerworld.com") &&
+        !makerworld_host_is(url.host, "makerworld.com.cn") &&
         !makerworld_host_is(url.host, "bambulab.com") &&
-        !makerworld_host_is(url.host, "bambu-lab.com"))
+        !makerworld_host_is(url.host, "bambu-lab.com") &&
+        !makerworld_host_is(url.host, "bambulab.cn"))
         return false;
     const std::string path = makerworld_lower(url.path);
     if (path.find("/f3mf") != std::string::npos)
+        return true;
+    // Rev29: profile file endpoints under other spellings the
+    // site has used ("/instance/<id>/file", ".../profile/...").
+    if (path.find("/instance/") != std::string::npos &&
+        (path.find("/file") != std::string::npos ||
+         path.find("/profile") != std::string::npos))
         return true;
     // Raw-file endpoint of a profile ("/instance/<id>/stl").
     if (path.find("/instance/") != std::string::npos &&
@@ -250,12 +303,15 @@ inline bool makerworld_is_profile_endpoint(const std::string& url)
     if (parsed.scheme != "https" || parsed.has_userinfo)
         return false;
     if (!makerworld_host_is(parsed.host, "makerworld.com") &&
+        !makerworld_host_is(parsed.host, "makerworld.com.cn") &&
         !makerworld_host_is(parsed.host, "bambulab.com") &&
-        !makerworld_host_is(parsed.host, "bambu-lab.com"))
+        !makerworld_host_is(parsed.host, "bambu-lab.com") &&
+        !makerworld_host_is(parsed.host, "bambulab.cn"))
         return false;
     const std::string path = makerworld_lower(parsed.path);
     return path.find("/instance/") != std::string::npos &&
            (path.find("/f3mf") != std::string::npos ||
+            path.find("/file") != std::string::npos ||
             makerworld_path_ends_with_ci(path, "/stl"));
 }
 
@@ -882,6 +938,82 @@ inline std::string makerworld_page_fetch_message(
            "le .3mf dans SnapMultiACE.";
 }
 
+// --- Rev29: native download (WebView2 DownloadStarting) --------
+
+// What the GUI should do with a download the page itself
+// started natively (blob, Content-Disposition, signed URL,
+// form): the case no navigation event ever reports.
+enum class MakerWorldNativeDownload {
+    Model,   // .3mf/.stl: WebView2 downloads it to our folder,
+             // then it is opened converted like any other
+    Refuse,  // anything else: cancelled, said plainly
+};
+
+// Decide from the download URI and the file name the browser
+// suggests (Content-Disposition / blob name). A model name
+// wins whatever the URI shape (blob:, data:, signed CDN); a
+// model URI wins whatever the suggested name; everything else
+// is refused -- the MakerWorld view is for model files, and a
+// silent native download to an unknown folder is exactly the
+// "button does nothing" trap this replaces.
+inline MakerWorldNativeDownload makerworld_native_download(
+    const std::string& uri, const std::string& suggested_name)
+{
+    if (makerworld_path_ends_with_ci(suggested_name, ".3mf") ||
+        makerworld_path_ends_with_ci(suggested_name, ".stl"))
+        return MakerWorldNativeDownload::Model;
+    const MakerWorldUrl parsed = makerworld_parse_url(uri);
+    if (makerworld_path_ends_with_ci(parsed.path, ".3mf") ||
+        makerworld_path_ends_with_ci(parsed.path, ".stl") ||
+        makerworld_path_ends_with_ci(
+            makerworld_percent_decode(parsed.path), ".3mf") ||
+        makerworld_path_ends_with_ci(
+            makerworld_percent_decode(parsed.path), ".stl"))
+        return MakerWorldNativeDownload::Model;
+    // Profile endpoint reached natively (redirect chain): its
+    // suggested name may be empty before the JSON is read.
+    if (makerworld_is_profile_endpoint(uri))
+        return MakerWorldNativeDownload::Model;
+    return MakerWorldNativeDownload::Refuse;
+}
+
+// Is this download an STL (geometry) rather than a 3MF project?
+inline bool makerworld_native_is_stl(const std::string& uri,
+                                     const std::string& name)
+{
+    if (makerworld_path_ends_with_ci(name, ".stl"))
+        return true;
+    if (makerworld_path_ends_with_ci(name, ".3mf"))
+        return false;
+    const MakerWorldUrl parsed = makerworld_parse_url(uri);
+    return makerworld_path_ends_with_ci(parsed.path, ".stl") ||
+           makerworld_path_ends_with_ci(parsed.path, "/stl");
+}
+
+// Rev29: the fallback navigation can land ON the profile
+// endpoint's JSON document (no redirect, no download): the
+// page then shows {"name","url"} as text and nothing else
+// happens. This script, run on that landed page only, reads
+// its own text, follows the signed https URL it announces
+// (intercepted as a download as usual), or reports the
+// refusal sentinel. No cookie is read, no other page is
+// touched: the GUI runs it only while a profile download is
+// awaited and the current URL is the profile endpoint.
+inline std::string makerworld_page_json_redirect_script()
+{
+    return "(function(){function fail(kind){window.location.href="
+           "'https://makerworld.com/?snapmultiace_dl_error='"
+           "+encodeURIComponent(kind);}"
+           "try{var t=(document.body?document.body.innerText:'')"
+           "||'';var j=JSON.parse(t);"
+           "var d=(j&&(j.url||j.download_url||j.file_url||"
+           "(j.data&&(j.data.url||j.data.download_url||"
+           "j.data.file_url))))||'';"
+           "if(typeof d!=='string'||d.indexOf('https://')!==0)"
+           "throw 'sans-lien';window.location.href=d;}"
+           "catch(e){fail('sans-lien');}})();";
+}
+
 // --- Rev23: navigation buttons + SPA history --------------------
 
 // The site home, in any language variant the site itself uses
@@ -1241,6 +1373,136 @@ inline std::string makerworld_nav_message(
         return "Avancer : aucune page MakerWorld suivante.";
     }
     return std::string();
+}
+
+// --- Rev30: web-view isolation, MultiACE tab auto-recovery ---
+//
+// Symptom (rev29, real): MakerWorld download click, then the
+// MultiACE tab site is white until the slicer is closed and
+// reopened. The tab must recover on its own: activation decides
+// here, the GUI only draws/loads. A healthy loaded page is
+// repainted (Show/Layout/Refresh) and kept as is -- its state
+// is not thrown away on every tab switch, and a MakerWorld
+// download in progress alone never reloads it. A page marked
+// "to reload" (download finished, load error, WebView2 process
+// failure, stuck load), a failed or never-loaded page, or a
+// view sitting on about:blank / another URL reloads
+// automatically on activation. A load already pending is left
+// alone (restarting it on every switch would keep it white);
+// the watchdog below bounds a stuck pending load instead.
+
+inline constexpr long long kMultiAceTabLoadTimeoutMs = 15000;
+inline constexpr int kMultiAceTabMaxAutoReloads = 2;
+// Native download progress events can fire many times a second;
+// repainting/layouting the MakerWorld page on each one starves
+// the other web views. Same percent inside this interval is
+// skipped; a percent change (small files) and 100 % always show.
+inline constexpr long long kMakerWorldProgressMinIntervalMs = 250;
+
+enum class MultiAceTabAction {
+    Keep,    // a load is pending: touch nothing
+    Repaint, // healthy page: Show/Layout/Refresh only, keep state
+    Reload,  // load the stock MultiACE page again, automatically
+};
+
+struct MultiAceTabState {
+    bool force_reload = false;   // manual Recharger / new address
+    bool needs_reload = false;   // marked dirty, deferred reload
+    bool page_loaded = false;    // LOADED seen for the stock page
+    bool load_pending = false;   // a load is in flight
+    bool load_failed = false;    // last load errored / timed out
+    std::string expected_url;    // http://<printer>/multiace/
+    std::string current_url;     // what the view really shows
+    // Isolation guarantee, tested: this flag alone changes
+    // nothing for the MultiACE tab. It is carried here so the
+    // GUI passes the real state and the test pins the rule.
+    bool makerworld_downloading = false;
+};
+
+// The view is really on the stock MultiACE page (its own
+// sub-paths / query / fragment allowed, the no-trailing-slash
+// redirect allowed), not on about:blank or somewhere else.
+inline bool multiace_tab_current_url_healthy(
+    const std::string& expected_url, const std::string& current_url)
+{
+    if (expected_url.empty() || current_url.empty() ||
+        current_url == "about:blank")
+        return false;
+    if (current_url == expected_url ||
+        current_url.rfind(expected_url, 0) == 0)
+        return true;
+    std::string bare = expected_url;
+    if (!bare.empty() && bare.back() == '/')
+        bare.pop_back();
+    if (current_url == bare)
+        return true;
+    return current_url.size() > bare.size() &&
+           current_url.rfind(bare, 0) == 0 &&
+           (current_url[bare.size()] == '?' ||
+            current_url[bare.size()] == '#');
+}
+
+inline MultiAceTabAction multiace_tab_action(
+    const MultiAceTabState& state)
+{
+    if (state.force_reload || state.needs_reload ||
+        state.load_failed)
+        return MultiAceTabAction::Reload;
+    if (state.load_pending)
+        return MultiAceTabAction::Keep;
+    if (!state.page_loaded ||
+        !multiace_tab_current_url_healthy(state.expected_url,
+                                          state.current_url))
+        return MultiAceTabAction::Reload;
+    // Healthy page. makerworld_downloading is deliberately not
+    // consulted: a download in the other view must not restart
+    // this page; only the deferred dirty mark at its end (or a
+    // real error / process failure here) reloads it.
+    return MultiAceTabAction::Repaint;
+}
+
+// A pending load that produced neither LOADED nor ERROR for
+// this long is stuck (white page): mark it failed so the
+// bounded auto-reload below, or the next activation, retries.
+inline bool multiace_tab_load_timed_out(bool load_pending,
+                                        long long started_ms,
+                                        long long now_ms)
+{
+    return load_pending && started_ms > 0 &&
+           now_ms - started_ms >= kMultiAceTabLoadTimeoutMs;
+}
+
+// Automatic reload while the tab is on screen (error / process
+// failure / stuck load / download just finished): bounded, so
+// an unreachable printer ends on a clear message and the manual
+// Recharger button, never on an endless reload loop. A hidden
+// tab is never loaded in the background: activation reloads it.
+inline bool multiace_tab_auto_reload_allowed(bool needs_reload,
+                                             bool load_pending,
+                                             bool tab_shown,
+                                             int auto_reloads)
+{
+    return needs_reload && !load_pending && tab_shown &&
+           auto_reloads < kMultiAceTabMaxAutoReloads;
+}
+
+// Throttle for the native download progress repaint (see
+// kMakerWorldProgressMinIntervalMs above).
+inline bool makerworld_progress_should_show(
+    int last_percent, const std::string& last_label,
+    long long last_shown_ms, const MakerWorldProgress& next,
+    long long now_ms)
+{
+    if (last_shown_ms <= 0)
+        return true;
+    if (next.percent == 100)
+        return true;
+    if (next.percent >= 0 && next.percent != last_percent)
+        return true;
+    if (next.percent < 0 && next.label != last_label)
+        return true;
+    return now_ms - last_shown_ms >=
+           kMakerWorldProgressMinIntervalMs;
 }
 
 } // namespace multiace

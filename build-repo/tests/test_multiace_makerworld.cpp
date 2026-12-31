@@ -489,6 +489,157 @@ int main()
     assert(makerworld_nav_message(MakerWorldNavAction::Home)
                .find("MakerWorld") != std::string::npos);
 
-    std::cout << "makerworld rev28 simulation OK\n";
+
+    // Rev29 native download decision: blob / disposition /
+    // signed URL model files accepted, everything else refused.
+    assert(makerworld_native_download(
+               "blob:https://makerworld.com/abc-123",
+               "La Cosa Bella Santa.3mf") ==
+           MakerWorldNativeDownload::Model);
+    assert(makerworld_native_download(
+               "https://cdn.example.com/signed?token=x",
+               "sonic.stl") == MakerWorldNativeDownload::Model);
+    assert(makerworld_native_download(
+               "https://cdn.example.com/model.3mf?sig=x", "") ==
+           MakerWorldNativeDownload::Model);
+    assert(makerworld_native_download(
+               "https://makerworld.com/api/v1/design-service/"
+               "instance/42/f3mf",
+               "") == MakerWorldNativeDownload::Model);
+    assert(makerworld_native_download(
+               "blob:https://makerworld.com/abc", "notice.pdf") ==
+           MakerWorldNativeDownload::Refuse);
+    assert(makerworld_native_download(
+               "https://makerworld.com/fr/models/123", "") ==
+           MakerWorldNativeDownload::Refuse);
+    assert(makerworld_native_is_stl("blob:x", "a.stl"));
+    assert(!makerworld_native_is_stl("blob:x", "a.3mf"));
+    // JSON-landed fallback script follows the signed URL only.
+    const std::string json_script =
+        makerworld_page_json_redirect_script();
+    assert(json_script.find("innerText") != std::string::npos);
+    assert(json_script.find("JSON.parse") != std::string::npos);
+    assert(json_script.find("https://") != std::string::npos);
+    assert(json_script.find("snapmultiace_dl_error") !=
+           std::string::npos);
+    // .cn hosts are the real site too, download + page.
+    assert(makerworld_navigation(
+               "https://makerworld.com.cn/fr/models/123") ==
+           MakerWorldNav::AllowPage);
+    assert(makerworld_is_profile_endpoint(
+        "https://makerworld.com.cn/api/instance/42/f3mf"));
+
+    // Rev30 isolation/recovery: after a MakerWorld download
+    // click the MultiACE tab was white until restart (rev29).
+    // Healthy loaded page: repaint only, state kept -- and a
+    // MakerWorld download in progress alone never reloads it.
+    {
+        MultiAceTabState s;
+        s.page_loaded = true;
+        s.expected_url = "http://192.168.1.50/multiace/";
+        s.current_url = "http://192.168.1.50/multiace/";
+        assert(multiace_tab_action(s) ==
+               MultiAceTabAction::Repaint);
+        s.makerworld_downloading = true;
+        assert(multiace_tab_action(s) ==
+               MultiAceTabAction::Repaint);
+        // Sub-path / no-slash redirect of the stock site: healthy.
+        s.current_url = "http://192.168.1.50/multiace";
+        assert(multiace_tab_action(s) ==
+               MultiAceTabAction::Repaint);
+        s.current_url = "http://192.168.1.50/multiace/#/ace";
+        assert(multiace_tab_action(s) ==
+               MultiAceTabAction::Repaint);
+        // The rev29 symptom: view blanked while hidden.
+        s.current_url = "about:blank";
+        assert(multiace_tab_action(s) ==
+               MultiAceTabAction::Reload);
+        s.current_url = "";
+        assert(multiace_tab_action(s) ==
+               MultiAceTabAction::Reload);
+        s.current_url = "https://makerworld.com/fr/";
+        assert(multiace_tab_action(s) ==
+               MultiAceTabAction::Reload);
+    }
+    // Marked dirty at download end / error / process failure:
+    // automatic reload on activation, download or not (the
+    // reload touches only the MultiACE view).
+    {
+        MultiAceTabState s;
+        s.page_loaded = true;
+        s.needs_reload = true;
+        s.expected_url = "http://100.64.0.2/multiace/";
+        s.current_url = s.expected_url;
+        assert(multiace_tab_action(s) ==
+               MultiAceTabAction::Reload);
+        s.makerworld_downloading = true;
+        assert(multiace_tab_action(s) ==
+               MultiAceTabAction::Reload);
+        s.needs_reload = false;
+        s.load_failed = true;
+        assert(multiace_tab_action(s) ==
+               MultiAceTabAction::Reload);
+        s.load_failed = false;
+        s.force_reload = true;
+        assert(multiace_tab_action(s) ==
+               MultiAceTabAction::Reload);
+    }
+    // Never loaded: load. Pending load: left alone (restarting
+    // it on every tab switch would keep it white), watchdog
+    // bounds it instead.
+    {
+        MultiAceTabState s;
+        s.expected_url = "http://192.168.1.50/multiace/";
+        assert(multiace_tab_action(s) ==
+               MultiAceTabAction::Reload);
+        s.load_pending = true;
+        s.current_url = "about:blank";
+        assert(multiace_tab_action(s) ==
+               MultiAceTabAction::Keep);
+        assert(!multiace_tab_load_timed_out(true, 1000, 1000));
+        assert(!multiace_tab_load_timed_out(
+            true, 1000, 1000 + kMultiAceTabLoadTimeoutMs - 1));
+        assert(multiace_tab_load_timed_out(
+            true, 1000, 1000 + kMultiAceTabLoadTimeoutMs));
+        assert(!multiace_tab_load_timed_out(false, 1000, 999999));
+    }
+    // Bounded auto-reload while shown; hidden tab never loaded
+    // in the background; unreachable printer ends manual.
+    assert(multiace_tab_auto_reload_allowed(true, false, true, 0));
+    assert(multiace_tab_auto_reload_allowed(
+        true, false, true, kMultiAceTabMaxAutoReloads - 1));
+    assert(!multiace_tab_auto_reload_allowed(
+        true, false, true, kMultiAceTabMaxAutoReloads));
+    assert(!multiace_tab_auto_reload_allowed(true, false, false, 0));
+    assert(!multiace_tab_auto_reload_allowed(true, true, true, 0));
+    assert(!multiace_tab_auto_reload_allowed(false, false, true, 0));
+    // Progress throttle: native events cannot starve other
+    // views; percent changes and 100 % always show.
+    {
+        const MakerWorldProgress dl = makerworld_progress(
+            MakerWorldProgressPhase::Downloading, 25, 100);
+        assert(makerworld_progress_should_show(-2, "", 0, dl, 10));
+        assert(!makerworld_progress_should_show(
+            25, dl.label, 1000, dl, 1100));
+        assert(makerworld_progress_should_show(
+            25, dl.label, 1000, dl,
+            1000 + kMakerWorldProgressMinIntervalMs));
+        const MakerWorldProgress dl26 = makerworld_progress(
+            MakerWorldProgressPhase::Downloading, 26, 100);
+        assert(makerworld_progress_should_show(
+            25, dl.label, 1000, dl26, 1010));
+        const MakerWorldProgress conv = makerworld_progress(
+            MakerWorldProgressPhase::Converting, 100, 100);
+        assert(makerworld_progress_should_show(
+            99, dl.label, 1000, conv, 1001));
+        const MakerWorldProgress prep = makerworld_progress(
+            MakerWorldProgressPhase::Preparing);
+        assert(!makerworld_progress_should_show(
+            -1, prep.label, 1000, prep, 1100));
+        assert(makerworld_progress_should_show(
+            -1, "autre", 1000, prep, 1100));
+    }
+
+    std::cout << "makerworld rev30 simulation OK\n";
     return 0;
 }

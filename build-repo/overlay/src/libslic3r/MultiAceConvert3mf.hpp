@@ -20,6 +20,33 @@
 // written (conversion in memory, project renamed "<name> - U1").
 // A file already for the U1, or with no printer identity at all
 // (plain geometry 3MF), is left completely untouched.
+// Rev29 (Fabrice 2026-12-31, some files crash / error on load,
+// e.g. a big Santa model, while a Sonic file is fine): audit of
+// everything a foreign file can carry that the U1 slicer cannot
+// take as-is, normalized to U1-compatible values and reported,
+// filaments themselves still exactly as they are:
+//  - process accelerations / speeds / jerks above the U1 machine
+//    limits of the user's own U1 preset (read at runtime, never
+//    invented here) are clamped to that max; percent forms are
+//    clamped to 100 % of their (already clamped) base;
+//  - any other numeric process value outside the range the U1
+//    slicer itself accepts (its option definition min/max) is
+//    clamped into range, in the project, the embedded presets,
+//    the plates AND the per-object / per-volume overrides (the
+//    overrides were the hole: a creator can put a huge
+//    acceleration on one object only);
+//  - an enum value this slicer does not know is dropped so the
+//    U1 default applies, instead of an invalid red value;
+//  - filament vectors of unequal length, a flush matrix that is
+//    not n x n and wipe-tower positions that do not match the
+//    plate count are made coherent preserving every existing
+//    entry; invalid filament colors are reported and replaced
+//    only when unreadable;
+//  - very large triangle counts are counted (no mesh copy, no
+//    decimation: paint is kept) and warned about, so a long
+//    load is explained instead of looking like a crash.
+// Filament keys (filament_*) are never clamped: names, order,
+// colors, types, temperatures, flow stay tels quels.
 // Rev26: newer Bambu/Orca files carry "auto / default" sentinel
 // values the Snapmaker U1 slicer (2.4.3) rejects as invalid:
 // prime_tower_brim_width -1, solid/sparse/wall filament 0 and
@@ -346,6 +373,21 @@ struct Convert3mfInput {
     int foreign_custom_gcode_count = 0;  // plate custom G-code entries
     bool object_exceeds_target = false;  // bbox wider/taller than U1
     int source_config_skipped = 0; // Prusa keys with no equivalent
+    // Rev29: U1 machine limits from the user's U1 preset (0 =
+    // unknown, then nothing is clamped on a guess) and the
+    // serialized acceleration / speed / jerk values of the file
+    // (in scalar_values, same keys as below).
+    double machine_max_acceleration = 0; // extruding/travel, mm/s2
+    double machine_max_speed = 0;        // X/Y, mm/s
+    double machine_max_jerk = 0;         // X/Y, mm/s
+    // Rev29: geometry size, counted without copying any mesh.
+    long long total_triangles = 0;
+    long long largest_object_triangles = 0;
+    // Rev29: coherence of the filament vectors as loaded.
+    int filament_id_count = -1;    // -1 = not counted
+    int filament_type_count = -1;
+    long long flush_matrix_size = -1; // -1 = absent
+    int wipe_tower_count = -1;        // entries in wipe_tower_x
 };
 
 // Rev26: sentinel values newer slicers write for "auto /
@@ -395,6 +437,182 @@ inline bool convert_normalize_invalid_value(const std::string& key,
         return true;
     }
     return false;
+}
+
+
+// --- Rev29: accelerations / speeds / jerks above the U1 max ---
+// Process keys whose absolute value must not exceed the machine
+// limit of the U1 preset. Percent forms (bridge / infill
+// acceleration, small-perimeter speed, ...) are ratios of a base
+// key that is itself clamped, so they are clamped to 100 %.
+inline const std::vector<std::string>& convert_acceleration_keys() {
+    static const std::vector<std::string> keys = {
+        "default_acceleration", "outer_wall_acceleration",
+        "inner_wall_acceleration", "top_surface_acceleration",
+        "initial_layer_acceleration", "travel_acceleration",
+        "travel_short_distance_acceleration", "bridge_acceleration",
+        "sparse_infill_acceleration",
+        "internal_solid_infill_acceleration",
+        "first_layer_travel_acceleration",
+    };
+    return keys;
+}
+inline const std::vector<std::string>& convert_speed_keys() {
+    static const std::vector<std::string> keys = {
+        "outer_wall_speed", "inner_wall_speed", "sparse_infill_speed",
+        "internal_solid_infill_speed", "top_surface_speed",
+        "gap_infill_speed", "bridge_speed", "internal_bridge_speed",
+        "support_speed", "support_interface_speed",
+        "travel_speed", "initial_layer_speed",
+        "initial_layer_infill_speed", "initial_layer_travel_speed",
+        "small_perimeter_speed", "overhang_totally_speed",
+        "skirt_speed",
+    };
+    return keys;
+}
+inline const std::vector<std::string>& convert_jerk_keys() {
+    static const std::vector<std::string> keys = {
+        "default_jerk", "outer_wall_jerk", "inner_wall_jerk",
+        "top_surface_jerk", "infill_jerk", "initial_layer_jerk",
+        "travel_jerk", "first_layer_travel_jerk",
+    };
+    return keys;
+}
+
+// Clamp one serialized numeric value or comma list ("10000",
+// "10000,8000", "50%", "50%,100%") into [lo, hi]; a percent entry
+// is clamped into [0, percent_hi] instead (100 = the clamped
+// base). Entries that do not parse, and "nil", are kept exactly
+// as written: unreadable is reported by stock validation, never
+// guessed here. Returns true and fills `normalized` only when
+// something actually changed; formatting of untouched entries
+// is preserved byte for byte.
+inline bool convert_clamp_numeric_list(const std::string& value,
+                                       double lo, double hi,
+                                       double percent_hi,
+                                       std::string& normalized) {
+    if (hi <= 0 && percent_hi <= 0) return false;
+    std::vector<std::string> entries;
+    size_t pos = 0;
+    while (pos <= value.size()) {
+        const size_t sep = value.find(',', pos);
+        entries.push_back(value.substr(
+            pos, sep == std::string::npos ? std::string::npos
+                                          : sep - pos));
+        if (sep == std::string::npos) break;
+        pos = sep + 1;
+    }
+    bool changed = false;
+    for (std::string& entry : entries) {
+        const std::string text = convert_trim(entry);
+        if (text.empty() || text == "nil") continue;
+        const bool percent = text.back() == '%';
+        const std::string number_text =
+            percent ? convert_trim(text.substr(0, text.size() - 1))
+                    : text;
+        double number = 0;
+        try {
+            size_t used = 0;
+            number = std::stod(number_text, &used);
+            if (used != number_text.size() || !std::isfinite(number))
+                continue;
+        } catch (...) {
+            continue;
+        }
+        const double entry_lo = lo;
+        const double entry_hi = percent ? percent_hi : hi;
+        if (entry_hi <= 0) continue;
+        const double clamped =
+            std::min(std::max(number, entry_lo), entry_hi);
+        if (clamped == number) continue;
+        // Whole numbers stay whole ("20000", not "20000.000000").
+        std::string formatted;
+        if (clamped == std::floor(clamped) &&
+            std::abs(clamped) < 1e15) {
+            formatted = std::to_string(
+                static_cast<long long>(clamped));
+        } else {
+            formatted = std::to_string(clamped);
+            while (!formatted.empty() && formatted.back() == '0')
+                formatted.pop_back();
+            if (!formatted.empty() && formatted.back() == '.')
+                formatted.pop_back();
+        }
+        entry = formatted + (percent ? "%" : "");
+        changed = true;
+    }
+    if (!changed) return false;
+    normalized.clear();
+    for (size_t i = 0; i < entries.size(); ++i) {
+        if (i) normalized += ",";
+        normalized += entries[i];
+    }
+    return true;
+}
+
+// Keys the generic range clamp must never touch: filaments tels
+// quels (temperatures, flow, fan, retraction...), machine keys
+// (replaced by the U1 preset), geometry of the bed / nozzle and
+// the wipe tower (coherence handled separately).
+inline bool convert_key_never_clamped(const std::string& key) {
+    static const char* prefixes[] = {
+        "filament_", "machine_", "nozzle_", "printable_",
+        "retract", "deretract", "wipe_tower", "extruder",
+        "printer_", "bed_", "chamber_", "host", "printhost_",
+    };
+    for (const char* prefix : prefixes)
+        if (key.rfind(prefix, 0) == 0) return true;
+    return key == "curr_bed_type" || key == "post_process";
+}
+
+// A filament color the GUI can read: #RGB / #RRGGBB / #RRGGBBAA
+// hex. Anything else is unreadable and reported (only then
+// replaced, by a neutral grey, in the GUI layer).
+inline bool convert_is_valid_color(const std::string& color) {
+    const std::string text = convert_trim(color);
+    if (text.size() != 4 && text.size() != 7 && text.size() != 9)
+        return false;
+    if (text[0] != '#') return false;
+    for (size_t i = 1; i < text.size(); ++i)
+        if (!std::isxdigit(static_cast<unsigned char>(text[i])))
+            return false;
+    return true;
+}
+
+// Flush matrix made n x n preserving every existing entry
+// (row-major, old size deduced as its square root like stock);
+// new pairs get `prime` (0 on the diagonal). Already coherent
+// = returned unchanged.
+inline std::vector<double> convert_fix_flush_matrix(
+        const std::vector<double>& matrix, size_t filaments,
+        double prime) {
+    if (filaments == 0 || matrix.size() == filaments * filaments)
+        return matrix;
+    const size_t old_n = static_cast<size_t>(
+        std::sqrt(static_cast<double>(matrix.size())));
+    std::vector<double> fixed;
+    fixed.reserve(filaments * filaments);
+    for (size_t i = 0; i < filaments; ++i)
+        for (size_t j = 0; j < filaments; ++j) {
+            if (i < old_n && j < old_n &&
+                i * old_n + j < matrix.size())
+                fixed.push_back(matrix[i * old_n + j]);
+            else
+                fixed.push_back(i == j ? 0.0 : prime);
+        }
+    return fixed;
+}
+
+// Triangle-count warning level: 0 = normal, 1 = large (load /
+// slice will take a while), 2 = very large. Nothing is ever
+// decimated: paint and detail are kept exactly as they are.
+inline int convert_triangle_level(long long total,
+                                  long long largest_object) {
+    if (total >= 4000000LL || largest_object >= 3000000LL)
+        return 2;
+    if (total >= 1500000LL || largest_object >= 1000000LL)
+        return 1;
+    return 0;
 }
 
 struct Convert3mfPlan {
@@ -584,6 +802,96 @@ inline Convert3mfPlan plan_convert_3mf(const Convert3mfInput& in) {
                        "n'existe pas sur la U1, remplacé par le "
                        "filament 1)."
                      : "."));
+    }
+
+    // Rev29: accelerations / speeds / jerks above the U1 machine
+    // max (from the user's U1 preset) clamped to that max, and
+    // negative values to 0. Percent forms clamped to 100 % of
+    // their clamped base. A limit of 0 (unknown) clamps nothing:
+    // no invented max. Filaments are never in these keys.
+    {
+        struct Limit {
+            const std::vector<std::string>* keys;
+            double max;
+            const char* label;
+        };
+        const Limit limits[] = {
+            {&convert_acceleration_keys(),
+             in.machine_max_acceleration, "accélérations"},
+            {&convert_speed_keys(), in.machine_max_speed,
+             "vitesses"},
+            {&convert_jerk_keys(), in.machine_max_jerk, "jerks"},
+        };
+        for (const Limit& limit : limits) {
+            if (limit.max <= 0) continue;
+            std::string detail;
+            for (const std::string& key : *limit.keys) {
+                const std::string value = convert_scalar(in, key);
+                if (value.empty()) continue;
+                std::string normalized;
+                if (!convert_clamp_numeric_list(
+                        value, 0.0, limit.max, 100.0, normalized))
+                    continue;
+                plan.normalized_values.emplace_back(key, normalized);
+                if (!detail.empty()) detail += ", ";
+                detail += key + " " + convert_trim(value) + " -> " +
+                          normalized;
+            }
+            if (!detail.empty())
+                plan.warnings_fr.push_back(
+                    std::string("Rev29 : ") + limit.label +
+                    " au-dessus du maximum de la U1 ramenées au "
+                    "maximum de ton profil U1 (" +
+                    std::to_string(
+                        static_cast<long long>(limit.max)) +
+                    ") : " + detail +
+                    ". Filaments inchangés.");
+        }
+    }
+
+    // Rev29: very large geometry is kept whole (paint included),
+    // but said plainly so a long load is not read as a crash.
+    {
+        const int level = convert_triangle_level(
+            in.total_triangles, in.largest_object_triangles);
+        if (level > 0)
+            plan.warnings_fr.push_back(
+                std::string(level == 2
+                                ? "Très gros modèle : "
+                                : "Gros modèle : ") +
+                std::to_string(in.total_triangles) +
+                " triangles au total (plus gros objet " +
+                std::to_string(in.largest_object_triangles) +
+                "). Aucun triangle retiré, peinture gardée : "
+                "chargement et découpage peuvent être longs, "
+                "laisse le slicer travailler sans le fermer.");
+    }
+
+    // Rev29: filament-vector coherence. Counts that disagree,
+    // a flush matrix that is not n x n or wipe-tower positions
+    // that do not match the plate count are made coherent in
+    // the GUI preserving every existing entry; filaments, order
+    // and colors themselves are never dropped or reordered.
+    {
+        const long long colors =
+            static_cast<long long>(in.filament_colors.size());
+        const bool counts_differ =
+            (in.filament_id_count >= 0 && colors > 0 &&
+             in.filament_id_count != colors) ||
+            (in.filament_type_count >= 0 && colors > 0 &&
+             in.filament_type_count != colors);
+        const bool flush_bad =
+            in.flush_matrix_size >= 0 && colors > 0 &&
+            in.flush_matrix_size != colors * colors;
+        const bool tower_bad =
+            in.wipe_tower_count >= 0 &&
+            in.wipe_tower_count != plates;
+        if (counts_differ || flush_bad || tower_bad)
+            plan.warnings_fr.push_back(
+                "Listes de filaments / purges / tour de purge "
+                "rendues cohérentes pour la U1 (entrées "
+                "existantes gardées, aucune couleur retirée ni "
+                "réordonnée).");
     }
 
     // G-code sliced for the other printer can never print on the U1.

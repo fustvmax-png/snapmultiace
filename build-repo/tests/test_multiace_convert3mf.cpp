@@ -530,6 +530,105 @@ int main() {
             "wall_filament", "", out));
     }
 
-    std::printf("rev26 convert3mf tests OK\n");
+
+    // Rev29: accelerations/speeds/jerks above the U1 max,
+    // generic values, triangles, coherence. Santa-like big
+    // file vs Sonic-like small file.
+    {
+        std::string out;
+        assert(convert_clamp_numeric_list("20000", 0, 10000, 100, out)
+               && out == "10000");
+        assert(convert_clamp_numeric_list("20000,8000", 0, 10000, 100, out)
+               && out == "10000,8000");
+        assert(convert_clamp_numeric_list("150%", 0, 10000, 100, out)
+               && out == "100%");
+        assert(convert_clamp_numeric_list("-500", 0, 10000, 100, out)
+               && out == "0");
+        assert(!convert_clamp_numeric_list("8000", 0, 10000, 100, out));
+        assert(!convert_clamp_numeric_list("50%", 0, 10000, 100, out));
+        assert(!convert_clamp_numeric_list("nil", 0, 100, 100, out));
+        assert(!convert_clamp_numeric_list("abc", 0, 100, 100, out));
+        assert(convert_clamp_numeric_list("120%", 0, 100, 100, out)
+               && out == "100%");
+        assert(convert_key_never_clamped("filament_temperature")
+               || convert_key_never_clamped("nozzle_temperature"));
+        assert(convert_key_never_clamped("filament_colour"));
+        assert(!convert_key_never_clamped("default_acceleration"));
+        assert(convert_is_valid_color("#FF0000"));
+        assert(convert_is_valid_color("#F00"));
+        assert(!convert_is_valid_color("red"));
+        assert(!convert_is_valid_color("#GG0000"));
+        assert(convert_triangle_level(500000, 400000) == 0);
+        assert(convert_triangle_level(2000000, 500000) == 1);
+        assert(convert_triangle_level(5000000, 100000) == 2);
+        auto fixed = convert_fix_flush_matrix({0, 100, 100, 0}, 3, 140);
+        assert(fixed.size() == 9);
+        assert(fixed[0] == 0 && fixed[1] == 100 && fixed[8] == 0);
+        assert(fixed[2] == 140 && fixed[6] == 140);
+        assert(convert_fix_flush_matrix(fixed, 3, 140) == fixed);
+    }
+    {
+        // Big Santa-like: accel 20000 > U1 max 10000, speed
+        // 600 > 500, jerk 30 > 10, 5M triangles, incoherent
+        // flush matrix: all normalized/warned, filaments kept.
+        Convert3mfInput in = x1c();
+        in.machine_max_acceleration = 10000;
+        in.machine_max_speed = 500;
+        in.machine_max_jerk = 10;
+        in.scalar_values["default_acceleration"] = "20000";
+        in.scalar_values["outer_wall_acceleration"] = "8000";
+        in.scalar_values["bridge_acceleration"] = "150%";
+        in.scalar_values["travel_speed"] = "600";
+        in.scalar_values["outer_wall_speed"] = "200";
+        in.scalar_values["default_jerk"] = "30";
+        in.total_triangles = 5000000;
+        in.largest_object_triangles = 2000000;
+        in.filament_id_count = 4;
+        in.filament_type_count = 4;
+        in.flush_matrix_size = 9; // 4 filaments -> must be 16
+        in.wipe_tower_count = 1;
+        const Convert3mfPlan plan = plan_convert_3mf(in);
+        assert(plan.convert);
+        auto normalized = [&plan](const std::string& key) {
+            for (const auto& e : plan.normalized_values)
+                if (e.first == key) return e.second;
+            return std::string("<absent>");
+        };
+        assert(normalized("default_acceleration") == "10000");
+        assert(normalized("bridge_acceleration") == "100%");
+        assert(normalized("travel_speed") == "500");
+        assert(normalized("default_jerk") == "10");
+        assert(normalized("outer_wall_acceleration") == "<absent>");
+        assert(normalized("outer_wall_speed") == "<absent>");
+        assert(has_warning(plan, "accélérations au-dessus du maximum"));
+        assert(has_warning(plan, "Très gros modèle"));
+        assert(has_warning(plan, "5000000 triangles"));
+        assert(has_warning(plan, "rendues cohérentes"));
+        assert(!resets(plan, "filament_colour"));
+    }
+    {
+        // Sonic-like small file, values inside U1 limits:
+        // nothing normalized, no triangle warning.
+        Convert3mfInput in = x1c();
+        in.machine_max_acceleration = 10000;
+        in.machine_max_speed = 500;
+        in.machine_max_jerk = 10;
+        in.scalar_values["default_acceleration"] = "6000";
+        in.scalar_values["travel_speed"] = "300";
+        in.total_triangles = 300000;
+        in.largest_object_triangles = 200000;
+        in.flush_matrix_size = 16;
+        in.wipe_tower_count = 1;
+        const Convert3mfPlan plan = plan_convert_3mf(in);
+        assert(plan.convert && plan.normalized_values.empty());
+        assert(!has_warning(plan, "gros modèle"));
+        // Unknown machine limit (0): no invented clamp.
+        in.machine_max_acceleration = 0;
+        in.scalar_values["default_acceleration"] = "99999";
+        const Convert3mfPlan unknown = plan_convert_3mf(in);
+        assert(unknown.normalized_values.empty());
+    }
+
+    std::printf("rev29 convert3mf tests OK\n");
     return 0;
 }

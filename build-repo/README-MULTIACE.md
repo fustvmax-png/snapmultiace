@@ -1640,3 +1640,182 @@ l'identité de rev et les tests diffèrent).
   message clair ; petit modèle = % quand même visible.
   Tant que ce test n'est pas fait : préparé et testé
   hors ligne, pas « réglé ».
+
+## Rev29 — Convertisseur durci (gros fichiers) + téléchargement MakerWorld natif (2026-12-31)
+
+Base **rev28 complète**, **rien compilé (slicer), rien publié** :
+zip de test seulement, compilation après feu vert de Fabrice.
+`kCurrentRev = 29`. Retours rev27 : certains fichiers plantent
+ou affichent des erreurs à la conversion (ex. La Cosa Bella
+Santa ; un Sonic passe), touches de téléchargement MakerWorld
+toujours sans effet.
+
+- **Audit convertisseur** : le projet, les presets intégrés et
+  les plateaux étaient normalisés (rev26), mais **pas les
+  overrides par objet / par volume** — un créateur peut mettre
+  une accélération énorme ou une valeur invalide sur un seul
+  objet, et elle arrivait telle quelle sur la U1. Rien ne
+  bornait non plus les accélérations / vitesses / jerks du
+  projet au maximum machine de la U1, ni les autres valeurs
+  numériques hors de la plage acceptée par le slicer (valeurs
+  rouges), ni les enums inconnus des slicers récents, ni les
+  incohérences listes de filaments / matrice de purge
+  (n×n) / positions de tour de purge par plateau. Les gros
+  modèles n'étaient pas comptés : chargement long lu comme un
+  plantage.
+- **Normalisation compatible U1, filaments tels quels** :
+  accélérations, vitesses et jerks au-dessus du maximum de
+  **ton profil U1** (lu dans le preset, jamais inventé ;
+  inconnu = aucun clamp) ramenés à ce maximum, formes en %
+  ramenées à 100 % de leur base ; toute autre valeur
+  numérique de process hors plage acceptée par le slicer
+  ramenée dans la plage ; hauteur de couche ≤ 0 → 0,2 ;
+  enum inconnu retiré (défaut U1) ; appliqué au projet, aux
+  presets intégrés, aux plateaux **et aux overrides objets /
+  volumes**. Matrice de purge rendue n×n et tour de purge par
+  plateau, entrées existantes gardées ; couleur de filament
+  illisible seulement remplacée par un gris neutre et dite.
+  **Filaments jamais clampés** : noms, ordre, couleurs,
+  types, températures, débit tels quels, aucune Sync proposée.
+  Résumé : nombre de valeurs normalisées + détail.
+- **Gros triangles comptés, jamais retirés** : total et plus
+  gros objet comptés sans copier les maillages ; au-delà de
+  1,5 M de triangles (4 M = très gros), le résumé le dit et
+  prévient que chargement/découpage peuvent être longs.
+  Aucune décimation, peinture gardée. Recentrage des
+  plateaux durci (objet/instance nuls, boîte vide ou non
+  finie ignorés au lieu de planter).
+- **MakerWorld, autre piste** : un bouton de téléchargement
+  ne navigue pas forcément — le site peut récupérer le
+  fichier lui-même et le remettre au navigateur en
+  blob / Content-Disposition, ce qui ne déclenche **aucun**
+  événement de navigation wxWebView : toutes les
+  interceptions rev21-rev28 ne voyaient alors rien, touche
+  « sans effet ». Rev29 enregistre le gestionnaire natif
+  **WebView2 DownloadStarting** (Windows) : tout
+  téléchargement démarré par la page, blob compris, est
+  décidé en logique pure ; un .3mf/.stl est téléchargé par
+  WebView2 lui-même dans ton dossier de téléchargement
+  (session de la page, URL signée et blob fonctionnent,
+  cookies toujours jamais lus), barre rev28 avec %/Mo,
+  Annuler réel sur l'opération, puis ouverture convertie
+  U1 et bascule Préparer comme avant ; autre fichier =
+  refusé et dit, jamais enregistré en silence ailleurs.
+  L'endpoint profil qui répond du JSON en natif est rerouté
+  vers le fetch dans la page ; la navigation de repli qui
+  atterrit **sur** le document JSON suit maintenant l'URL
+  signée qu'il annonce. Hôtes makerworld.com.cn /
+  bambulab.cn reconnus. Journal : début de téléchargement
+  natif + nom suggéré, pour trancher au prochain test.
+- **Tests** : `test_multiace_convert3mf.cpp` rev29 (clamp
+  listes/%/négatifs, Santa-like accélération 20000 → max
+  U1, vitesse/jerk, 5 M triangles, matrice incohérente ;
+  Sonic-like petit fichier intact ; limite inconnue = aucun
+  clamp inventé ; filaments jamais clampés) +
+  `test_multiace_makerworld.cpp` rev29 (décision native
+  blob/disposition/signé/profil, refus pdf, script JSON,
+  hôtes .cn) + statiques rev29 + mise à jour rev29. Suite
+  hors ligne : 5 Python et 7 C++ verts ; 7 C++ non
+  compilables ici faute de `nlohmann/json.hpp` système,
+  échec identique sur la rev28. Patch régénéré depuis la
+  source v2.4.3 patchée rev28, `git apply --check` OK sur
+  source propre (voir rapport).
+- **À prouver en vrai, après feu vert de compilation** :
+  La Cosa Bella Santa s'ouvre convertie sans erreur rouge
+  (résumé : valeurs normalisées + triangles), Sonic toujours
+  OK, filaments identiques ; MakerWorld : touche
+  téléchargement d'un modèle → barre rev28 dès le clic,
+  fichier dans le dossier de téléchargement, projet converti
+  dans Préparer ; annulation pendant le téléchargement natif
+  OK. Tant que ce test n'est pas fait : préparé et testé
+  hors ligne, pas « réglé ».
+
+## Rev30 — Vues web isolées, onglet MultiACE blanc récupéré tout seul (2026-12-31)
+
+Base **rev29 complète**, **rien compilé (slicer), rien publié** :
+zip de test seulement, compilation après feu vert de Fabrice.
+`kCurrentRev = 30`. Retour réel rev29 : après un clic
+téléchargement MakerWorld, le site MultiACE est blanc ; fermer
+et rouvrir le slicer le fait remarcher. Convertisseur,
+téléchargement MakerWorld rev29, séchage, système/mise à jour
+inchangés (audit diff rev29 → rev30 : seuls l'isolation /
+récupération des vues web, l'identité de rev et les tests
+diffèrent).
+
+- **Audit rev29** : l'onglet MultiACE ne retenait que son URL
+  chargée et, à l'activation, repartait aussitôt si l'URL
+  correspondait — une vue blanchie pendant qu'elle était
+  cachée (processus WebView2 mort, erreur de chargement, page
+  morte après le gel de l'interface pendant la conversion)
+  restait donc blanche pour toujours, seul un redémarrage ou
+  le bouton Recharger manuel la relançait. Une erreur de
+  chargement gardait aussi l'URL en cache : revenir sur
+  l'onglet ne réessayait jamais. Et la progression du
+  téléchargement natif repeignait / recalculait la mise en
+  page à chaque événement `BytesReceivedChanged`, sans
+  limite, ce qui peut affamer le repeint des autres vues.
+- **État propre à chaque vue** : l'onglet MultiACE suit son
+  propre état (chargée / en cours / en échec / à recharger),
+  décidé en logique pure (`multiace_tab_action`) : page saine
+  = repeint seulement (Show/Layout/Refresh), état gardé, un
+  téléchargement MakerWorld en cours seul ne la recharge
+  jamais ; page marquée à recharger, en échec, blanche
+  (`about:blank`) ou jamais chargée = **rechargement
+  automatique** à l'activation, sans redémarrer le slicer ;
+  chargement déjà en cours laissé tranquille (le relancer à
+  chaque changement d'onglet le garderait blanc), borné par
+  un chien de garde (15 s sans réponse = échec dit, nouvel
+  essai automatique).
+- **Le téléchargement ne casse plus MultiACE** : démarrer un
+  téléchargement ne touche rien dans l'onglet MultiACE ; sa
+  fin (ouvert, annulé, refusé, bloqué) marque seulement
+  l'onglet « à recharger », en différé — rien n'est chargé en
+  arrière-plan pendant qu'il est caché, le prochain affichage
+  recharge. Le gestionnaire natif `DownloadStarting` vérifie
+  maintenant l'émetteur : un téléchargement d'une autre vue
+  (MultiACE, Appareil, Cloud) est laissé complètement
+  tranquille, aucun état changé, rien annulé. Progression
+  limitée (même % à moins de 250 ms ignoré ; changement de %
+  et 100 % toujours affichés) pour ne plus affamer les
+  autres vues.
+- **Récupération ProcessFailed par vue** (Windows/WebView2) :
+  si le processus d'une vue meurt, son gestionnaire marque
+  seulement son propre onglet à recharger (émetteur vérifié
+  contre sa propre vue) ; l'onglet MultiACE se recharge tout
+  seul à l'écran (au plus 2 essais automatiques, puis message
+  clair + Recharger manuel, jamais de boucle infinie), la
+  page MakerWorld se recharge sur la page où elle était, à
+  l'écran ou à la prochaine ouverture. Hors Windows :
+  LOADED/ERROR + décision d'activation restent actifs.
+- **Limite dite plainement** : cette version de wxWidgets
+  n'expose pas de dossier de données WebView2 par vue, le
+  profil navigateur reste donc partagé par le processus.
+  L'isolation rev30 est état, événements, émetteurs vérifiés
+  et récupération automatique — pas un profil séparé, pas
+  vendu comme tel.
+- **Tests** : `test_multiace_makerworld.cpp` rev30 (page
+  saine repeinte même pendant un téléchargement, blanc /
+  autre URL / marquée / échec = rechargement, en cours laissé
+  tranquille, chien de garde 15 s, auto-rechargement borné et
+  jamais en caché, limitation de progression) +
+  `test_makerworld_home.py` rev30 (ancien retour anticipé
+  rev29 absent, code de téléchargement sans aucun accès direct
+  à la vue/statut MultiACE, émetteur vérifié avant traitement,
+  activation sans écriture de l'état de téléchargement,
+  compteur borné) + mise à jour rev30. Suite hors ligne :
+  5 Python verts, C++ verts (voir rapport ; les tests
+  nlohmann compilés avec l'en-tête local de la source).
+  Patch : compteurs et offsets de hunks recalculés par script
+  validé à 0 changement sur la rev29, `git apply --stat` OK ;
+  pas de `git apply --check` sur source propre dans cet
+  environnement.
+- **À prouver en vrai, après feu vert de compilation** :
+  onglet MultiACE ouvert une fois → MakerWorld → clic
+  téléchargement d'un modèle → projet converti dans Préparer
+  → onglet MultiACE : le site s'affiche (rechargement
+  automatique dit dans le statut), sans fermer le slicer ;
+  pendant un téléchargement, aller voir l'onglet MultiACE :
+  pas de page blanche durable ; imprimante éteinte : message
+  clair, pas de boucle de rechargement, Recharger manuel
+  repart quand elle est rallumée. Tant que ce test n'est pas
+  fait : préparé et testé hors ligne, pas « réglé ».

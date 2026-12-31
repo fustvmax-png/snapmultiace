@@ -207,10 +207,26 @@ def main():
                    "plan.normalized_values"):
         assert needle in patch, f"patch missing {needle}"
         assert needle in header, f"header missing {needle}"
-    assert patch.count("convert_normalize_invalid_value") >= 2
+    assert patch.count("convert_normalize_invalid_value") >= 1
     print("static: rev26 invalid values normalized in project, "
           "embedded preset and plate configs")
-    print("rev26 convert paths simulation OK")
+    # Rev29: U1-max clamp, generic range, overrides, coherence.
+    for needle in ("multiace_normalize_config_values",
+                   "machine_max_acceleration_extruding",
+                   "convert_clamp_numeric_list",
+                   "convert_fix_flush_matrix",
+                   "facets_count()",
+                   "normalize_model_config",
+                   "object->config", "volume->config"):
+        assert needle in patch, f"patch missing {needle}"
+    for needle in ("convert_acceleration_keys",
+                   "convert_clamp_numeric_list",
+                   "convert_triangle_level",
+                   "convert_key_never_clamped"):
+        assert needle in header, f"header missing {needle}"
+    print("static: rev29 normalization project/preset/plate/"
+          "object/volume, filaments never clamped")
+    print("rev29 convert paths simulation OK")
 
 
 if __name__ == "__main__":

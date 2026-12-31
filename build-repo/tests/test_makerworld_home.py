@@ -24,7 +24,7 @@ def check(cond, msg):
 
 
 # --- Identity / base rev20 kept ---
-check("kCurrentRev = 28" in update, "kCurrentRev 28")
+check("kCurrentRev = 30" in update, "kCurrentRev 30")
 check("post_body_set" in patch, "rev20 dryer transport fix kept")
 check((ROOT / "overlay/src/libslic3r/MultiAceConvert3mf.hpp").exists(),
       "rev20 converter kept")
@@ -197,9 +197,12 @@ for needle in ["begin_back()", "begin_forward()", "begin_home(",
                "nav_timer->GetId()",
                "m_makerworld_loaded)"]:
     check(needle in patch, f"rev27 navigation missing {needle}")
+# Rev30 note: m_makerworld_page->IsShownOnScreen is back for
+# process-failure recovery only (reload now vs on next
+# opening), never to gate the SPA poll (rev27 rule kept: the
+# poll still runs once MakerWorld was opened, shown or not).
 for forbidden in ["->GoBack()", "->GoForward()", "CanGoBack()",
-                  "CanGoForward()",
-                  "m_makerworld_page->IsShownOnScreen"]:
+                  "CanGoForward()"]:
     check(forbidden not in patch,
           f"rev27 native-history path back: {forbidden}")
 for needle in ["begin_back", "begin_forward", "begin_home",
@@ -258,4 +261,102 @@ check("frame->m_makerworld_page->Update()" in dl28,
 check(dl28.count("set_downloading(false)") >= 5,
       "rev28 bar hidden on every end path")
 
-print("makerworld home rev28 static checks OK")
+# --- Rev29: native WebView2 download (other track) ---
+# A download button can hand the file to the browser as blob /
+# Content-Disposition with no navigation event: native
+# DownloadStarting handler, model decision in pure core,
+# WebView2 downloads to our folder, progress + cancel +
+# converted opening; JSON-landed fallback follows its URL.
+for needle in ["add_DownloadStarting",
+               "ICoreWebView2DownloadStartingEventHandler",
+               "add_BytesReceivedChanged", "add_StateChanged",
+               "put_ResultFilePath", "put_Handled",
+               "multiace_makerworld_install_native_download",
+               "multiace_makerworld_native_finished",
+               "makerworld_native_download",
+               "makerworld_page_json_redirect_script",
+               "MakerWorld native download"]:
+    check(needle in patch, f"rev29 native download missing {needle}")
+for needle in ["makerworld_native_download",
+               "MakerWorldNativeDownload",
+               "makerworld_page_json_redirect_script",
+               "makerworld.com.cn"]:
+    check(needle in header, f"rev29 pure core missing {needle}")
+# Native finish: converting bar before load, Prepare after.
+nat = patch.split("multiace_makerworld_native_finished(bool ok)")[1]
+check(nat.index("MakerWorldProgressPhase::Converting")
+      < nat.index("load_project(from_path(target))")
+      < nat.index("select_tab(MainFrame::tp3DEditor)"),
+      "rev29 native order: converting -> load -> Prepare")
+# --- Rev30: web-view isolation, MultiACE tab auto-recovery ---
+# Real rev29 report: MakerWorld download click -> MultiACE tab
+# white until slicer restart. Root chain: tab remembered only
+# its URL and activation returned at once when it matched; a
+# load error kept the cached URL; native progress repainted
+# unthrottled. Now: own load state per tab, deferred dirty
+# mark at download end, automatic bounded reload, ProcessFailed
+# recovery per view, sender checks, progress throttle.
+for needle in ["multiace_tab_action", "MultiAceTabState",
+               "m_multiace_needs_reload", "m_multiace_page_loaded",
+               "m_multiace_load_pending", "m_multiace_load_failed",
+               "multiace_mark_needs_reload",
+               "multiace_install_recovery_handlers",
+               "add_ProcessFailed",
+               "ICoreWebView2ProcessFailedEventHandler",
+               "m_multiace_health_timer", "health_timer->Start(1000)",
+               "multiace_tab_load_timed_out",
+               "multiace_tab_auto_reload_allowed",
+               "makerworld_progress_should_show",
+               "m_makerworld_needs_reload",
+               "rechargé automatiquement",
+               "another web view ignored"]:
+    check(needle in patch, f"rev30 isolation missing {needle}")
+for needle in ["multiace_tab_action", "MultiAceTabAction",
+               "multiace_tab_current_url_healthy",
+               "multiace_tab_load_timed_out",
+               "multiace_tab_auto_reload_allowed",
+               "makerworld_progress_should_show",
+               "kMultiAceTabMaxAutoReloads",
+               "kMakerWorldProgressMinIntervalMs"]:
+    check(needle in header, f"rev30 pure core missing {needle}")
+# The rev29 early return that kept the white page is gone.
+check("already showing the stock page, keep its state" not in patch,
+      "rev29 cached-URL early return gone")
+# Isolation: MakerWorld download code never touches the
+# MultiACE view/status directly; the only bridge is the
+# deferred mark. Extract the download functions region.
+dl30 = patch.split("void MainFrame::multiace_makerworld_set_downloading")[1]
+# Up to the recovery helpers (the MultiACE tab's own
+# ProcessFailed handler legitimately writes its own status).
+dl30 = dl30.split("// Rev30: find the real wxWebView")[0]
+# set_downloading itself is the bridge (mark only).
+bridge = dl30.split("void MainFrame::multiace_makerworld_set_progress")[0]
+check("multiace_mark_needs_reload" in bridge,
+      "rev30 deferred mark at download end")
+for forbidden in ["m_multiace_view->load_url",
+                  "m_multiace_view->Show",
+                  "m_multiace_status"]:
+    check(forbidden not in dl30,
+          f"rev30 download code touches MultiACE tab: {forbidden}")
+# DownloadStarting sender is checked against the MakerWorld
+# view's own backend before any state is touched.
+nat30 = patch.split("add_DownloadStarting")[1]
+check(nat30.index("GetNativeBackend") < nat30.index("get_DownloadOperation"),
+      "rev30 sender check before download handling")
+# MultiACE activation: decision first, reload only on Reload,
+# repaint/keep otherwise; download flag passed, never written.
+act30 = patch.split("void MainFrame::multiace_tab_activated")[1]
+act30 = act30.split("\n+// SoftFever")[0]
+check("multiace_tab_action(state)" in act30
+      and "MultiAceTabAction::Reload" in act30
+      and "state.makerworld_downloading = m_makerworld_downloading"
+      in act30,
+      "rev30 activation decision")
+check("m_makerworld_downloading =" not in act30,
+      "rev30 activation never writes download state")
+# Bounded auto-reload: health timer increments the counter,
+# manual Recharger resets it, LOADED resets it.
+check("++m_multiace_auto_reloads" in patch
+      and "m_multiace_auto_reloads = 0" in patch,
+      "rev30 bounded auto-reload counter")
+print("makerworld home rev30 static checks OK")
