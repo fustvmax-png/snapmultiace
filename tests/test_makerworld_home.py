@@ -24,7 +24,7 @@ def check(cond, msg):
 
 
 # --- Identity / base rev20 kept ---
-check("kCurrentRev = 27" in update, "kCurrentRev 27")
+check("kCurrentRev = 28" in update, "kCurrentRev 28")
 check("post_body_set" in patch, "rev20 dryer transport fix kept")
 check((ROOT / "overlay/src/libslic3r/MultiAceConvert3mf.hpp").exists(),
       "rev20 converter kept")
@@ -100,7 +100,7 @@ for forbidden in ['header("Cookie"', "GetCookies", "document.cookie"]:
     check(forbidden not in patch, f"cookie handling forbidden: {forbidden}")
 # Visible progress, cancel button, stall watchdog, long total
 # timeout only while bytes keep arriving.
-for needle in ["on_progress", "makerworld_progress_text",
+for needle in ["on_progress", "makerworld_progress(",
                "Annuler le téléchargement",
                "multiace_makerworld_cancel",
                "makerworld_download_timeout",
@@ -224,4 +224,38 @@ check("m_makerworld_awaiting_file = true;\n+        "
       "multiace_makerworld_refresh_nav();" in patch,
       "rev27 nav disabled immediately during page fetch")
 
-print("makerworld home rev27 static checks OK")
+# --- Rev28: visible progress bar, % + Mo, conversion, Prepare ---
+# Real wxGauge full width above the status label, shown from the
+# click (Preparing pulse) through Downloading (%/Mo) and
+# Converting (full bar, painted before the synchronous load),
+# hidden on done/cancel/error; Cancel only while cancellable.
+for needle in ["wxGauge", "m_makerworld_progress",
+               "m_makerworld_progress_indeterminate",
+               "multiace_makerworld_set_progress",
+               "MakerWorldProgressPhase::Preparing",
+               "MakerWorldProgressPhase::Downloading",
+               "MakerWorldProgressPhase::Converting",
+               "makerworld_progress_percent",
+               "->Pulse()", "wxGA_HORIZONTAL | wxGA_SMOOTH",
+               "conversion pour la U1 et ouverture sur le",
+               "sur le plateau"]:
+    check(needle in patch, f"rev28 progress missing {needle}")
+for needle in ["MakerWorldProgressPhase", "makerworld_progress(",
+               "makerworld_progress_percent", "cancellable",
+               "indeterminate"]:
+    check(needle in header, f"rev28 pure core missing {needle}")
+# Bar is not hidden before save/conversion anymore: the old
+# unconditional set_downloading(false) at completion is gone,
+# conversion state is set before load_project, and Prepare is
+# selected after it with the bar then hidden.
+dl28 = patch.split("multiace_makerworld_download(const std::string& url)")[1]
+check(dl28.index("MakerWorldProgressPhase::Converting")
+      < dl28.index("load_project(from_path(target))")
+      < dl28.index("select_tab(MainFrame::tp3DEditor)"),
+      "rev28 order: converting -> load -> Prepare")
+check("frame->m_makerworld_page->Update()" in dl28,
+      "rev28 bar painted before blocking conversion")
+check(dl28.count("set_downloading(false)") >= 5,
+      "rev28 bar hidden on every end path")
+
+print("makerworld home rev28 static checks OK")

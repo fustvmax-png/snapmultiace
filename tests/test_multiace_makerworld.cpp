@@ -205,6 +205,46 @@ int main()
            std::string::npos);
     assert(makerworld_progress_text(5u * 1024 * 1024, 0)
                .find('%') == std::string::npos);
+    // Rev28: visible progress bar states, pure core.
+    assert(makerworld_progress_percent(0, 0) == -1);
+    assert(makerworld_progress_percent(1, 4) == 25);
+    assert(makerworld_progress_percent(9, 4) == 100);
+    {
+        const auto prep = makerworld_progress(
+            MakerWorldProgressPhase::Preparing);
+        assert(prep.visible && prep.indeterminate &&
+               prep.cancellable && prep.percent == -1);
+        const auto dl = makerworld_progress(
+            MakerWorldProgressPhase::Downloading,
+            12u * 1024 * 1024, 48u * 1024 * 1024);
+        assert(dl.visible && !dl.indeterminate && dl.cancellable &&
+               dl.percent == 25 &&
+               dl.label.find("12,0 Mo / 48,0 Mo (25 %)") !=
+                   std::string::npos);
+        const auto chunked = makerworld_progress(
+            MakerWorldProgressPhase::Downloading,
+            5u * 1024 * 1024, 0);
+        assert(chunked.visible && chunked.indeterminate &&
+               chunked.percent == -1 &&
+               chunked.label.find('%') == std::string::npos &&
+               chunked.label.find("5,0 Mo") != std::string::npos);
+        const auto conv = makerworld_progress(
+            MakerWorldProgressPhase::Converting,
+            48u * 1024 * 1024, 48u * 1024 * 1024);
+        assert(conv.visible && !conv.indeterminate &&
+               !conv.cancellable && conv.percent == 100 &&
+               conv.label.find("48,0 Mo") != std::string::npos &&
+               conv.label.find("conversion pour la U1") !=
+                   std::string::npos &&
+               conv.label.find("plateau") != std::string::npos);
+        const auto done = makerworld_progress(
+            MakerWorldProgressPhase::Done);
+        assert(done.visible && done.percent == 100 &&
+               !done.cancellable);
+        const auto hidden = makerworld_progress(
+            MakerWorldProgressPhase::Hidden);
+        assert(!hidden.visible && !hidden.cancellable);
+    }
     // Stall watchdog decision.
     assert(!makerworld_download_stalled(1000, 1000));
     assert(!makerworld_download_stalled(1044, 1000));
@@ -449,6 +489,6 @@ int main()
     assert(makerworld_nav_message(MakerWorldNavAction::Home)
                .find("MakerWorld") != std::string::npos);
 
-    std::cout << "makerworld rev27 simulation OK\n";
+    std::cout << "makerworld rev28 simulation OK\n";
     return 0;
 }

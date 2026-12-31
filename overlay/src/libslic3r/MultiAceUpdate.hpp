@@ -30,7 +30,7 @@
 
 namespace multiace {
 
-inline constexpr int kCurrentRev = 27;
+inline constexpr int kCurrentRev = 28;
 inline constexpr const char* kUpdateApiUrl =
     "https://api.github.com/repos/fustvmax-png/snapmultiace/releases/latest";
 inline constexpr const char* kUpdateDownloadPrefix =

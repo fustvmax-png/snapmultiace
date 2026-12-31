@@ -650,6 +650,90 @@ inline std::string makerworld_progress_text(std::size_t downloaded,
     return text;
 }
 
+// Rev28: one visible progress bar for the whole MakerWorld
+// operation, decided here (pure) and only drawn by the GUI.
+// Preparing (profile fetch / connection, size unknown yet) =
+// indeterminate pulse, never a fake percentage. Downloading =
+// real percent + Mo when the site announces a total, Mo only
+// (indeterminate) when it does not. Converting = download is
+// 100 % and the label says the U1 conversion / opening on the
+// plate is running: load_project is synchronous, so no fake
+// conversion percentage is invented. Done = 100 %, project
+// shown in Prepare. Cancel is offered only while bytes can
+// still be stopped (Preparing/Downloading), never during the
+// conversion, which cannot be interrupted safely.
+enum class MakerWorldProgressPhase {
+    Hidden,
+    Preparing,
+    Downloading,
+    Converting,
+    Done,
+};
+
+struct MakerWorldProgress {
+    MakerWorldProgressPhase phase = MakerWorldProgressPhase::Hidden;
+    bool visible = false;
+    bool indeterminate = false;
+    bool cancellable = false;
+    int percent = -1; // -1 = unknown, gauge pulses
+    std::string label;
+};
+
+// Real percent, clamped; -1 when the total is unknown.
+inline int makerworld_progress_percent(std::size_t downloaded,
+                                       std::size_t total)
+{
+    if (total == 0)
+        return -1;
+    const std::size_t pct = downloaded * 100 / total;
+    return static_cast<int>(std::min<std::size_t>(100, pct));
+}
+
+inline MakerWorldProgress makerworld_progress(
+    MakerWorldProgressPhase phase, std::size_t downloaded = 0,
+    std::size_t total = 0)
+{
+    MakerWorldProgress out;
+    out.phase = phase;
+    switch (phase) {
+    case MakerWorldProgressPhase::Hidden:
+        return out;
+    case MakerWorldProgressPhase::Preparing:
+        out.visible = true;
+        out.indeterminate = true;
+        out.cancellable = true;
+        out.label = "MakerWorld prépare le fichier modèle…";
+        return out;
+    case MakerWorldProgressPhase::Downloading:
+        out.visible = true;
+        out.cancellable = true;
+        out.percent = makerworld_progress_percent(downloaded, total);
+        out.indeterminate = out.percent < 0;
+        out.label = makerworld_progress_text(downloaded, total);
+        return out;
+    case MakerWorldProgressPhase::Converting:
+        out.visible = true;
+        out.percent = 100;
+        out.label = "Téléchargement terminé";
+        if (downloaded > 0) {
+            const std::size_t tenths =
+                (downloaded * 10 + 512u * 1024u) / (1024u * 1024u);
+            out.label += " (" + std::to_string(tenths / 10) + "," +
+                         std::to_string(tenths % 10) + " Mo)";
+        }
+        out.label += " — conversion pour la U1 et ouverture "
+                     "sur le plateau…";
+        return out;
+    case MakerWorldProgressPhase::Done:
+        out.visible = true;
+        out.percent = 100;
+        out.label = "Modèle ouvert converti pour la U1, "
+                    "sur le plateau (Préparer).";
+        return out;
+    }
+    return out;
+}
+
 inline bool makerworld_download_stalled(long long now_seconds,
                                         long long last_byte_seconds)
 {

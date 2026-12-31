@@ -262,7 +262,7 @@ diff --git a/src/slic3r/GUI/MainFrame.cpp b/src/slic3r/GUI/MainFrame.cpp
 index d8d4bd4..1f4e499 100644
 --- a/src/slic3r/GUI/MainFrame.cpp
 +++ b/src/slic3r/GUI/MainFrame.cpp
-@@ -72,6 +72,35 @@
+@@ -72,6 +72,36 @@
  #include "ConfigWizard.hpp"
  #include "Widgets/WebView.hpp"
  #include "DailyTips.hpp"
@@ -272,6 +272,7 @@ index d8d4bd4..1f4e499 100644
 +#include "libslic3r/MultiAceMakerWorld.hpp" // SnapMultiACE rev23 MakerWorld home page
 +#include <wx/weakref.h> // SnapMultiACE rev21 download lifetime
 +#include <wx/webview.h> // SnapMultiACE rev21 plain MakerWorld view
++#include <wx/gauge.h> // SnapMultiACE rev28 MakerWorld progress bar
 +#include "GUI.hpp" // SnapMultiACE rev21 into_path/from_path
 +#include <wx/dialog.h>
 +#include <wx/stdpaths.h>
@@ -298,7 +299,7 @@ index d8d4bd4..1f4e499 100644
  
  #ifdef _WIN32
  #include <dbt.h>
-@@ -91,6 +120,1470 @@
+@@ -91,6 +121,1470 @@
  namespace Slic3r {
  namespace GUI {
  
@@ -1769,7 +1770,7 @@ index d8d4bd4..1f4e499 100644
  wxDEFINE_EVENT(EVT_SELECT_TAB, wxCommandEvent);
  wxDEFINE_EVENT(EVT_HTTP_ERROR, wxCommandEvent);
  wxDEFINE_EVENT(EVT_SHOW_IP_DIALOG, wxCommandEvent);
-@@ -461,8 +1954,57 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
+@@ -461,8 +1955,57 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
  #endif // __WINDOWS__
  
  
@@ -1827,7 +1828,7 @@ index d8d4bd4..1f4e499 100644
      // initialize layout from config
      update_layout();
      sizer->SetSizeHints(this);
-@@ -536,6 +2078,23 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
+@@ -536,6 +2079,23 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
              event.Veto();
              return;
          }
@@ -1851,7 +1852,7 @@ index d8d4bd4..1f4e499 100644
  
      #if 0 // BBS
          //if (m_plater != nullptr) {
-@@ -1245,6 +2804,12 @@ void MainFrame::init_tabpanel() {
+@@ -1245,6 +2805,12 @@ void MainFrame::init_tabpanel() {
              }
          }
  
@@ -1864,7 +1865,7 @@ index d8d4bd4..1f4e499 100644
          if (panel)
              panel->SetFocus();
  
-@@ -1268,13 +2833,271 @@ void MainFrame::init_tabpanel() {
+@@ -1268,13 +2834,302 @@ void MainFrame::init_tabpanel() {
      });
  
      if (wxGetApp().is_editor()) {
@@ -1946,9 +1947,32 @@ index d8d4bd4..1f4e499 100644
 +            maker_bar->Add(maker_cancel_button, 0, wxALL, FromDIP(6));
 +            auto* maker_status = new wxStaticText(m_makerworld_page,
 +                wxID_ANY, wxEmptyString);
-+            maker_status->SetForegroundColour(wxColour(105, 115, 128));
++            // Rev28: the status line doubles as the progress
++            // label (phase, % and Mo), so it is bold and dark,
++            // readable at a glance above the page.
++            maker_status->SetForegroundColour(wxColour(35, 44, 56));
++            {
++                wxFont font = maker_status->GetFont();
++                font.SetWeight(wxFONTWEIGHT_BOLD);
++                font.SetPointSize(font.GetPointSize() + 1);
++                maker_status->SetFont(font);
++            }
 +            m_makerworld_status = maker_status;
++            // Rev28: real full-width progress bar, hidden when
++            // idle, shown from the download click to the end
++            // of the U1 conversion (see
++            // multiace_makerworld_set_progress). Before, the
++            // only feedback was the small grey status text.
++            auto* maker_progress = new wxGauge(
++                m_makerworld_page, wxID_ANY, 100,
++                wxDefaultPosition, wxSize(-1, FromDIP(22)),
++                wxGA_HORIZONTAL | wxGA_SMOOTH);
++            maker_progress->Hide();
++            m_makerworld_progress = maker_progress;
 +            maker_sizer->Add(maker_bar, 0, wxEXPAND);
++            maker_sizer->Add(maker_progress, 0,
++                             wxEXPAND | wxLEFT | wxRIGHT | wxTOP,
++                             FromDIP(6));
 +            maker_sizer->Add(maker_status, 0,
 +                             wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM,
 +                             FromDIP(6));
@@ -2112,6 +2136,14 @@ index d8d4bd4..1f4e499 100644
 +            // be swallowed by (or swallow) the update-check
 +            // timer handler also bound on MainFrame.
 +            Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
++                // Rev28: pulse the progress bar while the size
++                // is still unknown (preparing / chunked
++                // download); local widget call only.
++                if (m_makerworld_downloading &&
++                    m_makerworld_progress_indeterminate &&
++                    m_makerworld_progress)
++                    static_cast<wxGauge*>(m_makerworld_progress)
++                        ->Pulse();
 +                if (m_makerworld_loaded)
 +                    multiace_makerworld_refresh_nav();
 +            }, nav_timer->GetId());
@@ -2138,7 +2170,7 @@ index d8d4bd4..1f4e499 100644
          m_param_panel = new ParamsPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBK_LEFT | wxTAB_TRAVERSAL);
        
      }
-@@ -1291,14 +3114,24 @@ void MainFrame::init_tabpanel() {
+@@ -1291,14 +3146,24 @@ void MainFrame::init_tabpanel() {
      m_monitor->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_monitor, _L("Device"), std::string("tab_monitor_active"), std::string("tab_monitor_active"), false);
  
@@ -2165,7 +2197,7 @@ index d8d4bd4..1f4e499 100644
  
      if (wxGetApp().is_enable_multi_machine()) {
          m_multi_machine = new MultiMachinePage(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
-@@ -1311,6 +3144,55 @@ void MainFrame::init_tabpanel() {
+@@ -1311,6 +3176,55 @@ void MainFrame::init_tabpanel() {
      m_project->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_project, _L("Project"), std::string("tab_auxiliary_active"), std::string("tab_auxiliary_active"), false);
  
@@ -2221,7 +2253,7 @@ index d8d4bd4..1f4e499 100644
      m_calibration = new CalibrationPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
      m_calibration->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_calibration, _L("Calibration"), std::string("tab_calibration_active"), std::string("tab_calibration_active"), false);
-@@ -1329,15 +3211,772 @@ void MainFrame::init_tabpanel() {
+@@ -1329,15 +3243,854 @@ void MainFrame::init_tabpanel() {
      }
  }
  
@@ -2451,13 +2483,49 @@ index d8d4bd4..1f4e499 100644
 +void MainFrame::multiace_makerworld_set_downloading(bool downloading)
 +{
 +    m_makerworld_downloading = downloading;
-+    if (m_makerworld_cancel_button) {
-+        m_makerworld_cancel_button->Show(downloading);
++    if (!downloading) {
++        // Rev28: operation over (done, cancelled, refused,
++        // stalled): bar and cancel button go away together.
++        // While downloading, set_progress owns their state,
++        // so the conversion phase can hide Cancel (it cannot
++        // be interrupted) without hiding the bar.
++        m_makerworld_progress_indeterminate = false;
++        if (m_makerworld_progress)
++            m_makerworld_progress->Hide();
++        if (m_makerworld_cancel_button)
++            m_makerworld_cancel_button->Hide();
 +        if (m_makerworld_page)
 +            m_makerworld_page->Layout();
 +    }
 +    // Rev23: navigation buttons follow the awaiting-file gate.
 +    multiace_makerworld_refresh_nav();
++}
++
++// Rev28: draw one progress state decided by the pure core
++// (makerworld_progress): bar visible for the whole operation,
++// real percent + Mo while bytes arrive, pulse while the size
++// is unknown, full bar + conversion label while the project
++// is converted/opened, Cancel only while it can still stop
++// something. The label is the status line, kept in sync.
++void MainFrame::multiace_makerworld_set_progress(
++    const multiace::MakerWorldProgress& progress)
++{
++    m_makerworld_progress_indeterminate = progress.indeterminate;
++    if (auto* gauge =
++            dynamic_cast<wxGauge*>(m_makerworld_progress)) {
++        gauge->Show(progress.visible);
++        if (progress.percent >= 0)
++            gauge->SetValue(progress.percent);
++        else if (progress.visible)
++            gauge->Pulse();
++    }
++    if (m_makerworld_cancel_button)
++        m_makerworld_cancel_button->Show(
++            progress.cancellable && m_makerworld_downloading);
++    if (!progress.label.empty())
++        multiace_makerworld_set_status(progress.label);
++    if (m_makerworld_page)
++        m_makerworld_page->Layout();
 +}
 +
 +void MainFrame::multiace_makerworld_cancel()
@@ -2524,6 +2592,8 @@ index d8d4bd4..1f4e499 100644
 +    m_makerworld_awaiting_file = true;
 +    const int generation = ++m_makerworld_generation;
 +    multiace_makerworld_set_downloading(true);
++    multiace_makerworld_set_progress(multiace::makerworld_progress(
++        multiace::MakerWorldProgressPhase::Preparing));
 +    multiace_makerworld_set_status(
 +        "MakerWorld ne répond pas par la page : nouvel essai "
 +        "par navigation directe du site…");
@@ -2557,6 +2627,10 @@ index d8d4bd4..1f4e499 100644
 +    }
 +    const int generation = ++m_makerworld_generation;
 +    multiace_makerworld_set_downloading(true);
++    // Rev28: bar visible from the click, pulsing while
++    // MakerWorld prepares the file / the connection opens.
++    multiace_makerworld_set_progress(multiace::makerworld_progress(
++        multiace::MakerWorldProgressPhase::Preparing));
 +    // Profile endpoint: let the page ask it in its own session.
 +    if (multiace::makerworld_is_profile_endpoint(url) &&
 +        m_makerworld_view != nullptr) {
@@ -2602,6 +2676,8 @@ index d8d4bd4..1f4e499 100644
 +        if (multiace_makerworld_fallback_navigation())
 +            return;
 +    }
++    multiace_makerworld_set_progress(multiace::makerworld_progress(
++        multiace::MakerWorldProgressPhase::Downloading, 0, 0));
 +    multiace_makerworld_set_status(
 +        "Téléchargement du modèle MakerWorld… connexion au "
 +        "site (réponse attendue sous 20 s)");
@@ -2719,23 +2795,33 @@ index d8d4bd4..1f4e499 100644
 +                                        .time_since_epoch())
 +                                    .count());
 +                        }
-+                        const long long step =
-+                            static_cast<long long>(p.dlnow / 262144);
++                        // Rev28: refresh on every percent
++                        // change (small files included), else
++                        // every 256 Ko received.
++                        const int pct =
++                            multiace::makerworld_progress_percent(
++                                p.dlnow, p.dltotal);
++                        const long long step = pct >= 0
++                            ? pct
++                            : 1000 + static_cast<long long>(
++                                         p.dlnow / 262144);
 +                        if (shown->exchange(step) == step)
 +                            return;
-+                        const std::string text =
-+                            multiace::makerworld_progress_text(
++                        const multiace::MakerWorldProgress progress =
++                            multiace::makerworld_progress(
++                                multiace::MakerWorldProgressPhase::
++                                    Downloading,
 +                                p.dlnow, p.dltotal);
 +                        wxTheApp->CallAfter(
-+                            [weak, generation, text]() {
++                            [weak, generation, progress]() {
 +                                MainFrame* frame = weak.get();
 +                                if (frame != nullptr &&
 +                                    frame->m_makerworld_generation ==
 +                                        generation &&
 +                                    frame->m_makerworld_downloading)
 +                                    frame
-+                                        ->multiace_makerworld_set_status(
-+                                            text);
++                                        ->multiace_makerworld_set_progress(
++                                            progress);
 +                            });
 +                    })
 +                    .on_header_callback([&headers](std::string h) {
@@ -2832,9 +2918,9 @@ index d8d4bd4..1f4e499 100644
 +            if (frame == nullptr ||
 +                frame->m_makerworld_generation != generation)
 +                return; // watchdog already reported this download
-+            frame->multiace_makerworld_set_downloading(false);
 +            if (kind != multiace::MakerWorldDownload::Ok3mf &&
 +                kind != multiace::MakerWorldDownload::OkStl) {
++                frame->multiace_makerworld_set_downloading(false);
 +                const std::string message =
 +                    multiace::makerworld_download_message(kind, status);
 +                frame->multiace_makerworld_set_status(message);
@@ -2843,6 +2929,14 @@ index d8d4bd4..1f4e499 100644
 +                             wxOK | wxICON_INFORMATION, frame);
 +                return;
 +            }
++            // Rev28: bytes are in: full bar, conversion label,
++            // Cancel hidden (conversion cannot be interrupted).
++            // The bar stays until the project is on the plate
++            // in Prepare, or an error below hides it.
++            frame->multiace_makerworld_set_progress(
++                multiace::makerworld_progress(
++                    multiace::MakerWorldProgressPhase::Converting,
++                    body.size(), body.size()));
 +            // Save in the user's download folder, unique name,
 +            // via a .part file renamed only once complete.
 +            boost::filesystem::path dir = into_path(wxString::FromUTF8(
@@ -2882,6 +2976,7 @@ index d8d4bd4..1f4e499 100644
 +            body.clear();
 +            body.shrink_to_fit();
 +            if (!saved) {
++                frame->multiace_makerworld_set_downloading(false);
 +                boost::filesystem::remove(part, ec);
 +                const std::string message =
 +                    "Le modèle MakerWorld n'a pas pu être enregistré "
@@ -2895,12 +2990,24 @@ index d8d4bd4..1f4e499 100644
 +            }
 +            frame->multiace_makerworld_set_status(
 +                "Modèle enregistré : " + unique +
-+                " — ouverture convertie pour la U1…");
++                " — conversion pour la U1 et ouverture sur le "
++                "plateau…");
++            // Rev28: paint bar + label NOW, before the
++            // synchronous load_project/load_files below blocks
++            // the UI thread for the conversion. Update()
++            // repaints without pumping events, so no click can
++            // re-enter mid-conversion.
++            if (frame->m_makerworld_page) {
++                frame->m_makerworld_page->Layout();
++                frame->m_makerworld_page->Refresh();
++                frame->m_makerworld_page->Update();
++            }
 +            BOOST_LOG_TRIVIAL(info)
 +                << "SnapMultiACE rev22: MakerWorld public download "
 +                   "saved as "
 +                << unique;
 +            if (frame->m_plater == nullptr) {
++                frame->multiace_makerworld_set_downloading(false);
 +                frame->multiace_makerworld_set_status(
 +                    "Modèle enregistré : " + unique +
 +                    " (dossier de téléchargement).");
@@ -2914,11 +3021,15 @@ index d8d4bd4..1f4e499 100644
 +                // "nothing happened" in rev21.
 +                if (wxGetApp().can_load_project()) {
 +                    frame->m_plater->load_project(from_path(target));
++                    // Rev28: finished = converted project on
++                    // the plate, Prepare shown, bar gone.
 +                    frame->select_tab(MainFrame::tp3DEditor);
++                    frame->multiace_makerworld_set_downloading(false);
 +                    frame->multiace_makerworld_set_status(
-+                        "Modèle ouvert converti pour la U1 : " +
-+                        unique);
++                        "Modèle ouvert converti pour la U1, sur "
++                        "le plateau : " + unique);
 +                } else {
++                    frame->multiace_makerworld_set_downloading(false);
 +                    const std::string message =
 +                        "Modèle enregistré : " + unique +
 +                        ", mais un projet est en cours : ouvre-le "
@@ -2933,12 +3044,15 @@ index d8d4bd4..1f4e499 100644
 +                wxString wx_target = from_path(target);
 +                if (frame->m_plater->load_files(wxArrayString(1, &wx_target))) {
 +                    frame->select_tab(MainFrame::tp3DEditor);
++                    frame->multiace_makerworld_set_downloading(false);
 +                    frame->multiace_makerworld_set_status(
-+                        "Modèle ouvert : " + unique);
-+                } else
++                        "Modèle ouvert sur le plateau : " + unique);
++                } else {
++                    frame->multiace_makerworld_set_downloading(false);
 +                    frame->multiace_makerworld_set_status(
 +                        "Modèle enregistré : " + unique +
 +                        ", mais il n'a pas pu être ouvert.");
++                }
 +            }
 +        });
 +    }).detach();
@@ -2997,7 +3111,7 @@ index d8d4bd4..1f4e499 100644
              m_tabpanel->RemovePage(idx);
          }
  
-@@ -1374,7 +4013,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1374,7 +4127,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
  #endif // _MSW_DARK_MODE
  
      } else {
@@ -3006,7 +3120,7 @@ index d8d4bd4..1f4e499 100644
              return;
  
          if ((idx = m_tabpanel->FindPage(m_calibration)) != wxNOT_FOUND) {
-@@ -1389,16 +4028,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1389,16 +4142,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
              m_monitor->Show(false);
              m_tabpanel->RemovePage(idx);
          }
@@ -3033,7 +3147,7 @@ index d8d4bd4..1f4e499 100644
                                 std::string("tab_monitor_active"));
      }
  }
-@@ -2397,6 +5042,444 @@ static const wxString sep = " - ";
+@@ -2397,6 +5156,444 @@ static const wxString sep = " - ";
  static const wxString sep = "\t";
  #endif
  
@@ -3478,7 +3592,7 @@ index d8d4bd4..1f4e499 100644
  static wxMenu* generate_help_menu()
  {
      wxMenu* helpMenu = new wxMenu();
-@@ -2431,7 +5514,10 @@ static wxMenu* generate_help_menu()
+@@ -2431,7 +5628,10 @@ static wxMenu* generate_help_menu()
      append_menu_item(
          helpMenu, wxID_ANY, _L("Check for Update"), _L("Check for Update"),
          [](wxCommandEvent&) {
@@ -3502,7 +3616,7 @@ index b56d19e..30029e6 100644
  #include "libslic3r/PrintConfig.hpp"
  
  #include <wx/frame.h>
-@@ -389,10 +390,94 @@ public:
+@@ -389,10 +390,101 @@ public:
      //AuxiliaryPanel*       m_auxiliary{ nullptr };
      MultiMachinePage*     m_multi_machine{ nullptr };
      ProjectPanel*         m_project{ nullptr };
@@ -3541,6 +3655,11 @@ index b56d19e..30029e6 100644
 +    bool                  m_makerworld_fallback_tried{ false };
 +    bool                  m_makerworld_fallback_navigating{ false };
 +    wxWindow*             m_makerworld_cancel_button{ nullptr };
++    // Rev28: visible progress bar (wxGauge) for the whole
++    // MakerWorld download + U1 conversion; indeterminate flag
++    // drives its pulse on the nav timer.
++    wxWindow*             m_makerworld_progress{ nullptr };
++    bool                  m_makerworld_progress_indeterminate{ false };
 +    // Rev23: navigation buttons kept for their enabled state,
 +    // plus our SPA history and its light current-URL poll timer
 +    // (pushState fires no wxWebView navigation event).
@@ -3565,6 +3684,8 @@ index b56d19e..30029e6 100644
 +    void multiace_makerworld_page_error(const std::string& detail);
 +    bool multiace_makerworld_fallback_navigation();
 +    void multiace_makerworld_set_downloading(bool downloading);
++    void multiace_makerworld_set_progress(
++        const multiace::MakerWorldProgress& progress);
 +    void multiace_makerworld_set_status(const std::string& text);
 +    // SnapMultiACE rev15: automatic update from our GitHub Releases
 +    // only (fustvmax-png/snapmultiace), never upstream Orca/Snapmaker.

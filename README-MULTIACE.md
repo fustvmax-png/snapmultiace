@@ -1565,3 +1565,78 @@ tests diffèrent).
   téléchargement modèle toujours OK ; retour Snapmaker Cloud
   intact. Tant que ce test n'est pas fait : préparé et testé
   hors ligne, pas « réglé ».
+
+## Rev28 — Barre de progression MakerWorld visible, conversion, bascule Préparer (2026-12-31)
+
+Base **rev27 complète**, **rien compilé (slicer), rien publié** :
+zip de test seulement, compilation après feu vert de Fabrice
+(rev27 en compilation de son côté). `kCurrentRev = 28`.
+Navigation rev27, téléchargement rev26, convertisseur,
+séchage, système/mise à jour inchangés (audit diff
+rev27 → rev28 : seuls la progression MakerWorld,
+l'identité de rev et les tests diffèrent).
+
+- **Audit rev22-rev27** : la progression n'était qu'une
+  petite ligne de texte grise (« 12,0 Mo / 48,0 Mo
+  (25 %) »), facile à rater ; à la fin du téléchargement,
+  l'état « en cours » était coupé avant l'enregistrement et
+  la conversion, donc plus aucun retour visuel pendant
+  l'ouverture convertie (synchrone, interface figée sans
+  explication), puis bascule Préparer.
+- **Vraie barre de progression** (`wxGauge` pleine largeur,
+  22 DIP, au-dessus de la page, sous les touches
+  Retour/Avancer/Recharger/Accueil), cachée au repos,
+  visible du clic jusqu'à la fin, libellé en gras foncé :
+  préparation du fichier / connexion = barre qui pulse
+  (taille inconnue, aucun faux %) ; téléchargement = %
+  réel + Mo reçus/total, rafraîchi à chaque % (petits
+  fichiers compris) ou tous les 256 Ko si le site
+  n'annonce pas de total (Mo seuls, barre qui pulse,
+  jamais de % inventé) ; conversion = barre pleine,
+  « Téléchargement terminé (X Mo) — conversion pour la U1
+  et ouverture sur le plateau… », peinte avant
+  l'ouverture synchrone (`Update()`, sans pomper
+  d'événements : aucun clic ne peut rentrer pendant la
+  conversion ; pas de faux % de conversion, la barre
+  reste pleine pendant l'ouverture).
+- **Annuler seulement quand ça peut arrêter quelque
+  chose** : visible pendant préparation/téléchargement,
+  caché pendant la conversion (non interruptible en
+  sécurité). Barre + Annuler disparaissent ensemble à
+  chaque fin : projet ouvert, annulation, refus du site,
+  blocage chien de garde, échec d'enregistrement, projet
+  en cours protégé, STL non ouvert.
+- **Fini = bascule Préparer** : projet converti ouvert
+  sur le plateau (`load_project` rev25/rev26 inchangé),
+  onglet Préparer affiché, barre cachée, statut « Modèle
+  ouvert converti pour la U1, sur le plateau : <fichier> »
+  (STL : même bascule, « Modèle ouvert sur le plateau »).
+  Résumé de conversion et protection du projet en cours
+  inchangés.
+- **Logique pure testée** (`makerworld_progress` /
+  `makerworld_progress_percent` dans
+  `MultiAceMakerWorld.hpp`) : phases
+  Preparing/Downloading/Converting/Done/Hidden, % borné,
+  total inconnu = indéterminé, annulable seulement avant
+  conversion. GUI = dessin seulement.
+- **Tests** : `test_multiace_makerworld.cpp` rev28
+  (phases, %, Mo, conversion non annulable) +
+  `test_makerworld_home.py` rev28 (barre, pulse, ordre
+  conversion → ouverture → Préparer, peinture avant
+  conversion, barre cachée à chaque fin) + mise à jour
+  rev28. Suite hors ligne : 5 Python et 7 C++ verts ;
+  7 C++ non compilables ici faute de `nlohmann/json.hpp`
+  système, échec identique sur la rev27. Patch vérifié
+  `git apply --stat` (compteurs et offsets de hunks
+  recalculés, algorithme validé à 0 changement sur la
+  rev27) ; pas de `git apply --check` sur source propre
+  dans cet environnement.
+- **À prouver en vrai, après feu vert de compilation** :
+  modèle MakerWorld (gros si possible) → barre visible
+  dès le clic, pulse pendant la préparation, % + Mo qui
+  avancent, barre pleine + libellé conversion, puis
+  Préparer avec le projet converti sur le plateau ;
+  annulation pendant le téléchargement = barre partie,
+  message clair ; petit modèle = % quand même visible.
+  Tant que ce test n'est pas fait : préparé et testé
+  hors ligne, pas « réglé ».
