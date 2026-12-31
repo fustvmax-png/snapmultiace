@@ -89,6 +89,18 @@
 // folder, so the browser profile stays shared by the process;
 // isolation here is state, events, sender checks and recovery,
 // not a separate profile (said plainly, not oversold).
+// Rev31 (real report rev30: download still does nothing,
+// native handler included): deep audit at the rev31 section
+// below. Short version: the site button calls its endpoint
+// by fetch/XHR inside the page, so a login refusal, a site
+// outage/maintenance or an anti-bot block produces no
+// navigation and no native download for any waiting layer to
+// see. Rev31 adds the route U1 Home proves on Android: open
+// the model in the user's real browser, watch the download
+// folder(s), open the arriving .3mf/.stl converted
+// automatically (+ manual "latest download" button), and say
+// plainly when MakerWorld itself seems down/blocked/login-
+// walled instead of leaving a silent dead button.
 #include <algorithm>
 #include <cctype>
 #include <string>
@@ -1503,6 +1515,338 @@ inline bool makerworld_progress_should_show(
         return true;
     return now_ms - last_shown_ms >=
            kMakerWorldProgressMinIntervalMs;
+}
+
+// --- Rev31: reliable route when the site button does nothing ---
+//
+// Deep audit rev21-rev30 (real report rev30: download still
+// does nothing, native handler included). Every layer so far
+// waits for an event the SITE must start: a navigation to the
+// profile endpoint (rev21), the page fetch answer (rev22), a
+// signed-file navigation (rev26), or a native WebView2
+// download (rev29). The site's own button, however, calls its
+// profile endpoint by fetch/XHR inside the page: no navigation
+// and no browser download exist until the site itself decides
+// to hand over the file. If the site refuses there (login
+// required -- downloads need a Bambu account, search does
+// not), is down / in maintenance (reported 2026-12-31), or
+// blocks the embedded view, the click produces NO event any
+// of those layers can see: silence, however correct they are.
+// Adding a fourth waiting layer cannot fix that.
+//
+// Rev31 therefore adds the route U1 Home already proves on
+// Android ("import the latest download"), which depends on
+// none of that: the model page can be opened in the user's
+// real browser (their session, their login if they choose),
+// the site button works there as it does for everyone, and
+// SnapMultiACE watches the download folder(s): a new .3mf/.stl
+// that has finished arriving is opened converted for the U1
+// automatically, exactly like an intercepted download. A
+// manual "open the latest download" button covers a file
+// fetched before the watcher was armed. The rev21-rev30
+// layers stay untouched for the cases where they do fire;
+// the watcher ignores files they already opened (handled
+// keys) and never deletes a file it did not create. Site
+// health is also said plainly (maintenance / blocked / login
+// wall / unreachable): "MakerWorld semble hors service, ce
+// n'est pas SnapMultiACE", instead of a silent dead button.
+// No account is forced, no credential is read, no unofficial
+// API is called: the browser route is the site's own button
+// in the user's own browser, the watcher only reads the
+// local download folder listing (name/size/time).
+
+// One model file seen in a download folder. `path` is the
+// full path (the GUI watches the slicer download folder and
+// the OS Downloads folder, which can differ).
+struct MakerWorldFolderFile {
+    std::string path;
+    long long   size = 0;
+    long long   mtime = 0; // seconds, any consistent clock
+};
+
+// A finished model file name: .3mf/.stl only. Browser partial
+// downloads ("x.3mf.crdownload", "x.3mf.part", "x.tmp") never
+// match, and neither do hidden / lock files.
+inline bool makerworld_is_model_filename(const std::string& name)
+{
+    std::string base = name;
+    const std::size_t slash = base.find_last_of("/\\");
+    if (slash != std::string::npos)
+        base = base.substr(slash + 1);
+    if (base.empty() || base.front() == '.' ||
+        base.rfind("~$", 0) == 0)
+        return false;
+    return makerworld_path_ends_with_ci(base, ".3mf") ||
+           makerworld_path_ends_with_ci(base, ".stl");
+}
+
+inline bool makerworld_folder_file_is_stl(
+    const MakerWorldFolderFile& file)
+{
+    return makerworld_path_ends_with_ci(file.path, ".stl");
+}
+
+// Identity of one arrival: same path rewritten later (new
+// size/time) is a new download, the same file seen again is
+// not. Handled keys stop the watcher re-opening a file the
+// native/intercepted layers (or the watcher itself) opened.
+inline std::string makerworld_folder_file_key(
+    const MakerWorldFolderFile& file)
+{
+    return file.path + "|" + std::to_string(file.size) + "|" +
+           std::to_string(file.mtime);
+}
+
+// The newest model file that arrived since the baseline
+// snapshot (absent from it, or changed size/time), not
+// already handled, non-empty and within the size cap.
+// Returns false when there is nothing new: old files sitting
+// in Downloads are never opened by surprise.
+inline bool makerworld_pick_new_download(
+    const std::vector<MakerWorldFolderFile>& baseline,
+    const std::vector<MakerWorldFolderFile>& current,
+    const std::vector<std::string>& handled_keys,
+    MakerWorldFolderFile& out)
+{
+    bool found = false;
+    for (const MakerWorldFolderFile& file : current) {
+        if (!makerworld_is_model_filename(file.path) ||
+            file.size <= 0 ||
+            file.size > static_cast<long long>(kMakerWorldMaxBytes))
+            continue;
+        if (std::find(handled_keys.begin(), handled_keys.end(),
+                      makerworld_folder_file_key(file)) !=
+            handled_keys.end())
+            continue;
+        bool unchanged = false;
+        for (const MakerWorldFolderFile& old : baseline) {
+            if (old.path == file.path && old.size == file.size &&
+                old.mtime == file.mtime) {
+                unchanged = true;
+                break;
+            }
+        }
+        if (unchanged)
+            continue;
+        if (!found || file.mtime > out.mtime ||
+            (file.mtime == out.mtime && file.path > out.path)) {
+            out = file;
+            found = true;
+        }
+    }
+    return found;
+}
+
+// Manual route ("open the latest download"): newest model
+// file in the folder(s), baseline and handled list ignored
+// on purpose -- the user asked for that exact file.
+inline bool makerworld_pick_latest_download(
+    const std::vector<MakerWorldFolderFile>& current,
+    MakerWorldFolderFile& out)
+{
+    bool found = false;
+    for (const MakerWorldFolderFile& file : current) {
+        if (!makerworld_is_model_filename(file.path) ||
+            file.size <= 0 ||
+            file.size > static_cast<long long>(kMakerWorldMaxBytes))
+            continue;
+        if (!found || file.mtime > out.mtime ||
+            (file.mtime == out.mtime && file.path > out.path)) {
+            out = file;
+            found = true;
+        }
+    }
+    return found;
+}
+
+// A file still being written changes size/time between
+// polls; only a candidate identical across consecutive polls
+// is finished and safe to open (the GUI polls every ~2 s and
+// requires kMakerWorldStablePolls identical sightings).
+inline constexpr int kMakerWorldStablePolls = 2;
+inline bool makerworld_download_stable(
+    const MakerWorldFolderFile& previous,
+    const MakerWorldFolderFile& current, int identical_polls)
+{
+    return current.size > 0 && previous.path == current.path &&
+           previous.size == current.size &&
+           previous.mtime == current.mtime &&
+           identical_polls >= kMakerWorldStablePolls;
+}
+
+// --- Rev31: site health, said plainly ---------------------------
+
+enum class MakerWorldSiteHealth {
+    Unknown,
+    Ok,
+    Maintenance, // site down / maintenance page / refresh loop
+    Blocked,     // anti-bot block page
+    LoginWall,   // download needs the user's own sign-in
+};
+
+// Classify what the loaded page really is, from its URL,
+// title and first visible text. Conservative on purpose: a
+// normal model page (which merely shows a "Se connecter"
+// header) is Ok; LoginWall needs a login URL or an explicit
+// "log in to download" wording, Maintenance/Blocked need the
+// site's own outage/block wording.
+inline MakerWorldSiteHealth makerworld_site_health(
+    const std::string& url, const std::string& title,
+    const std::string& body_text)
+{
+    const std::string hay =
+        makerworld_lower(title + "\n" + body_text.substr(0, 6000));
+    auto has = [&hay](const char* needle) {
+        return hay.find(needle) != std::string::npos;
+    };
+    if (has("under maintenance") || has("en maintenance") ||
+        has("we'll be back") || has("we will be back") ||
+        has("try refreshing") || has("refreshing your page") ||
+        has("refresh the page and try again") ||
+        has("service unavailable") ||
+        has("temporarily unavailable") ||
+        has("hors service") || has("site en maintenance"))
+        return MakerWorldSiteHealth::Maintenance;
+    if (has("you have been blocked") ||
+        has("vous avez été bloqué") ||
+        has("sorry, you have been blocked") ||
+        has("just a moment") || has("cf-chl") ||
+        has("attention required"))
+        return MakerWorldSiteHealth::Blocked;
+    const MakerWorldUrl parsed = makerworld_parse_url(url);
+    const std::string path = makerworld_lower(parsed.path);
+    if (path.find("/login") != std::string::npos ||
+        path.find("/sign-in") != std::string::npos ||
+        path.find("/signin") != std::string::npos ||
+        has("log in to download") || has("sign in to download") ||
+        has("connecte-toi pour télécharger") ||
+        has("connectez-vous pour télécharger") ||
+        has("connexion requise pour télécharger") ||
+        has("login required to download"))
+        return MakerWorldSiteHealth::LoginWall;
+    if (!body_text.empty() || !title.empty())
+        return MakerWorldSiteHealth::Ok;
+    return MakerWorldSiteHealth::Unknown;
+}
+
+inline std::string makerworld_site_health_message(
+    MakerWorldSiteHealth health)
+{
+    switch (health) {
+    case MakerWorldSiteHealth::Maintenance:
+        return "MakerWorld semble hors service ou en "
+               "maintenance (c'est le site, pas SnapMultiACE) : "
+               "le téléchargement ne peut pas partir pour le "
+               "moment. Réessaie plus tard avec Recharger, ou "
+               "ouvre le modèle dans ton navigateur : dès "
+               "qu'un .3mf arrivera dans Téléchargements, "
+               "SnapMultiACE l'ouvrira converti pour la U1 "
+               "tout seul.";
+    case MakerWorldSiteHealth::Blocked:
+        return "MakerWorld bloque l'affichage intégré "
+               "(protection du site) : ce n'est pas "
+               "SnapMultiACE. Clique « Ouvrir dans mon "
+               "navigateur », télécharge le modèle là-bas, et "
+               "SnapMultiACE l'ouvrira converti pour la U1 "
+               "dès qu'il arrivera dans Téléchargements.";
+    case MakerWorldSiteHealth::LoginWall:
+        return "MakerWorld demande une connexion pour "
+               "télécharger ce modèle. Aucun compte n'est "
+               "forcé : connecte-toi sur la page si tu le "
+               "souhaites, ou clique « Ouvrir dans mon "
+               "navigateur » et télécharge là-bas, "
+               "SnapMultiACE ouvrira le .3mf converti tout "
+               "seul.";
+    case MakerWorldSiteHealth::Ok:
+    case MakerWorldSiteHealth::Unknown:
+    default:
+        return std::string();
+    }
+}
+
+// Page load failed outright (no answer at all): the site may
+// be down, said as such, with the browser route offered.
+inline std::string makerworld_site_unreachable_message()
+{
+    return "Page MakerWorld injoignable : le site est "
+           "peut-être hors service ou en maintenance, ou ta "
+           "connexion a un souci. Réessaie avec Recharger "
+           "dans quelques minutes, ou clique « Ouvrir dans "
+           "mon navigateur » : dès qu'un .3mf arrivera dans "
+           "Téléchargements, SnapMultiACE l'ouvrira converti "
+           "pour la U1 tout seul.";
+}
+
+// Hint shown once the page is up, so a dead site button is
+// never a dead end: the reliable route is one click away.
+inline std::string makerworld_browser_route_hint()
+{
+    return "Si le bouton Télécharger du site ne réagit pas : "
+           "« Ouvrir dans mon navigateur », télécharge "
+           "là-bas, le modèle s'ouvrira ici converti pour la "
+           "U1 tout seul.";
+}
+
+// Health probe run on the loaded page only: reads the title
+// and first visible text, classifies with the same wording
+// as makerworld_site_health (kept in sync by test), and
+// reports through the vetoed sentinel navigation, like the
+// rev22 refusal sentinel. Once per document+URL: SPA moves
+// re-probe, the same page never loops. No cookie, no form,
+// no credential is read.
+inline std::string makerworld_page_health_script()
+{
+    return "(function(){try{"
+           "if(window.__snapmultiaceHealth===location.href)"
+           "return;window.__snapmultiaceHealth=location.href;"
+           "var t=((document.title||'')+'\\n'+"
+           "(document.body?document.body.innerText:''))"
+           ".slice(0,6000).toLowerCase();"
+           "var kind='ok';"
+           "if(/under maintenance|en maintenance|we'll be back|"
+           "we will be back|try refreshing|refreshing your page|"
+           "refresh the page and try again|service unavailable|"
+           "temporarily unavailable|hors service|"
+           "site en maintenance/.test(t))kind='maintenance';"
+           "else if(/you have been blocked|"
+           "vous avez été bloqué|just a moment|cf-chl|"
+           "attention required/.test(t))kind='blocked';"
+           "else if(/\\/login|\\/sign-in|\\/signin/"
+           ".test(location.pathname.toLowerCase())||"
+           "/log in to download|sign in to download|"
+           "connecte-toi pour télécharger|"
+           "connectez-vous pour télécharger|"
+           "connexion requise pour télécharger|"
+           "login required to download/.test(t))"
+           "kind='login';"
+           "if(kind!=='ok')window.location.href="
+           "'https://makerworld.com/?snapmultiace_health='"
+           "+kind;"
+           "}catch(e){}})();";
+}
+
+// Sentinel the health probe navigates to; intercepted and
+// vetoed before anything loads, the page stays as it was.
+inline bool makerworld_is_health_report(const std::string& url,
+                                        MakerWorldSiteHealth& health)
+{
+    const std::string marker = "snapmultiace_health=";
+    const std::size_t at = url.find(marker);
+    if (at == std::string::npos)
+        return false;
+    std::string kind = url.substr(at + marker.size());
+    const std::size_t cut = kind.find_first_of("&#");
+    if (cut != std::string::npos)
+        kind = kind.substr(0, cut);
+    if (kind == "maintenance")
+        health = MakerWorldSiteHealth::Maintenance;
+    else if (kind == "blocked")
+        health = MakerWorldSiteHealth::Blocked;
+    else if (kind == "login")
+        health = MakerWorldSiteHealth::LoginWall;
+    else
+        return false;
+    return true;
 }
 
 } // namespace multiace

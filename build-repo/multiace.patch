@@ -1878,7 +1878,7 @@ index d8d4bd4..cf6d3de 100644
          if (panel)
              panel->SetFocus();
  
-@@ -1268,13 +2847,337 @@ void MainFrame::init_tabpanel() {
+@@ -1268,13 +2847,416 @@ void MainFrame::init_tabpanel() {
      });
  
      if (wxGetApp().is_editor()) {
@@ -1982,7 +1982,32 @@ index d8d4bd4..cf6d3de 100644
 +                wxGA_HORIZONTAL | wxGA_SMOOTH);
 +            maker_progress->Hide();
 +            m_makerworld_progress = maker_progress;
++            // Rev31: reliable route when the site button does
++            // nothing (login wall / site down / blocked view:
++            // no navigation, no native download to intercept).
++            // Open the model in the user's real browser and
++            // watch Downloads, or open the latest download.
++            auto* maker_bar2 = new wxBoxSizer(wxHORIZONTAL);
++            auto* browser_button = new wxButton(m_makerworld_page,
++                wxID_ANY,
++                wxString::FromUTF8("Ouvrir dans mon navigateur"));
++            auto* latest_button = new wxButton(m_makerworld_page,
++                wxID_ANY,
++                wxString::FromUTF8(
++                    "Ouvrir le dernier téléchargé"));
++            m_makerworld_browser_button = browser_button;
++            m_makerworld_latest_button = latest_button;
++            browser_button->SetToolTip(wxString::FromUTF8(
++                "Ouvre cette page MakerWorld dans ton navigateur "
++                "habituel : télécharge là-bas, SnapMultiACE "
++                "ouvrira le modèle converti tout seul"));
++            latest_button->SetToolTip(wxString::FromUTF8(
++                "Ouvre le .3mf/.stl le plus récent du dossier "
++                "Téléchargements, converti pour la U1"));
++            maker_bar2->Add(browser_button, 0, wxALL, FromDIP(6));
++            maker_bar2->Add(latest_button, 0, wxALL, FromDIP(6));
 +            maker_sizer->Add(maker_bar, 0, wxEXPAND);
++            maker_sizer->Add(maker_bar2, 0, wxEXPAND);
 +            maker_sizer->Add(maker_progress, 0,
 +                             wxEXPAND | wxLEFT | wxRIGHT | wxTOP,
 +                             FromDIP(6));
@@ -2019,6 +2044,14 @@ index d8d4bd4..cf6d3de 100644
 +                [this](wxCommandEvent&) {
 +                    multiace_makerworld_cancel();
 +                });
++            browser_button->Bind(wxEVT_BUTTON,
++                [this](wxCommandEvent&) {
++                    multiace_makerworld_open_external();
++                });
++            latest_button->Bind(wxEVT_BUTTON,
++                [this](wxCommandEvent&) {
++                    multiace_makerworld_import_latest();
++                });
 +            // Navigation of the real page: MakerWorld/Bambu pages
 +            // stay in the view, a public model download is
 +            // intercepted, other sites open in the default
@@ -2026,6 +2059,16 @@ index d8d4bd4..cf6d3de 100644
 +            auto makerworld_navigate = [this](wxWebViewEvent& evt,
 +                                              bool new_window) {
 +                const std::string url = evt.GetURL().ToUTF8().data();
++                // Rev31: site-health report (maintenance /
++                // blocked / login wall), vetoed like the
++                // refusal sentinel, page stays as it was.
++                multiace::MakerWorldSiteHealth health;
++                if (multiace::makerworld_is_health_report(
++                        url, health)) {
++                    evt.Veto();
++                    multiace_makerworld_health_report(health);
++                    return;
++                }
 +                // Rev22: refusal of the in-page profile fetch.
 +                std::string dl_error;
 +                if (multiace::makerworld_is_page_fetch_error(
@@ -2138,6 +2181,38 @@ index d8d4bd4..cf6d3de 100644
 +                                        multiace::
 +                                            makerworld_page_json_redirect_script()));
 +                        }
++                        // Rev31: ask the loaded page what it
++                        // really is (maintenance / blocked /
++                        // login wall) so a dead site is said
++                        // plainly; once per document+URL, and
++                        // never while a download owns the view.
++                        if (!m_makerworld_downloading &&
++                            m_makerworld_view != nullptr) {
++                            const std::string current_url =
++                                m_makerworld_view->GetCurrentURL()
++                                    .ToUTF8()
++                                    .data();
++                            if (multiace::makerworld_navigation(
++                                    current_url) ==
++                                multiace::MakerWorldNav::AllowPage)
++                                WebView::RunScript(
++                                    m_makerworld_view,
++                                    wxString::FromUTF8(
++                                        multiace::
++                                            makerworld_page_health_script()));
++                        }
++                        // Rev31: first page up = show the
++                        // reliable route once, instead of
++                        // clearing to silence.
++                        if (m_makerworld_nav_status &&
++                            !m_makerworld_downloading &&
++                            !m_makerworld_hint_shown) {
++                            m_makerworld_hint_shown = true;
++                            m_makerworld_nav_status = false;
++                            multiace_makerworld_set_status(
++                                multiace::
++                                    makerworld_browser_route_hint());
++                        }
 +                        // Clear only our own navigation status;
 +                        // download messages are never touched.
 +                        if (m_makerworld_nav_status &&
@@ -2158,9 +2233,9 @@ index d8d4bd4..cf6d3de 100644
 +                [this](wxWebViewEvent& evt) {
 +                    m_makerworld_history.cancel_pending();
 +                    m_makerworld_nav_status = false;
++                    // Rev31: site possibly down, said plainly.
 +                    multiace_makerworld_set_status(
-+                        "Page MakerWorld injoignable : vérifie ta "
-+                        "connexion, puis Recharger.");
++                        multiace::makerworld_site_unreachable_message());
 +                    multiace_makerworld_refresh_nav();
 +                    evt.Skip();
 +                });
@@ -2193,6 +2268,10 @@ index d8d4bd4..cf6d3de 100644
 +                    // own tab (retried until backends exist).
 +                    multiace_install_recovery_handlers();
 +                    multiace_makerworld_refresh_nav();
++                    // Rev31: watch Downloads for the model
++                    // fetched in the real browser (throttled
++                    // inside, local listing only).
++                    multiace_makerworld_watch_poll();
 +                }
 +            }, nav_timer->GetId());
 +            nav_timer->Start(500);
@@ -2218,7 +2297,7 @@ index d8d4bd4..cf6d3de 100644
          m_param_panel = new ParamsPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBK_LEFT | wxTAB_TRAVERSAL);
        
      }
-@@ -1291,14 +3194,24 @@ void MainFrame::init_tabpanel() {
+@@ -1291,14 +3273,24 @@ void MainFrame::init_tabpanel() {
      m_monitor->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_monitor, _L("Device"), std::string("tab_monitor_active"), std::string("tab_monitor_active"), false);
  
@@ -2245,7 +2324,7 @@ index d8d4bd4..cf6d3de 100644
  
      if (wxGetApp().is_enable_multi_machine()) {
          m_multi_machine = new MultiMachinePage(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
-@@ -1311,6 +3224,127 @@ void MainFrame::init_tabpanel() {
+@@ -1311,6 +3303,127 @@ void MainFrame::init_tabpanel() {
      m_project->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_project, _L("Project"), std::string("tab_auxiliary_active"), std::string("tab_auxiliary_active"), false);
  
@@ -2373,7 +2452,7 @@ index d8d4bd4..cf6d3de 100644
      m_calibration = new CalibrationPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
      m_calibration->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_calibration, _L("Calibration"), std::string("tab_calibration_active"), std::string("tab_calibration_active"), false);
-@@ -1329,15 +3363,1509 @@ void MainFrame::init_tabpanel() {
+@@ -1329,15 +3442,1820 @@ void MainFrame::init_tabpanel() {
      }
  }
  
@@ -2454,6 +2533,10 @@ index d8d4bd4..cf6d3de 100644
 +                          .ToUTF8().data())
 +                : target));
 +    }
++    // Rev31: baseline of Downloads at first opening, so only
++    // files arriving from now on are opened automatically.
++    if (makerworld && !m_makerworld_watch_armed)
++        multiace_makerworld_watch_arm();
 +    if (makerworld)
 +        multiace_makerworld_refresh_nav();
 +}
@@ -3110,6 +3193,14 @@ index d8d4bd4..cf6d3de 100644
 +        into_u8(from_path(target.filename()));
 +    boost::system::error_code ec;
 +    const auto size = boost::filesystem::file_size(target, ec);
++    // Rev31: the folder watcher must not re-open this file.
++    if (!ec)
++        m_makerworld_handled_keys.push_back(
++            multiace::makerworld_folder_file_key(
++                {path, static_cast<long long>(size),
++                 static_cast<long long>(
++                     boost::filesystem::last_write_time(
++                         target, ec))}));
 +    bool valid = ok && !ec && size > 0 &&
 +                 size <= multiace::kMakerWorldMaxBytes;
 +    if (valid && !stl) {
@@ -3194,6 +3285,296 @@ index d8d4bd4..cf6d3de 100644
 +                "Modèle enregistré : " + unique +
 +                ", mais il n'a pas pu être ouvert.");
 +        }
++    }
++}
++
++// Rev31: reliable route when the site button does nothing.
++// Audit rev21-rev30: every layer waits for an event the site
++// must start (navigation, page-fetch answer, signed file,
++// native download). The site button calls its endpoint by
++// fetch/XHR in the page, so a login refusal, an outage /
++// maintenance or an anti-bot block yields no event at all:
++// silence. This route depends on none of that, like U1 Home
++// on Android: open the model in the user's real browser
++// (their session), watch the download folder(s), open the
++// arriving .3mf/.stl converted for the U1 automatically.
++// Files the rev21-rev30 layers opened are in handled keys
++// and never re-opened; a file we did not create is never
++// deleted, even when invalid.
++std::vector<multiace::MakerWorldFolderFile>
++MainFrame::multiace_makerworld_scan_downloads()
++{
++    std::vector<multiace::MakerWorldFolderFile> out;
++    std::vector<boost::filesystem::path> dirs;
++    const boost::filesystem::path configured = into_path(
++        wxString::FromUTF8(
++            wxGetApp().app_config->get("download_path")));
++    if (!configured.empty())
++        dirs.push_back(configured);
++    const boost::filesystem::path os_downloads = into_path(
++        wxStandardPaths::Get().GetUserDir(
++            wxStandardPaths::Dir_Downloads));
++    if (!os_downloads.empty() && os_downloads != configured)
++        dirs.push_back(os_downloads);
++    for (const boost::filesystem::path& dir : dirs) {
++        boost::system::error_code ec;
++        for (boost::filesystem::directory_iterator it(dir, ec),
++             end;
++             !ec && it != end; it.increment(ec)) {
++            const boost::filesystem::path path = it->path();
++            if (!boost::filesystem::is_regular_file(path, ec) ||
++                ec)
++                continue;
++            const std::string full = into_u8(from_path(path));
++            if (!multiace::makerworld_is_model_filename(full))
++                continue;
++            bool duplicate = false;
++            for (const auto& seen : out)
++                if (seen.path == full)
++                    duplicate = true;
++            if (duplicate)
++                continue;
++            const auto size =
++                boost::filesystem::file_size(path, ec);
++            if (ec)
++                continue;
++            const auto mtime =
++                boost::filesystem::last_write_time(path, ec);
++            if (ec)
++                continue;
++            out.push_back({full,
++                           static_cast<long long>(size),
++                           static_cast<long long>(mtime)});
++        }
++    }
++    return out;
++}
++
++void MainFrame::multiace_makerworld_watch_arm()
++{
++    m_makerworld_watch_baseline =
++        multiace_makerworld_scan_downloads();
++    m_makerworld_watch_candidate = {};
++    m_makerworld_watch_stable_polls = 0;
++    m_makerworld_watch_armed = true;
++}
++
++void MainFrame::multiace_makerworld_watch_poll()
++{
++    if (!m_makerworld_watch_armed || m_makerworld_downloading)
++        return;
++    // Listing every ~2 s (500 ms timer), local only.
++    if (++m_makerworld_watch_tick % 4 != 0)
++        return;
++    multiace::MakerWorldFolderFile file;
++    if (!multiace::makerworld_pick_new_download(
++            m_makerworld_watch_baseline,
++            multiace_makerworld_scan_downloads(),
++            m_makerworld_handled_keys, file)) {
++        m_makerworld_watch_candidate = {};
++        m_makerworld_watch_stable_polls = 0;
++        return;
++    }
++    if (file.path == m_makerworld_watch_candidate.path &&
++        file.size == m_makerworld_watch_candidate.size &&
++        file.mtime == m_makerworld_watch_candidate.mtime)
++        ++m_makerworld_watch_stable_polls;
++    else {
++        m_makerworld_watch_candidate = file;
++        m_makerworld_watch_stable_polls = 1;
++    }
++    // Still arriving (size/time moving): wait, say nothing
++    // yet. Identical across polls = finished, open it.
++    if (!multiace::makerworld_download_stable(
++            m_makerworld_watch_candidate, file,
++            m_makerworld_watch_stable_polls))
++        return;
++    BOOST_LOG_TRIVIAL(info)
++        << "SnapMultiACE rev31: new model in Downloads, "
++           "opening converted: "
++        << file.path;
++    multiace_makerworld_open_folder_file(file);
++}
++
++void MainFrame::multiace_makerworld_open_external()
++{
++    std::string url = m_makerworld_history.current();
++    if (m_makerworld_view != nullptr) {
++        const std::string current =
++            m_makerworld_view->GetCurrentURL().ToUTF8().data();
++        if (multiace::makerworld_navigation(current) ==
++            multiace::MakerWorldNav::AllowPage)
++            url = current;
++    }
++    if (url.empty() ||
++        multiace::makerworld_navigation(url) !=
++            multiace::MakerWorldNav::AllowPage)
++        url = multiace::makerworld_home_url(
++            wxGetApp().current_language_code_safe()
++                .ToUTF8()
++                .data());
++    // Baseline BEFORE the browser can drop the file, so the
++    // arrival is seen as new even if it is fast.
++    multiace_makerworld_watch_arm();
++    wxLaunchDefaultBrowser(wxString::FromUTF8(url),
++                           wxBROWSER_NEW_WINDOW);
++    multiace_makerworld_set_status(
++        "Modèle ouvert dans ton navigateur : clique "
++        "Télécharger là-bas (connecte-toi si MakerWorld le "
++        "demande). Dès que le .3mf arrivera dans "
++        "Téléchargements, SnapMultiACE l'ouvrira converti "
++        "pour la U1 tout seul.");
++}
++
++void MainFrame::multiace_makerworld_import_latest()
++{
++    multiace::MakerWorldFolderFile file;
++    if (!multiace::makerworld_pick_latest_download(
++            multiace_makerworld_scan_downloads(), file)) {
++        const std::string message =
++            "Aucun fichier modèle (.3mf/.stl) trouvé dans "
++            "Téléchargements : télécharge d'abord le modèle "
++            "(bouton « Ouvrir dans mon navigateur »), puis "
++            "réessaie.";
++        multiace_makerworld_set_status(message);
++        wxMessageBox(wxString::FromUTF8(message),
++                     wxString::FromUTF8("MakerWorld"),
++                     wxOK | wxICON_INFORMATION, this);
++        return;
++    }
++    multiace_makerworld_open_folder_file(file);
++}
++
++void MainFrame::multiace_makerworld_open_folder_file(
++    const multiace::MakerWorldFolderFile& file)
++{
++    // Handled first: whatever happens below, the watcher
++    // never loops on this exact arrival. The manual button
++    // can still re-open it on purpose.
++    m_makerworld_handled_keys.push_back(
++        multiace::makerworld_folder_file_key(file));
++    m_makerworld_watch_candidate = {};
++    m_makerworld_watch_stable_polls = 0;
++    const boost::filesystem::path target =
++        into_path(wxString::FromUTF8(file.path));
++    const std::string name =
++        into_u8(from_path(target.filename()));
++    const bool stl =
++        multiace::makerworld_folder_file_is_stl(file);
++    bool valid = file.size > 0 &&
++                 file.size <= static_cast<long long>(
++                                  multiace::kMakerWorldMaxBytes);
++    if (valid && !stl) {
++        char magic[4] = {0, 0, 0, 0};
++        boost::filesystem::ifstream in(
++            target, std::ios::in | std::ios::binary);
++        in.read(magic, 4);
++        valid = in.gcount() == 4 && magic[0] == 'P' &&
++                magic[1] == 'K' && magic[2] == 3 &&
++                magic[3] == 4;
++    }
++    if (!valid) {
++        // Never deleted: it is the user's file, not ours.
++        const std::string message =
++            "Le fichier téléchargé « " + name +
++            " » n'est pas un modèle .3mf valide (ou dépasse "
++            "200 Mo) : rien n'a été ouvert, le fichier est "
++            "gardé dans Téléchargements. MakerWorld est "
++            "peut-être hors service : réessaie plus tard.";
++        multiace_makerworld_set_status(message);
++        wxMessageBox(wxString::FromUTF8(message),
++                     wxString::FromUTF8("MakerWorld"),
++                     wxOK | wxICON_INFORMATION, this);
++        return;
++    }
++    multiace_makerworld_set_downloading(true);
++    multiace_makerworld_set_progress(multiace::makerworld_progress(
++        multiace::MakerWorldProgressPhase::Converting,
++        static_cast<size_t>(file.size),
++        static_cast<size_t>(file.size)));
++    multiace_makerworld_set_status(
++        "Modèle téléchargé : " + name +
++        " — conversion pour la U1 et ouverture sur le "
++        "plateau…");
++    if (m_makerworld_page) {
++        m_makerworld_page->Layout();
++        m_makerworld_page->Refresh();
++        m_makerworld_page->Update();
++    }
++    if (m_plater == nullptr) {
++        multiace_makerworld_set_downloading(false);
++        multiace_makerworld_set_status(
++            "Modèle téléchargé : " + name +
++            " (dossier Téléchargements).");
++        return;
++    }
++    if (!stl) {
++        if (wxGetApp().can_load_project()) {
++            m_plater->load_project(from_path(target));
++            select_tab(MainFrame::tp3DEditor);
++            multiace_makerworld_set_downloading(false);
++            multiace_makerworld_set_status(
++                "Modèle ouvert converti pour la U1, sur le "
++                "plateau : " +
++                name);
++        } else {
++            multiace_makerworld_set_downloading(false);
++            const std::string message =
++                "Modèle téléchargé : " + name +
++                ", mais un projet est en cours : clique "
++                "« Ouvrir le dernier téléchargé » quand tu "
++                "es prêt, il sera converti pour la U1.";
++            multiace_makerworld_set_status(message);
++            wxMessageBox(wxString::FromUTF8(message),
++                         wxString::FromUTF8("MakerWorld"),
++                         wxOK | wxICON_INFORMATION, this);
++        }
++    } else {
++        wxString wx_target = from_path(target);
++        if (m_plater->load_files(
++                wxArrayString(1, &wx_target))) {
++            select_tab(MainFrame::tp3DEditor);
++            multiace_makerworld_set_downloading(false);
++            multiace_makerworld_set_status(
++                "Modèle ouvert sur le plateau : " + name);
++        } else {
++            multiace_makerworld_set_downloading(false);
++            multiace_makerworld_set_status(
++                "Modèle téléchargé : " + name +
++                ", mais il n'a pas pu être ouvert.");
++        }
++    }
++    // New baseline: this arrival is now part of the folder.
++    if (m_makerworld_watch_armed)
++        m_makerworld_watch_baseline =
++            multiace_makerworld_scan_downloads();
++}
++
++void MainFrame::multiace_makerworld_health_report(
++    multiace::MakerWorldSiteHealth health)
++{
++    const std::string message =
++        multiace::makerworld_site_health_message(health);
++    if (message.empty() || m_makerworld_downloading)
++        return;
++    multiace_makerworld_set_status(message);
++    BOOST_LOG_TRIVIAL(info)
++        << "SnapMultiACE rev31: MakerWorld site health: "
++        << message;
++    // Box once per kind per session (status every time), so
++    // a maintenance page reloading cannot spam dialogs.
++    const std::string kind =
++        health == multiace::MakerWorldSiteHealth::Maintenance
++            ? "maintenance"
++            : health == multiace::MakerWorldSiteHealth::Blocked
++                  ? "blocked"
++                  : "login";
++    if (kind != "login" &&
++        m_makerworld_health_box_shown != kind) {
++        m_makerworld_health_box_shown = kind;
++        wxMessageBox(wxString::FromUTF8(message),
++                     wxString::FromUTF8("MakerWorld"),
++                     wxOK | wxICON_INFORMATION, this);
 +    }
 +}
 +
@@ -3586,6 +3967,15 @@ index d8d4bd4..cf6d3de 100644
 +                << "SnapMultiACE rev22: MakerWorld public download "
 +                   "saved as "
 +                << unique;
++            // Rev31: watcher must not re-open this file.
++            frame->m_makerworld_handled_keys.push_back(
++                multiace::makerworld_folder_file_key(
++                    {into_u8(from_path(target)),
++                     static_cast<long long>(
++                         boost::filesystem::file_size(target, ec)),
++                     static_cast<long long>(
++                         boost::filesystem::last_write_time(
++                             target, ec))}));
 +            if (frame->m_plater == nullptr) {
 +                frame->multiace_makerworld_set_downloading(false);
 +                frame->multiace_makerworld_set_status(
@@ -3886,7 +4276,7 @@ index d8d4bd4..cf6d3de 100644
              m_tabpanel->RemovePage(idx);
          }
  
-@@ -1374,7 +4902,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1374,7 +5292,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
  #endif // _MSW_DARK_MODE
  
      } else {
@@ -3895,7 +4285,7 @@ index d8d4bd4..cf6d3de 100644
              return;
  
          if ((idx = m_tabpanel->FindPage(m_calibration)) != wxNOT_FOUND) {
-@@ -1389,16 +4917,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1389,16 +5307,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
              m_monitor->Show(false);
              m_tabpanel->RemovePage(idx);
          }
@@ -3922,7 +4312,7 @@ index d8d4bd4..cf6d3de 100644
                                 std::string("tab_monitor_active"));
      }
  }
-@@ -2397,6 +5931,444 @@ static const wxString sep = " - ";
+@@ -2397,6 +6321,444 @@ static const wxString sep = " - ";
  static const wxString sep = "\t";
  #endif
  
@@ -4367,7 +4757,7 @@ index d8d4bd4..cf6d3de 100644
  static wxMenu* generate_help_menu()
  {
      wxMenu* helpMenu = new wxMenu();
-@@ -2431,7 +6403,10 @@ static wxMenu* generate_help_menu()
+@@ -2431,7 +6793,10 @@ static wxMenu* generate_help_menu()
      append_menu_item(
          helpMenu, wxID_ANY, _L("Check for Update"), _L("Check for Update"),
          [](wxCommandEvent&) {
@@ -4391,7 +4781,7 @@ index b56d19e..97910a7 100644
  #include "libslic3r/PrintConfig.hpp"
  
  #include <wx/frame.h>
-@@ -389,10 +390,138 @@ public:
+@@ -389,10 +390,161 @@ public:
      //AuxiliaryPanel*       m_auxiliary{ nullptr };
      MultiMachinePage*     m_multi_machine{ nullptr };
      ProjectPanel*         m_project{ nullptr };
@@ -4499,6 +4889,29 @@ index b56d19e..97910a7 100644
 +    void multiace_makerworld_set_status(const std::string& text);
 +    void multiace_makerworld_install_native_download();
 +    void multiace_makerworld_native_finished(bool ok);
++    // Rev31: reliable browser route + Downloads watcher +
++    // site-health message (see MultiAceMakerWorld.hpp).
++    wxWindow*             m_makerworld_browser_button{ nullptr };
++    wxWindow*             m_makerworld_latest_button{ nullptr };
++    bool                  m_makerworld_watch_armed{ false };
++    int                   m_makerworld_watch_tick{ 0 };
++    int                   m_makerworld_watch_stable_polls{ 0 };
++    bool                  m_makerworld_hint_shown{ false };
++    std::string           m_makerworld_health_box_shown;
++    std::vector<multiace::MakerWorldFolderFile>
++                          m_makerworld_watch_baseline;
++    multiace::MakerWorldFolderFile m_makerworld_watch_candidate;
++    std::vector<std::string> m_makerworld_handled_keys;
++    std::vector<multiace::MakerWorldFolderFile>
++    multiace_makerworld_scan_downloads();
++    void multiace_makerworld_watch_arm();
++    void multiace_makerworld_watch_poll();
++    void multiace_makerworld_open_external();
++    void multiace_makerworld_import_latest();
++    void multiace_makerworld_open_folder_file(
++        const multiace::MakerWorldFolderFile& file);
++    void multiace_makerworld_health_report(
++        multiace::MakerWorldSiteHealth health);
 +    // SnapMultiACE rev15: automatic update from our GitHub Releases
 +    // only (fustvmax-png/snapmultiace), never upstream Orca/Snapmaker.
 +    void multiace_check_update(bool manual);
@@ -4598,7 +5011,7 @@ index e8894df..27023b4 100644
                                                               MainFrame::PrintSelectType::eSendGcode;
              p_mainframe->set_print_button_to_default(print_btn_type);
  
-@@ -9101,7 +9135,3743 @@ void Sidebar::load_ams_list(std::string const &device, MachineObject* obj)
+@@ -9101,7 +9135,3811 @@ void Sidebar::load_ams_list(std::string const &device, MachineObject* obj)
          c->update();
  }
  
@@ -4746,16 +5159,25 @@ index e8894df..27023b4 100644
 +    return result;
 +}
 +
-+// Rev29: normalize every numeric process value of one config
-+// (project, embedded preset, plate, object or volume override)
-+// to what the U1 slicer accepts, and report how many changed.
++// Rev29/rev32: normalize ONLY what is incompatible with the
++// U1 in one config (project, embedded preset, plate, object
++// or volume override), and report how many changed. Every
++// other creator setting stays exactly as written.
 +//  - rev26 sentinels (auto/default) -> U1 values;
++//  - layer height / first-layer height kept tels quels
++//    (0.08, 0.12, 0.28, 75 %...) unless invalid (<= 0 ->
++//    0.2 mm / 100 %); never generic-clamped (rev32);
 +//  - accelerations / speeds / jerks above the U1 machine max
 +//    (from the user's U1 preset, 0 = unknown = no clamp) ->
 +//    clamped to that max, percent forms to 100 %;
-+//  - any other numeric value outside the option definition's
-+//    own min/max (the red invalid values in the UI) -> clamped
-+//    into range; layer heights <= 0 -> 0.2 mm;
++//  - any other numeric value above the option definition's
++//    own max (the red invalid values in the UI) -> clamped
++//    to that max; a value below the minimum is an auto
++//    sentinel / invalid -> key dropped, U1 default applies,
++//    never clamped to 0 / the minimum, which is a different
++//    real setting (rev32); a percent entry of a
++//    float-or-percent key (line width 120 %...) is kept,
++//    the definition max is in millimetres (rev32);
 +//  - an enum value this slicer does not know -> key dropped,
 +//    the U1 default applies.
 +// Filament keys are never touched (convert_key_never_clamped):
@@ -4819,18 +5241,14 @@ index e8894df..27023b4 100644
 +            apply(key, value, normalized);
 +            continue;
 +        }
-+        if ((key == "layer_height" ||
-+             key == "initial_layer_print_height")) {
-+            double number = 0;
-+            try {
-+                number = std::stod(value);
-+            } catch (...) {
-+                number = 0;
-+            }
-+            if (number <= 0) {
-+                apply(key, value, "0.2");
-+                continue;
-+            }
++        // Rev32: layer height kept exactly as the creator set
++        // it unless invalid; valid heights never fall through
++        // to the machine-limit / generic clamps below.
++        if (multiace::convert_is_layer_height_key(key)) {
++            if (multiace::convert_normalize_layer_height(
++                    key, value, normalized))
++                apply(key, value, normalized);
++            continue;
 +        }
 +        double limit = 0;
 +        if (std::find(multiace::convert_acceleration_keys().begin(),
@@ -4865,7 +5283,26 @@ index e8894df..27023b4 100644
 +            continue;
 +        const double lo = def->min == INT_MIN ? -1e18 : def->min;
 +        const double hi = def->max == INT_MAX ? 0.0 : def->max;
-+        const double percent_hi = hi;
++        const bool pure_percent =
++            def->type == coPercent || def->type == coPercents;
++        // Rev32: below the accepted minimum = auto sentinel
++        // or invalid. Drop the key so the U1 default applies;
++        // clamping to 0 / the minimum would invent a
++        // different real setting (0 walls, 0 % infill...).
++        if (multiace::convert_value_below_range(
++                value, lo, pure_percent)) {
++            cfg.erase(key);
++            ++changed;
++            if (detail.size() < 12)
++                detail.push_back(key + " " + value +
++                                 " -> (défaut U1)");
++            continue;
++        }
++        // Rev32: only a pure percent key clamps its percent
++        // entries to the definition max. A float-or-percent
++        // percent entry (line width 120 %...) is kept tels
++        // quels: percent_hi 0 leaves it untouched.
++        const double percent_hi = pure_percent ? hi : 0.0;
 +        if (multiace::convert_clamp_numeric_list(
 +                value, lo, hi, percent_hi, normalized))
 +            apply(key, value, normalized);
@@ -5029,7 +5466,11 @@ index e8894df..27023b4 100644
 +                            "solid_infill_filament",
 +                            "sparse_infill_filament",
 +                            "wall_filament",
-+                            "tree_support_wall_count"})
++                            "tree_support_wall_count",
++                            // Rev32: layer heights, kept tels
++                            // quels unless invalid (plan).
++                            "layer_height",
++                            "initial_layer_print_height"})
 +        if (const auto* opt = config_loaded.option(key))
 +            in.scalar_values[key] = opt->serialize();
 +    // Rev29: accelerations / speeds / jerks of the file, for
@@ -5353,6 +5794,46 @@ index e8894df..27023b4 100644
 +                    keys.push_back(entry.first);
 +            different[0] = escape_strings_cstyle(keys);
 +        }
++        // Rev32: only incompatible settings may change. The
++        // file's different list only names what differed from
++        // the CREATOR's system preset, so a setting equal to
++        // that preset (layer height 0.12 from a 0.12 preset,
++        // walls, infill, filament temperatures...) would be
++        // overwritten by the U1 preset selected after
++        // conversion. Mark every creator process / filament
++        // key still present as different from the system
++        // preset: preset selection then keeps the creator
++        // values tels quels, and only the keys removed /
++        // normalized above (incompatible with the U1) differ.
++        {
++            const std::set<std::string> print_keys(
++                Preset::print_options().begin(),
++                Preset::print_options().end());
++            const std::set<std::string> filament_keys(
++                Preset::filament_options().begin(),
++                Preset::filament_options().end());
++            auto mark_different =
++                [&config_loaded, &removed](
++                    std::string& slot,
++                    const std::set<std::string>& options) {
++                    std::vector<std::string> keys;
++                    unescape_strings_cstyle(slot, keys);
++                    for (const std::string& key :
++                         config_loaded.keys()) {
++                        if (options.count(key) == 0 ||
++                            removed.count(key) > 0)
++                            continue;
++                        if (std::find(keys.begin(), keys.end(),
++                                      key) == keys.end())
++                            keys.push_back(key);
++                    }
++                    slot = escape_strings_cstyle(keys);
++                };
++            if (!different.empty())
++                mark_different(different[0], print_keys);
++            for (size_t i = 1; i + 1 < different.size(); ++i)
++                mark_different(different[i], filament_keys);
++        }
 +        std::vector<std::string> u1_tweaks;
 +        if (u1_edited != u1_base)
 +            u1_tweaks = u1_edited->config.diff(u1_base->config);
@@ -5543,13 +6024,13 @@ index e8894df..27023b4 100644
 +
 +    summary_out = multiace::convert_summary_fr(plan, file_name);
 +    if (normalized_count > 0) {
-+        summary_out += "\n\u2022 Rev29 : " +
++        summary_out += "\n\u2022 Incompatibles U1 seulement : " +
 +                       std::to_string(normalized_count) +
 +                       " valeur(s) normalisée(s) pour la U1 "
 +                       "(accélérations/vitesses au maximum de ton "
 +                       "profil U1, valeurs hors plage ramenées "
-+                       "dans la plage acceptée, overrides "
-+                       "objets/volumes compris) : ";
++                       "dans la plage acceptée ou défaut U1, "
++                       "overrides objets/volumes compris) : ";
 +        for (size_t i = 0; i < normalize_detail.size(); ++i) {
 +            if (i)
 +                summary_out += ", ";
@@ -8342,7 +8823,7 @@ index e8894df..27023b4 100644
  {
      // Force load ams list
      auto obj = wxGetApp().getDeviceManager()->get_selected_machine();
-@@ -9291,6 +13061,24 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
+@@ -9291,6 +13129,24 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
  }
  void Sidebar::show_sync_filament_dialog()
  {
@@ -8367,7 +8848,7 @@ index e8894df..27023b4 100644
      if (!wxGetApp().plater())
          return;
  
-@@ -11634,6 +15422,10 @@ void read_binary_stl(const std::string& filename, std::string& model_id, std::st
+@@ -11634,6 +15490,10 @@ void read_binary_stl(const std::string& filename, std::string& model_id, std::st
  std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_files, LoadStrategy strategy, bool ask_multi)
  {
      std::vector<size_t> empty_result;
@@ -8378,7 +8859,7 @@ index e8894df..27023b4 100644
      bool dlg_cont = true;
      bool is_user_cancel = false;
      bool translate_old = false;
-@@ -11783,6 +15575,30 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
+@@ -11783,6 +15643,30 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
  
                      handle_newer_3mf_schema(q, config_loaded);
  
@@ -8409,7 +8890,7 @@ index e8894df..27023b4 100644
                      auto imported_string_count = [&config_loaded](const char *key) -> size_t {
                          if (const auto *opt = config_loaded.option<ConfigOptionStrings>(key))
                              return opt->values.size();
-@@ -12716,6 +16532,27 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
+@@ -12716,6 +16600,27 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
              if (msg.ShowModal() == wxID_YES) {}
          }
      }
@@ -8437,7 +8918,7 @@ index e8894df..27023b4 100644
      return obj_idxs;
  }
  
-@@ -15838,6 +19675,20 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
+@@ -15838,6 +19743,20 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
      }
  
      PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
@@ -8458,7 +8939,7 @@ index e8894df..27023b4 100644
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
-@@ -15963,6 +19814,26 @@ void Plater::priv::on_action_print_all(SimpleEvent&)
+@@ -15963,6 +19882,26 @@ void Plater::priv::on_action_print_all(SimpleEvent&)
      }
  
      PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
@@ -8485,7 +8966,7 @@ index e8894df..27023b4 100644
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
-@@ -15988,6 +19859,27 @@ void Plater::priv::on_action_send_gcode(SimpleEvent&)
+@@ -15988,6 +19927,27 @@ void Plater::priv::on_action_send_gcode(SimpleEvent&)
  {
      if (q != nullptr) {
          BOOST_LOG_TRIVIAL(debug) << __FUNCTION__ << ":received export gcode event\n" ;
@@ -8513,7 +8994,7 @@ index e8894df..27023b4 100644
          q->send_gcode_legacy();
      }
  }
-@@ -17862,7 +21754,12 @@ void Plater::load_project(wxString const& filename2,
+@@ -17862,7 +21822,12 @@ void Plater::load_project(wxString const& filename2,
      } else if (originfile != "-") {
          strategy = strategy | LoadStrategy::Restore;
      } else {
@@ -8527,7 +9008,7 @@ index e8894df..27023b4 100644
              case LoadType::OpenProject: break; // Do nothing
              case LoadType::LoadGeometry:; strategy = LoadStrategy::LoadModel; break;
              default: return; // User cancelled
-@@ -20052,7 +23949,14 @@ bool Plater::open_3mf_file(const fs::path &file_path)
+@@ -20052,7 +24017,14 @@ bool Plater::open_3mf_file(const fs::path &file_path)
  
      bool not_empty_plate = !model().objects.empty();
      bool load_setting_ask_when_relevant = wxGetApp().app_config->get(SETTING_PROJECT_LOAD_BEHAVIOUR) == OPTION_PROJECT_LOAD_BEHAVIOUR_ASK_WHEN_RELEVANT;

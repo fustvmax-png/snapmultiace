@@ -47,6 +47,22 @@
 //    load is explained instead of looking like a crash.
 // Filament keys (filament_*) are never clamped: names, order,
 // colors, types, temperatures, flow stay tels quels.
+// Rev32 (Fabrice 2026-12-31): the converter modifies ONLY what
+// is incompatible with the U1, nothing else. In particular the
+// layer height (and first-layer height) is kept exactly as the
+// creator set it -- 0.08, 0.12, 0.28, 0.32, percent form --
+// unless it is invalid (<= 0 / non-finite), and it never falls
+// through to the generic range clamp. A numeric value below the
+// accepted minimum is an auto sentinel or invalid: the key is
+// dropped so the U1 default applies, never clamped to 0 / the
+// minimum, which is a different real setting (0 walls, 0 %
+// infill...). A percent entry of a float-or-percent key (line
+// width 120 %...) is kept as-is: the definition maximum is in
+// millimetres and must never rewrite it to a few percent. And
+// every creator process / filament key present in the project
+// is marked different from the system preset by the GUI layer,
+// so the preset selection after conversion cannot overwrite a
+// creator setting (layer height first) with the U1 preset's.
 // Rev26: newer Bambu/Orca files carry "auto / default" sentinel
 // values the Snapmaker U1 slicer (2.4.3) rejects as invalid:
 // prime_tower_brim_width -1, solid/sparse/wall filament 0 and
@@ -439,6 +455,81 @@ inline bool convert_normalize_invalid_value(const std::string& key,
     return false;
 }
 
+// Rev32: layer heights are the creator's choice, kept exactly
+// as written unless invalid. Valid = a positive finite number
+// (millimetres, or percent for the first layer): 0.08, 0.12,
+// 0.2, 0.28, 0.32, 75 % all stay byte-identical, however far
+// they are from the U1 preset's 0.2. Invalid = <= 0 (or a
+// non-finite value the stock serializer should never produce):
+// only then 0.2 mm (100 % in percent form). An unreadable
+// value is left for stock validation, never guessed. These
+// keys must never reach the generic range clamp either: the
+// GUI layer continues right after this check.
+inline bool convert_is_layer_height_key(const std::string& key) {
+    return key == "layer_height" ||
+           key == "initial_layer_print_height";
+}
+inline bool convert_normalize_layer_height(const std::string& key,
+                                           const std::string& value,
+                                           std::string& normalized) {
+    if (!convert_is_layer_height_key(key)) return false;
+    const std::string text = convert_trim(value);
+    if (text.empty() || text == "nil") return false;
+    const bool percent = text.back() == '%';
+    const std::string number_text =
+        percent ? convert_trim(text.substr(0, text.size() - 1)) : text;
+    double number = 0;
+    try {
+        size_t used = 0;
+        number = std::stod(number_text, &used);
+        if (used != number_text.size()) return false;
+    } catch (...) {
+        return false; // unreadable: stock validation reports it
+    }
+    if (std::isfinite(number) && number > 0) return false; // kept
+    normalized = percent ? "100%" : "0.2";
+    return true;
+}
+
+// Rev32: is any entry of a serialized numeric value / list
+// below the accepted minimum? Such a value is an auto
+// sentinel from a newer slicer (-1) or simply invalid; the
+// GUI layer drops the key so the U1 default applies instead
+// of clamping to 0 / the minimum, which is a different real
+// setting. Percent entries of a float-or-percent key are
+// compared to 0 (their definition bound is in millimetres);
+// percent entries of a pure percent key use the same bound.
+// Unreadable entries and "nil" never condemn a value.
+inline bool convert_value_below_range(const std::string& value,
+                                      double lo,
+                                      bool percent_uses_lo) {
+    size_t pos = 0;
+    while (pos <= value.size()) {
+        const size_t sep = value.find(',', pos);
+        const std::string text = convert_trim(value.substr(
+            pos, sep == std::string::npos ? std::string::npos
+                                          : sep - pos));
+        pos = sep == std::string::npos ? value.size() + 1 : sep + 1;
+        if (text.empty() || text == "nil") continue;
+        const bool percent = text.back() == '%';
+        const std::string number_text =
+            percent ? convert_trim(text.substr(0, text.size() - 1))
+                    : text;
+        double number = 0;
+        try {
+            size_t used = 0;
+            number = std::stod(number_text, &used);
+            if (used != number_text.size() || !std::isfinite(number))
+                continue;
+        } catch (...) {
+            continue;
+        }
+        const double bound = percent && !percent_uses_lo ? 0.0 : lo;
+        if (number < bound) return true;
+    }
+    return false;
+}
+
 
 // --- Rev29: accelerations / speeds / jerks above the U1 max ---
 // Process keys whose absolute value must not exceed the machine
@@ -804,6 +895,29 @@ inline Convert3mfPlan plan_convert_3mf(const Convert3mfInput& in) {
                      : "."));
     }
 
+    // Rev32: layer height kept exactly as the creator set it;
+    // only an invalid one (<= 0) is normalized, and said.
+    {
+        std::string detail;
+        for (const char* key :
+             {"layer_height", "initial_layer_print_height"}) {
+            const std::string value = convert_scalar(in, key);
+            std::string normalized;
+            if (!convert_normalize_layer_height(key, value,
+                                                normalized))
+                continue;
+            plan.normalized_values.emplace_back(key, normalized);
+            if (!detail.empty()) detail += ", ";
+            detail += std::string(key) + " " + convert_trim(value) +
+                      " -> " + normalized;
+        }
+        if (!detail.empty())
+            plan.warnings_fr.push_back(
+                "Hauteur de couche invalide normalisée (" + detail +
+                ") : une hauteur valide du créateur est toujours "
+                "gardée telle quelle.");
+    }
+
     // Rev29: accelerations / speeds / jerks above the U1 machine
     // max (from the user's U1 preset) clamped to that max, and
     // negative values to 0. Percent forms clamped to 100 % of
@@ -957,9 +1071,12 @@ inline Convert3mfPlan plan_convert_3mf(const Convert3mfInput& in) {
             "couleurs, peinture, types et réglages inchangés, "
             "aucun filament ajouté, retiré ou remplacé.");
     plan.kept_fr.push_back(
-        "Réglages du projet gardés tels quels (couches, murs, "
-        "remplissage, supports, vitesses, purges) : vérifie "
-        "vitesses et températures pour la U1 avant de découper.");
+        "Réglages du projet gardés tels quels (hauteur de couche "
+        "gardée sauf valeur invalide, murs, remplissage, "
+        "supports, vitesses, purges) : seuls les réglages "
+        "incompatibles avec la U1 sont modifiés et dits "
+        "ci-dessus ; vérifie vitesses et températures pour la "
+        "U1 avant de découper.");
     plan.kept_fr.push_back(
         "Profil imprimante : " +
         (in.target_printer_preset.empty() ? std::string("Snapmaker U1")

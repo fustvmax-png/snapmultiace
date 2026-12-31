@@ -226,7 +226,32 @@ def main():
         assert needle in header, f"header missing {needle}"
     print("static: rev29 normalization project/preset/plate/"
           "object/volume, filaments never clamped")
-    print("rev29 convert paths simulation OK")
+    # Rev32: only U1-incompatible settings change. Layer
+    # height kept unless invalid and never generic-clamped;
+    # below-minimum dropped to the U1 default (never 0);
+    # float-or-percent percent entries kept; every creator
+    # process/filament key marked different from the system
+    # preset so preset selection cannot overwrite it.
+    for needle in ("convert_is_layer_height_key",
+                   "convert_normalize_layer_height",
+                   "convert_value_below_range",
+                   "pure_percent ? hi : 0.0",
+                   "Preset::print_options()",
+                   "Preset::filament_options()",
+                   "mark_different(different[0], print_keys)",
+                   "Incompatibles U1 seulement"):
+        assert needle in patch, f"patch missing {needle}"
+    for needle in ("convert_normalize_layer_height",
+                   "convert_value_below_range",
+                   "gardée sauf valeur invalide"):
+        assert needle in header, f"header missing {needle}"
+    # The old fall-through layer clamp is gone.
+    assert 'key == "layer_height" ||' not in patch
+    assert "const double percent_hi = hi;" not in patch
+    print("static: rev32 layer height kept unless invalid, "
+          "below-minimum to U1 default, percent entries kept, "
+          "creator settings preserved through preset selection")
+    print("rev32 convert paths simulation OK")
 
 
 if __name__ == "__main__":

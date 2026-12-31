@@ -1819,3 +1819,146 @@ diffèrent).
   clair, pas de boucle de rechargement, Recharger manuel
   repart quand elle est rallumée. Tant que ce test n'est pas
   fait : préparé et testé hors ligne, pas « réglé ».
+
+## Rev31 — MakerWorld : route fiable navigateur + Téléchargements, site HS dit clairement (2026-12-31)
+
+Base **rev30 complète**, **rien compilé (slicer), rien publié** :
+zip de test seulement, compilation après feu vert de Fabrice.
+`kCurrentRev = 31`. Retour réel rev30 : le téléchargement
+MakerWorld ne part toujours pas, malgré le gestionnaire natif
+WebView2 rev29. Convertisseur, séchage, isolation rev30,
+système/mise à jour inchangés.
+
+- **Audit profond rev21-rev30** : toutes les couches
+  attendent un événement que le **site** doit démarrer —
+  navigation vers l'endpoint profil (rev21), réponse du fetch
+  dans la page (rev22), navigation vers le fichier signé
+  (rev26), téléchargement natif WebView2 (rev29). Or le
+  bouton du site appelle son endpoint en fetch/XHR **dans la
+  page** : aucune navigation et aucun téléchargement
+  navigateur n'existent tant que le site n'a pas décidé de
+  donner le fichier. S'il refuse là (connexion demandée pour
+  télécharger — la recherche, elle, marche sans compte),
+  s'il est en panne/maintenance (signalé le 2026-12-31 :
+  pages « try refreshing », maintenance), ou s'il bloque la
+  vue intégrée, le clic ne produit **aucun événement visible**
+  pour ces couches : silence, même si elles sont correctes.
+  Une quatrième couche en attente ne peut pas corriger ça.
+- **Autre solution, fiable** (celle qui marche déjà dans
+  U1 Home Android : « importer le dernier téléchargement ») :
+  deux boutons sous la barre MakerWorld. **« Ouvrir dans mon
+  navigateur »** ouvre la page du modèle dans le navigateur
+  habituel de l'utilisateur (sa session, sa connexion s'il le
+  souhaite — aucun compte forcé, aucun identifiant lu par
+  nous, aucune API non officielle) ; SnapMultiACE surveille
+  le(s) dossier(s) Téléchargements (dossier du slicer + dossier
+  Windows, toutes les ~2 s, liste locale seulement) et dès
+  qu'un nouveau .3mf/.stl a fini d'arriver (taille/heure
+  stables sur 2 relevés, partiels `.crdownload`/`.part`
+  ignorés, 200 Mo max, magie zip vérifiée), il l'ouvre
+  **converti pour la U1 sur le plateau**, comme un
+  téléchargement intercepté. **« Ouvrir le dernier
+  téléchargé »** ouvre le modèle le plus récent à la demande
+  (fichier récupéré avant l'armement). Les fichiers déjà
+  ouverts par les couches rev21-rev30 sont marqués et jamais
+  rouverts ; un fichier que nous n'avons pas créé n'est
+  **jamais supprimé**, même invalide. Les couches rev21-rev30
+  restent intactes pour les cas où elles partent.
+- **MakerWorld HS possible, message clair** : la page chargée
+  est sondée une fois par document (titre + texte visible,
+  aucun cookie/formulaire lu) ; maintenance/panne, blocage
+  anti-bot ou mur de connexion donnent un message explicite
+  (« MakerWorld semble hors service ou en maintenance, c'est
+  le site, pas SnapMultiACE… » + route navigateur), boîte une
+  fois par type et par session, statut à chaque fois. Page
+  injoignable : même message clair au lieu de « vérifie ta
+  connexion ». Première page affichée : astuce route
+  navigateur montrée une fois, pour qu'un bouton du site mort
+  ne soit jamais une impasse silencieuse.
+- **Tests** : `test_multiace_makerworld.cpp` rev31 (noms
+  modèle/partiels refusés, nouvel arrivant vs ancien jamais
+  rouvert, réécriture = nouveau, vide/trop gros refusés,
+  dernier téléchargé, stabilité ; santé du site : page
+  normale avec « Se connecter » = OK, maintenance/refresh,
+  blocage, mur connexion, messages, script sonde synchronisé
+  avec le classifieur, sentinelle) + `test_makerworld_home.py`
+  rev31 (boutons/méthodes présents, watcher sans aucun
+  `remove()`, baseline armée avant lancement navigateur,
+  sentinelle santé traitée en premier, couches rev21-rev30
+  gardées) + mise à jour rev31. Suite hors ligne : voir
+  rapport. Patch : compteurs/offsets de hunks recalculés par
+  script validé à 0 changement sur la rev30, application
+  simulée complète sur source propre v2.4.3 (14 fichiers,
+  52 hunks, contexte conforme), `git apply --stat` OK.
+- **À prouver en vrai, après feu vert de compilation** :
+  MakerWorld → modèle → « Ouvrir dans mon navigateur » →
+  Télécharger là-bas → le modèle s'ouvre converti dans
+  Préparer tout seul, sans toucher au slicer ; bouton du site
+  intégré s'il repart : pas de double ouverture ; « Ouvrir le
+  dernier téléchargé » sur un fichier déjà là ; site en
+  maintenance/blocage/connexion : message clair, pas de
+  silence. Tant que ce test n'est pas fait : préparé et testé
+  hors ligne, pas « réglé ».
+
+## Rev32 — Convertisseur : seuls les réglages incompatibles U1 changent (2026-12-31)
+
+Base **rev31 complète**, **rien compilé (slicer), rien publié** :
+zip de test seulement, compilation après feu vert de Fabrice.
+`kCurrentRev = 32`. MakerWorld rev31, isolation rev30,
+téléchargement, séchage, système/mise à jour inchangés
+(audit diff rev31 → rev32 : seuls le convertisseur,
+l'identité de rev et les tests diffèrent).
+
+- **Hauteur de couche gardée telle quelle, sauf invalide** :
+  0,08 / 0,12 / 0,16 / 0,28 / 0,32 mm et première couche en
+  % (75 %…) restent exactement comme le créateur les a
+  mises, dans le projet, les presets embarqués, les
+  plateaux et les overrides objet/volume. Avant, une
+  hauteur valide retombait dans le clamp générique de plage
+  après le contrôle « ≤ 0 ». Seule une hauteur invalide
+  (≤ 0) devient 0,2 mm (100 % en forme %), et c'est dit
+  dans le résumé.
+- **La sélection de preset n'écrase plus les réglages du
+  créateur** : la liste « différent du système » du fichier
+  ne nomme que ce qui différait du preset système du
+  créateur ; un réglage égal à ce preset (hauteur 0,12 d'un
+  preset 0,12, murs, remplissage, températures filament…)
+  pouvait donc être remplacé par celui du preset U1 choisi
+  après conversion. Toutes les clés processus/filament du
+  créateur encore présentes sont maintenant marquées
+  différentes du système : la sélection garde les valeurs
+  telles quelles, seuls les réglages retirés/normalisés
+  (incompatibles U1) diffèrent.
+- **Valeur sous le minimum accepté** (sentinelle auto -1
+  des slicers récents, ou invalide) : la clé est retirée et
+  le défaut U1 s'applique, au lieu d'être clampée à 0 / au
+  minimum, qui est un autre réglage réel (0 mur, 0 %
+  remplissage…). Au-dessus du maximum accepté : clamp au
+  maximum, comme avant. Accélérations/vitesses/jerks
+  au-dessus du maximum machine de ton profil U1 : inchangé.
+- **Pourcentages gardés** : une valeur en % d'un réglage
+  mm-ou-% (largeur de ligne 120 %…) n'est plus clampée à
+  la borne de définition, qui est en millimètres ; seuls
+  les réglages purement en % (densité de remplissage…)
+  sont clampés à leur maximum.
+- Résumé : « seuls les réglages incompatibles avec la U1
+  sont modifiés et dits », hauteur de couche gardée sauf
+  valeur invalide ; filaments, ordre, couleurs, peinture
+  toujours tels quels, aucune Sync proposée.
+- **Tests** : `test_multiace_convert3mf.cpp` rev32
+  (hauteurs valides 0,08→0,6 et 75 %/150 % intactes,
+  invalides 0/négatif → 0,2/100 %, plan sans aucune
+  normalisation quand tout est compatible, résumé) +
+  statiques `test_convert_paths.py` rev32 (ancien clamp
+  hauteur absent, borne basse, pourcentages, préservation
+  preset) + mise à jour rev32. Suite hors ligne : voir
+  rapport. Patch : compteurs/offsets de hunks recalculés
+  par script validé à 0 changement sur la rev31.
+- **À prouver en vrai, après feu vert de compilation** :
+  ouvrir un 3MF étranger en 0,12 mm (et un en 0,28) →
+  hauteur affichée identique après conversion, murs/
+  remplissage/températures identiques ; un fichier avec
+  hauteur invalide → 0,2 dit dans le résumé ; Santa-like
+  toujours sans erreur rouge, Sonic toujours OK, filaments
+  identiques. Tant que ce test n'est pas fait : préparé et
+  testé hors ligne, pas « réglé ».

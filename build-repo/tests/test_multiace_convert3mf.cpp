@@ -629,6 +629,108 @@ int main() {
         assert(unknown.normalized_values.empty());
     }
 
-    std::printf("rev29 convert3mf tests OK\n");
+    // Rev32: only U1-incompatible settings change. Layer
+    // height kept tels quels unless invalid; below-minimum
+    // values are auto/invalid (GUI drops to the U1 default,
+    // never clamps to 0); float-or-percent percent entries
+    // kept (definition max is in millimetres).
+    {
+        std::string out;
+        // Valid creator heights: never touched, any value.
+        for (const char* v : {"0.08", "0.12", "0.16", "0.2",
+                              "0.28", "0.32", "0.6"})
+            assert(!convert_normalize_layer_height(
+                "layer_height", v, out));
+        assert(!convert_normalize_layer_height(
+            "initial_layer_print_height", "0.24", out));
+        assert(!convert_normalize_layer_height(
+            "initial_layer_print_height", "75%", out));
+        assert(!convert_normalize_layer_height(
+            "initial_layer_print_height", "150%", out));
+        // Invalid heights only: normalized and reported.
+        assert(convert_normalize_layer_height(
+                   "layer_height", "0", out) && out == "0.2");
+        assert(convert_normalize_layer_height(
+                   "layer_height", "-0.2", out) && out == "0.2");
+        assert(convert_normalize_layer_height(
+                   "initial_layer_print_height", "0", out) &&
+               out == "0.2");
+        assert(convert_normalize_layer_height(
+                   "initial_layer_print_height", "0%", out) &&
+               out == "100%");
+        // Other keys / unreadable: never guessed here.
+        assert(!convert_normalize_layer_height(
+            "wall_loops", "0", out));
+        assert(!convert_normalize_layer_height(
+            "layer_height", "abc", out));
+        assert(!convert_normalize_layer_height(
+            "layer_height", "", out));
+        assert(convert_is_layer_height_key("layer_height"));
+        assert(convert_is_layer_height_key(
+            "initial_layer_print_height"));
+        assert(!convert_is_layer_height_key("wall_loops"));
+        // Below-minimum detection (auto sentinel / invalid).
+        assert(convert_value_below_range("-1", 0, false));
+        assert(convert_value_below_range("2,-1", 0, false));
+        assert(!convert_value_below_range("0", 0, false));
+        assert(!convert_value_below_range("3", 0, false));
+        assert(!convert_value_below_range("nil", 0, false));
+        assert(!convert_value_below_range("abc", 0, false));
+        // Float-or-percent: 120 % line width is valid and
+        // kept; only a negative percent is below range.
+        assert(!convert_value_below_range("120%", 0, false));
+        assert(convert_value_below_range("-50%", 0, false));
+        // Pure percent: bound applies to the percent itself.
+        assert(convert_value_below_range("-5%", 0, true));
+        assert(!convert_value_below_range("15%", 0, true));
+        // Percent entry untouched when percent_hi is 0 (the
+        // rev32 generic clamp for float-or-percent keys),
+        // absolute entry still clamped to the accepted max.
+        assert(!convert_clamp_numeric_list("120%", 0, 2, 0, out));
+        assert(convert_clamp_numeric_list("5", 0, 2, 0, out) &&
+               out == "2");
+        // Pure percent still clamped to its own max.
+        assert(convert_clamp_numeric_list("150%", 0, 100, 100,
+                                          out) &&
+               out == "100%");
+    }
+    {
+        // Plan: valid layer height absent from normalized
+        // values, kept wording says so; invalid one said.
+        Convert3mfInput in = x1c();
+        in.scalar_values["layer_height"] = "0.12";
+        in.scalar_values["initial_layer_print_height"] = "75%";
+        const Convert3mfPlan plan = plan_convert_3mf(in);
+        assert(plan.convert && plan.normalized_values.empty());
+        assert(!has_warning(plan, "Hauteur de couche invalide"));
+        const std::string summary =
+            convert_summary_fr(plan, "fin.3mf");
+        assert(summary.find("hauteur de couche gardée sauf "
+                            "valeur invalide") !=
+               std::string::npos);
+        assert(summary.find("seuls les réglages incompatibles "
+                            "avec la U1 sont modifiés") !=
+               std::string::npos);
+        in.scalar_values["layer_height"] = "0";
+        const Convert3mfPlan bad = plan_convert_3mf(in);
+        assert(bad.normalized_values.size() == 1);
+        assert(bad.normalized_values[0].first == "layer_height");
+        assert(bad.normalized_values[0].second == "0.2");
+        assert(has_warning(bad, "layer_height 0 -> 0.2"));
+        // Settings inside U1 limits + valid height: the plan
+        // changes nothing at all.
+        Convert3mfInput ok = x1c();
+        ok.machine_max_acceleration = 10000;
+        ok.machine_max_speed = 500;
+        ok.machine_max_jerk = 10;
+        ok.scalar_values["layer_height"] = "0.28";
+        ok.scalar_values["default_acceleration"] = "6000";
+        ok.scalar_values["travel_speed"] = "300";
+        const Convert3mfPlan kept = plan_convert_3mf(ok);
+        assert(kept.convert && kept.normalized_values.empty());
+        assert(kept.reset_keys.size() == 2); // filament_map x2
+    }
+
+    std::printf("rev32 convert3mf tests OK\n");
     return 0;
 }

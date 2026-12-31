@@ -24,7 +24,7 @@ def check(cond, msg):
 
 
 # --- Identity / base rev20 kept ---
-check("kCurrentRev = 30" in update, "kCurrentRev 30")
+check("kCurrentRev = 32" in update, "kCurrentRev 32")
 check("post_body_set" in patch, "rev20 dryer transport fix kept")
 check((ROOT / "overlay/src/libslic3r/MultiAceConvert3mf.hpp").exists(),
       "rev20 converter kept")
@@ -359,4 +359,65 @@ check("m_makerworld_downloading =" not in act30,
 check("++m_multiace_auto_reloads" in patch
       and "m_multiace_auto_reloads = 0" in patch,
       "rev30 bounded auto-reload counter")
-print("makerworld home rev30 static checks OK")
+# --- Rev31: browser route + Downloads watcher + site health ---
+for needle in ["Ouvrir dans mon navigateur",
+               "Ouvrir le dernier téléchargé",
+               "multiace_makerworld_open_external",
+               "multiace_makerworld_import_latest",
+               "multiace_makerworld_watch_poll",
+               "multiace_makerworld_watch_arm",
+               "multiace_makerworld_scan_downloads",
+               "multiace_makerworld_open_folder_file",
+               "multiace_makerworld_health_report",
+               "makerworld_pick_new_download",
+               "makerworld_pick_latest_download",
+               "makerworld_download_stable",
+               "makerworld_page_health_script",
+               "makerworld_is_health_report",
+               "makerworld_site_unreachable_message",
+               "makerworld_browser_route_hint",
+               "m_makerworld_handled_keys",
+               "Dir_Downloads"]:
+    check(needle in patch, f"rev31 route missing {needle}")
+for needle in ["MakerWorldFolderFile",
+               "makerworld_is_model_filename",
+               "makerworld_folder_file_key",
+               "kMakerWorldStablePolls",
+               "MakerWorldSiteHealth",
+               "makerworld_site_health",
+               "makerworld_site_health_message",
+               "hors service",
+               "pas SnapMultiACE"]:
+    check(needle in header, f"rev31 pure core missing {needle}")
+# Watcher never deletes a file it did not create: the folder
+# open path contains no remove() at all.
+folder31 = patch.split(
+    "void MainFrame::multiace_makerworld_open_folder_file")[1]
+folder31 = folder31.split(
+    "void MainFrame::multiace_makerworld_health_report")[0]
+check("boost::filesystem::remove" not in folder31,
+      "rev31 watcher must never delete the user's file")
+check("load_project" in folder31 and "tp3DEditor" in folder31,
+      "rev31 folder file opened converted in Prepare")
+# Baseline is armed before the browser is launched, so a fast
+# download is still seen as new.
+ext31 = patch.split(
+    "void MainFrame::multiace_makerworld_open_external")[1]
+ext31 = ext31.split(
+    "void MainFrame::multiace_makerworld_import_latest")[0]
+check(ext31.index("multiace_makerworld_watch_arm()")
+      < ext31.index("wxLaunchDefaultBrowser"),
+      "rev31 baseline armed before browser launch")
+# Health sentinel is vetoed in the navigate handler, before
+# the rev22 refusal handling.
+check(patch.index("makerworld_is_health_report")
+      < patch.index("makerworld_is_page_fetch_error(\n"),
+      "rev31 health sentinel handled first")
+# Rev21-rev30 layers kept: native handler, page fetch,
+# navigation interception, isolation.
+for needle in ["add_DownloadStarting",
+               "makerworld_page_fetch_script",
+               "InterceptDownload",
+               "multiace_tab_action"]:
+    check(needle in patch, f"rev31 kept layer missing {needle}")
+print("makerworld home rev31 static checks OK")

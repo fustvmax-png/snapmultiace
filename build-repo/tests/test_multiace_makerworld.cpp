@@ -640,6 +640,147 @@ int main()
             -1, "autre", 1000, prep, 1100));
     }
 
-    std::cout << "makerworld rev30 simulation OK\n";
+    // --- Rev31: browser route + Downloads watcher -----------
+    // Finished model names only; browser partials never match.
+    assert(makerworld_is_model_filename("Loup.3mf"));
+    assert(makerworld_is_model_filename("C:\\Users\\x\\Downloads\\A.STL"));
+    assert(!makerworld_is_model_filename("Loup.3mf.crdownload"));
+    assert(!makerworld_is_model_filename("Loup.3mf.part"));
+    assert(!makerworld_is_model_filename("notes.txt"));
+    assert(!makerworld_is_model_filename(".hidden.3mf"));
+    assert(!makerworld_is_model_filename("~$lock.3mf"));
+    {
+        const std::vector<MakerWorldFolderFile> baseline = {
+            {"C:/Downloads/old.3mf", 1000, 100},
+            {"C:/Downloads/keep.stl", 500, 90},
+        };
+        MakerWorldFolderFile out;
+        // Nothing new: old files never opened by surprise.
+        assert(!makerworld_pick_new_download(
+            baseline, baseline, {}, out));
+        // New arrival picked; partial and handled ignored.
+        const std::vector<MakerWorldFolderFile> current = {
+            {"C:/Downloads/old.3mf", 1000, 100},
+            {"C:/Downloads/keep.stl", 500, 90},
+            {"C:/Downloads/new.3mf.crdownload", 2000, 200},
+            {"C:/Downloads/new.3mf", 2000, 200},
+            {"C:/Downloads/done.3mf", 3000, 300},
+        };
+        const std::vector<std::string> handled = {
+            makerworld_folder_file_key(current[4])};
+        assert(makerworld_pick_new_download(
+            baseline, current, handled, out));
+        assert(out.path == "C:/Downloads/new.3mf");
+        // Same path rewritten later = new download.
+        const std::vector<MakerWorldFolderFile> rewritten = {
+            {"C:/Downloads/old.3mf", 1500, 400}};
+        assert(makerworld_pick_new_download(
+            baseline, rewritten, {}, out));
+        assert(out.size == 1500);
+        // Empty / oversize arrivals refused.
+        const std::vector<MakerWorldFolderFile> bad = {
+            {"C:/Downloads/empty.3mf", 0, 500},
+            {"C:/Downloads/huge.3mf",
+             static_cast<long long>(kMakerWorldMaxBytes) + 1,
+             600}};
+        assert(!makerworld_pick_new_download(
+            baseline, bad, {}, out));
+        // Manual latest: newest wins, baseline ignored.
+        assert(makerworld_pick_latest_download(current, out));
+        assert(out.path == "C:/Downloads/done.3mf");
+        assert(!makerworld_pick_latest_download({}, out));
+        // Stability: identical across polls only.
+        const MakerWorldFolderFile a{"C:/Downloads/n.3mf", 10, 5};
+        assert(!makerworld_download_stable(a, a, 1));
+        assert(makerworld_download_stable(
+            a, a, kMakerWorldStablePolls));
+        MakerWorldFolderFile growing = a;
+        growing.size = 11;
+        assert(!makerworld_download_stable(a, growing, 5));
+    }
+    // --- Rev31: site health, said plainly -------------------
+    assert(makerworld_site_health(
+               "https://makerworld.com/fr/models/1-loup",
+               "Loup - MakerWorld",
+               "Se connecter Télécharger le modèle") ==
+           MakerWorldSiteHealth::Ok);
+    assert(makerworld_site_health(
+               "https://makerworld.com/fr/",
+               "Under Maintenance",
+               "This tool is currently under maintenance. "
+               "We'll be back online shortly.") ==
+           MakerWorldSiteHealth::Maintenance);
+    assert(makerworld_site_health(
+               "https://makerworld.com/fr/models/1",
+               "MakerWorld",
+               "An error occurred, try refreshing your page") ==
+           MakerWorldSiteHealth::Maintenance);
+    assert(makerworld_site_health(
+               "https://makerworld.com/fr/", "Just a moment...",
+               "Checking your browser") ==
+           MakerWorldSiteHealth::Blocked);
+    assert(makerworld_site_health(
+               "https://makerworld.com/fr/login", "Connexion",
+               "") == MakerWorldSiteHealth::LoginWall);
+    assert(makerworld_site_health(
+               "https://makerworld.com/fr/models/1", "Loup",
+               "Log in to download this model") ==
+           MakerWorldSiteHealth::LoginWall);
+    assert(makerworld_site_health(
+               "https://makerworld.com/fr/", "", "") ==
+           MakerWorldSiteHealth::Unknown);
+    // Messages name the site, not SnapMultiACE, and offer
+    // the browser route; Ok/Unknown stay silent.
+    assert(makerworld_site_health_message(
+               MakerWorldSiteHealth::Maintenance)
+               .find("hors service") != std::string::npos);
+    assert(makerworld_site_health_message(
+               MakerWorldSiteHealth::Maintenance)
+               .find("pas SnapMultiACE") != std::string::npos);
+    assert(makerworld_site_health_message(
+               MakerWorldSiteHealth::Blocked)
+               .find("navigateur") != std::string::npos);
+    assert(makerworld_site_health_message(
+               MakerWorldSiteHealth::LoginWall)
+               .find("Aucun compte n'est forcé") !=
+           std::string::npos);
+    assert(makerworld_site_health_message(
+               MakerWorldSiteHealth::Ok)
+               .empty());
+    assert(makerworld_site_unreachable_message().find(
+               "hors service") != std::string::npos);
+    assert(makerworld_browser_route_hint().find(
+               "navigateur") != std::string::npos);
+    // Health probe script stays in sync with the classifier
+    // wording and reports via the vetoed sentinel only.
+    {
+        const std::string script =
+            makerworld_page_health_script();
+        for (const char* needle :
+             {"under maintenance", "en maintenance",
+              "try refreshing", "hors service",
+              "you have been blocked", "just a moment",
+              "log in to download",
+              "snapmultiace_health=", "__snapmultiaceHealth"})
+            assert(script.find(needle) != std::string::npos);
+        MakerWorldSiteHealth health;
+        assert(makerworld_is_health_report(
+            "https://makerworld.com/?snapmultiace_health="
+            "maintenance",
+            health));
+        assert(health == MakerWorldSiteHealth::Maintenance);
+        assert(makerworld_is_health_report(
+            "https://makerworld.com/?snapmultiace_health=login"
+            "&x=1",
+            health));
+        assert(health == MakerWorldSiteHealth::LoginWall);
+        assert(!makerworld_is_health_report(
+            "https://makerworld.com/fr/models/1", health));
+        assert(!makerworld_is_health_report(
+            "https://makerworld.com/?snapmultiace_health=ok",
+            health));
+    }
+
+    std::cout << "makerworld rev31 simulation OK\n";
     return 0;
 }
