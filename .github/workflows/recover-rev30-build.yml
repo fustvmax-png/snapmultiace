@@ -1,0 +1,46 @@
+name: Recover rev30 build layout (test branch)
+
+on:
+  push:
+    branches:
+      - test-snapmaker-durable-etape3-20261229
+    paths:
+      - ".github/workflows/recover-rev30-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+      - name: Flatten build-repo to repository root
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -d build-repo
+          test -f build-repo/overlay/version.py
+          grep -n "rev30\|0\.2\.0" build-repo/overlay/version.py || true
+          rsync -a --delete \
+            --exclude ".git/" \
+            --exclude ".github/" \
+            --exclude "build-repo/" \
+            --exclude "build-windows-rev30.txt" \
+            build-repo/ ./
+          rm -rf build-repo
+          cp .github/workflows/build-windows.yml build-windows-rev30.txt
+          ls -la
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          git commit -m "test: flatten rev30 sources to root"
+          git push origin "HEAD:${{ github.ref_name }}"
