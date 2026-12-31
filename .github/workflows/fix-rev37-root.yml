@@ -16,8 +16,8 @@ jobs:
         run: |
           set -euo pipefail
           test -f build-repo/multiace.patch
-          test -f build-repo/.github/workflows/build-windows.yml
-          rsync -a --delete --exclude .git --exclude build-repo --exclude .github/workflows/fix-rev37-root.yml build-repo/ ./
+          test -f .github/workflows/build-windows.yml
+          rsync -a --delete --exclude .git --exclude build-repo --exclude .github/workflows/fix-rev37-root.yml --exclude .github/workflows/build-windows.yml build-repo/ ./
           rm -rf build-repo .github/workflows/fix-rev37-root.yml
           ls -la
           echo '--- MakerWorld (doit etre supprime) ---'
