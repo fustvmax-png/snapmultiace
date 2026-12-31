@@ -1,0 +1,39 @@
+name: Extract rev25 test source
+
+on:
+  push:
+    branches:
+      - test-snapmaker-durable-etape3-20261229
+    paths:
+      - snapmaker-durable-step3-rev25-build-repo.zip
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: test-snapmaker-durable-etape3-20261229
+      - name: Verify and extract rev25
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP=snapmaker-durable-step3-rev25-build-repo.zip
+          echo "4eebcfafcc9f174d4c65d7e89b2c067469b979688b57740aa90f8ce969f30f96  $ZIP" | sha256sum -c -
+          cp "$ZIP" /tmp/
+          mkdir -p /tmp/preserved/.github/workflows
+          cp .github/workflows/build-windows-rev21.yml /tmp/preserved/.github/workflows/
+          cp .github/workflows/extract-rev25.yml /tmp/preserved/.github/workflows/
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          unzip -q "/tmp/$ZIP"
+          test -f VERSION.txt
+          mkdir -p .github/workflows
+          cp -a /tmp/preserved/.github/workflows/. .github/workflows/
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add -A
+          git commit -m "Extract rev25 test source"
+          git push origin HEAD:test-snapmaker-durable-etape3-20261229
