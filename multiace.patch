@@ -1878,7 +1878,7 @@ index d8d4bd4..cf6d3de 100644
          if (panel)
              panel->SetFocus();
  
-@@ -1268,13 +2847,392 @@ void MainFrame::init_tabpanel() {
+@@ -1268,13 +2847,492 @@ void MainFrame::init_tabpanel() {
      });
  
      if (wxGetApp().is_editor()) {
@@ -2054,12 +2054,61 @@ index d8d4bd4..cf6d3de 100644
 +                    m_makerworld_fallback_navigating = false;
 +                    return;
 +                }
++                // Rev36: a popup request NEVER navigates
++                // the model page again. Rev35 loaded the
++                // popup address here; a login
++                // window.open() starts on about:blank,
++                // so the model page turned blank and the
++                // login form never existed. A trusted
++                // popup gets its real separate window
++                // (native WebView2 handler below, opener
++                // and session kept; plain dialog
++                // fallback when that handler is not
++                // installed), downloads/external/refused
++                // keep their decisions, model page
++                // untouched underneath in every case.
++                if (new_window) {
++                    evt.Veto();
++                    switch (multiace::makerworld_new_window(
++                        url)) {
++                    case multiace::MakerWorldNewWindow::Popup:
++                        BOOST_LOG_TRIVIAL(info)
++                            << "SnapMultiACE rev36: MakerWorld "
++                               "popup requested, blank="
++                            << multiace::makerworld_is_blank_url(
++                                   url)
++                            << " login="
++                            << multiace::makerworld_is_login_url(
++                                   url)
++                            << " native="
++                            << m_makerworld_popup_handler;
++                        if (!m_makerworld_popup_handler)
++                            multiace_makerworld_open_popup_fallback(
++                                url);
++                        break;
++                    case multiace::MakerWorldNewWindow::
++                        InterceptDownload:
++                        if (m_makerworld_native_operation ==
++                            nullptr)
++                            multiace_makerworld_download(url);
++                        break;
++                    case multiace::MakerWorldNewWindow::
++                        OpenExternal:
++                        wxLaunchDefaultBrowser(
++                            evt.GetURL(),
++                            wxBROWSER_NEW_WINDOW);
++                        break;
++                    case multiace::MakerWorldNewWindow::Refuse:
++                    default:
++                        multiace_makerworld_set_status(
++                            "Lien refusé par sécurité : rien "
++                            "n'a été ouvert.");
++                        break;
++                    }
++                    return;
++                }
 +                switch (multiace::makerworld_navigation(url)) {
 +                case multiace::MakerWorldNav::AllowPage:
-+                    if (new_window && m_makerworld_view) {
-+                        evt.Veto();
-+                        m_makerworld_view->LoadURL(evt.GetURL());
-+                    }
 +                    break;
 +                case multiace::MakerWorldNav::InterceptDownload:
 +                    evt.Veto();
@@ -2155,6 +2204,54 @@ index d8d4bd4..cf6d3de 100644
 +                        // a model page. Model pages only.
 +                        multiace_makerworld_install_green_guard(
 +                            true);
++                        // Rev36 fluid link: this load is the
++                        // signed-in reload after the login
++                        // window closed and a green-button
++                        // request was waiting behind it.
++                        // Relaunch it by itself, once, same
++                        // model only (pure-core decision);
++                        // stale / other model = plain hint,
++                        // nothing grabbed. No request waiting
++                        // (plain browsing sign-in) = untouched.
++                        if (m_makerworld_resume_after_reload) {
++                            m_makerworld_resume_after_reload =
++                                false;
++                            const std::string loaded_url =
++                                m_makerworld_view
++                                    ? m_makerworld_view
++                                          ->GetCurrentURL()
++                                          .ToUTF8()
++                                          .data()
++                                    : std::string();
++                            const long long age_seconds =
++                                (multiace_steady_ms() -
++                                 m_makerworld_pending_at_ms) /
++                                1000;
++                            if (!m_makerworld_downloading &&
++                                multiace::
++                                    makerworld_pending_retrieve_resume(
++                                        m_makerworld_pending_url,
++                                        loaded_url, age_seconds,
++                                        m_makerworld_pending_resumed)) {
++                                m_makerworld_pending_url.clear();
++                                m_makerworld_pending_resumed =
++                                    true;
++                                multiace_makerworld_set_status(
++                                    multiace::
++                                        makerworld_resume_after_login_message());
++                                CallAfter([this]() {
++                                    if (!m_makerworld_downloading)
++                                        multiace_makerworld_retrieve(
++                                            true);
++                                });
++                            } else {
++                                m_makerworld_pending_url.clear();
++                                multiace_makerworld_set_status(
++                                    multiace::
++                                        makerworld_popup_closed_message(
++                                            true));
++                            }
++                        }
 +                        // Rev31: ask the loaded page what it
 +                        // really is (maintenance / blocked /
 +                        // login wall) so a dead site is said
@@ -2237,6 +2334,9 @@ index d8d4bd4..cf6d3de 100644
 +                    // the WebView2 backend exists (retried on
 +                    // this poll until it sticks).
 +                    multiace_makerworld_install_native_download();
++                    // Rev36: native sign-in popup handler,
++                    // same retry-until-backend-exists poll.
++                    multiace_makerworld_install_popup_handler();
 +                    // Rev30: ProcessFailed recovery for both
 +                    // views, each handler touching only its
 +                    // own tab (retried until backends exist).
@@ -2273,7 +2373,7 @@ index d8d4bd4..cf6d3de 100644
          m_param_panel = new ParamsPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBK_LEFT | wxTAB_TRAVERSAL);
        
      }
-@@ -1291,14 +3249,24 @@ void MainFrame::init_tabpanel() {
+@@ -1291,14 +3349,24 @@ void MainFrame::init_tabpanel() {
      m_monitor->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_monitor, _L("Device"), std::string("tab_monitor_active"), std::string("tab_monitor_active"), false);
  
@@ -2300,7 +2400,7 @@ index d8d4bd4..cf6d3de 100644
  
      if (wxGetApp().is_enable_multi_machine()) {
          m_multi_machine = new MultiMachinePage(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
-@@ -1311,6 +3279,127 @@ void MainFrame::init_tabpanel() {
+@@ -1311,6 +3379,127 @@ void MainFrame::init_tabpanel() {
      m_project->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_project, _L("Project"), std::string("tab_auxiliary_active"), std::string("tab_auxiliary_active"), false);
  
@@ -2428,7 +2528,7 @@ index d8d4bd4..cf6d3de 100644
      m_calibration = new CalibrationPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
      m_calibration->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_calibration, _L("Calibration"), std::string("tab_calibration_active"), std::string("tab_calibration_active"), false);
-@@ -1329,15 +3418,1528 @@ void MainFrame::init_tabpanel() {
+@@ -1329,15 +3518,2046 @@ void MainFrame::init_tabpanel() {
      }
  }
  
@@ -2588,7 +2688,8 @@ index d8d4bd4..cf6d3de 100644
 +// (profile choice waiting, login asked, site down), never
 +// a silent wait. A download that does start increments the
 +// generation, which disarms this watchdog.
-+void MainFrame::multiace_makerworld_retrieve()
++void MainFrame::multiace_makerworld_retrieve(
++    bool resumed_after_login)
 +{
 +    if (m_makerworld_view == nullptr) {
 +        multiace_makerworld_set_status(
@@ -2612,9 +2713,24 @@ index d8d4bd4..cf6d3de 100644
 +            multiace::makerworld_retrieve_not_model_message());
 +        return;
 +    }
++    // Rev36 fluid link: remember this user request (green
++    // button or rescue touch). If the site answers with
++    // the sign-in window instead of the file, closing that
++    // window reloads the page signed in and this exact
++    // request relaunches by itself, once. The relaunched
++    // call passes resumed_after_login and never re-arms
++    // the memory, so a second sign-in demand cannot loop.
++    if (!resumed_after_login) {
++        m_makerworld_pending_url = current;
++        m_makerworld_pending_at_ms = multiace_steady_ms();
++        m_makerworld_pending_resumed = false;
++        m_makerworld_resume_after_reload = false;
++    }
 +    multiace_makerworld_set_status(
-+        "Récupération du modèle MakerWorld… le fichier "
-+        "s'ouvrira converti pour la U1 sur le plateau.");
++        resumed_after_login
++            ? multiace::makerworld_resume_after_login_message()
++            : "Récupération du modèle MakerWorld… le fichier "
++              "s'ouvrira converti pour la U1 sur le plateau.");
 +    const int generation = m_makerworld_generation;
 +    if (!WebView::RunScript(
 +            m_makerworld_view,
@@ -2632,7 +2748,11 @@ index d8d4bd4..cf6d3de 100644
 +            MainFrame* frame = weak.get();
 +            if (frame == nullptr ||
 +                frame->m_makerworld_generation != generation ||
-+                frame->m_makerworld_downloading)
++                frame->m_makerworld_downloading ||
++                // Login window open: the user is signing
++                // in, the remembered request resumes when
++                // it closes; no "not started" alarm here.
++                frame->m_makerworld_popup_dialog != nullptr)
 +                return;
 +            frame->multiace_makerworld_set_status(
 +                multiace::
@@ -2670,6 +2790,13 @@ index d8d4bd4..cf6d3de 100644
 +
 +void MainFrame::multiace_makerworld_set_downloading(bool downloading)
 +{
++    // Rev36: the file is on its way, the remembered
++    // green-button request is done; a later sign-in must
++    // never relaunch a second download by itself.
++    if (downloading) {
++        m_makerworld_pending_url.clear();
++        m_makerworld_resume_after_reload = false;
++    }
 +    const bool was_downloading = m_makerworld_downloading;
 +    m_makerworld_downloading = downloading;
 +    if (downloading && !was_downloading) {
@@ -3241,6 +3368,497 @@ index d8d4bd4..cf6d3de 100644
 +                ", mais il n'a pas pu être ouvert.");
 +        }
 +    }
++}
++
++// Rev36: real sign-in popup window. The dialog hosts a
++// plain wxWebView (same browser profile/session as the
++// MakerWorld page, no Snapmaker script bridge, we never
++// see the password: the form is the site's own). The
++// model page stays untouched underneath; closing a
++// popup that showed a login page reloads the model page
++// so it comes back signed in, green button ready.
++wxWebView* MainFrame::multiace_makerworld_create_popup(
++    const std::string& url)
++{
++    if (m_makerworld_popup_dialog != nullptr) {
++        wxWindow* old = m_makerworld_popup_dialog;
++        m_makerworld_popup_dialog = nullptr;
++        m_makerworld_popup_view = nullptr;
++        m_makerworld_popup_login_seen = false;
++        old->Close();
++    }
++    const bool login = multiace::makerworld_is_blank_url(url) ||
++                       multiace::makerworld_is_login_url(url);
++    auto* dialog = new wxDialog(
++        this, wxID_ANY,
++        wxString::FromUTF8(login ? "Connexion MakerWorld"
++                                 : "MakerWorld"),
++        wxDefaultPosition,
++        wxSize(FromDIP(920), FromDIP(720)),
++        wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
++    auto* sizer = new wxBoxSizer(wxVERTICAL);
++    auto* bar = new wxBoxSizer(wxHORIZONTAL);
++    auto* hint = new wxStaticText(
++        dialog, wxID_ANY,
++        wxString::FromUTF8(
++            login ? "Page officielle MakerWorld / Bambu Lab : "
++                    "SnapMultiACE ne voit pas ton mot de "
++                    "passe. Quand tu es connecté, ferme "
++                    "cette fenêtre : la page du modèle se "
++                    "rechargera connectée."
++                  : "Page MakerWorld dans une fenêtre "
++                    "séparée : la page du modèle reste "
++                    "dessous, inchangée."));
++    hint->Wrap(FromDIP(760));
++    bar->Add(hint, 1, wxALL | wxALIGN_CENTER_VERTICAL,
++             FromDIP(8));
++    auto* close_button = new wxButton(
++        dialog, wxID_ANY, wxString::FromUTF8("Fermer"));
++    bar->Add(close_button, 0, wxALL, FromDIP(8));
++    sizer->Add(bar, 0, wxEXPAND);
++    wxWebView* view = wxWebView::New();
++    if (view == nullptr) {
++        dialog->Destroy();
++        return nullptr;
++    }
++    view->Create(dialog, wxID_ANY, "about:blank",
++                 wxDefaultPosition, wxDefaultSize,
++                 wxBORDER_NONE);
++    sizer->Add(view, 1, wxEXPAND);
++    dialog->SetSizer(sizer);
++    m_makerworld_popup_dialog = dialog;
++    m_makerworld_popup_view = view;
++    m_makerworld_popup_login_seen = login;
++    close_button->Bind(wxEVT_BUTTON,
++                       [dialog](wxCommandEvent&) {
++                           dialog->Close();
++                       });
++    // Popup navigation: trusted pages stay in the popup
++    // (sign-in redirects included), a model file goes to
++    // the same download path as the main page, another
++    // site goes to the default browser, the rest is
++    // refused. The main model page is never navigated.
++    view->Bind(wxEVT_WEBVIEW_NAVIGATING,
++               [this](wxWebViewEvent& evt) {
++                   const std::string target =
++                       evt.GetURL().ToUTF8().data();
++                   if (multiace::makerworld_is_login_url(
++                           target))
++                       m_makerworld_popup_login_seen = true;
++                   switch (multiace::makerworld_navigation(
++                       target)) {
++                   case multiace::MakerWorldNav::AllowPage:
++                       break;
++                   case multiace::MakerWorldNav::UpgradeHttps:
++                       evt.Veto();
++                       if (m_makerworld_popup_view)
++                           m_makerworld_popup_view->LoadURL(
++                               wxString::FromUTF8(
++                                   "https://" +
++                                   target.substr(7)));
++                       break;
++                   case multiace::MakerWorldNav::
++                       InterceptDownload:
++                       evt.Veto();
++                       if (m_makerworld_native_operation ==
++                           nullptr)
++                           multiace_makerworld_download(
++                               target);
++                       break;
++                   case multiace::MakerWorldNav::OpenExternal:
++                       evt.Veto();
++                       wxLaunchDefaultBrowser(
++                           evt.GetURL(),
++                           wxBROWSER_NEW_WINDOW);
++                       break;
++                   case multiace::MakerWorldNav::Unsupported:
++                   case multiace::MakerWorldNav::Block:
++                   default:
++                       evt.Veto();
++                       break;
++                   }
++               });
++    // Nested popup from inside the login page: keep a
++    // trusted page in this same popup window instead of
++    // losing it (or blanking anything).
++    view->Bind(wxEVT_WEBVIEW_NEWWINDOW,
++               [this](wxWebViewEvent& evt) {
++                   evt.Veto();
++                   const std::string target =
++                       evt.GetURL().ToUTF8().data();
++                   if (multiace::makerworld_is_login_url(
++                           target))
++                       m_makerworld_popup_login_seen = true;
++                   switch (multiace::makerworld_new_window(
++                       target)) {
++                   case multiace::MakerWorldNewWindow::Popup: {
++                       const std::string fallback =
++                           multiace::
++                               makerworld_popup_fallback_url(
++                                   target);
++                       if (!fallback.empty() &&
++                           m_makerworld_popup_view)
++                           m_makerworld_popup_view->LoadURL(
++                               wxString::FromUTF8(fallback));
++                       break;
++                   }
++                   case multiace::MakerWorldNewWindow::
++                       InterceptDownload:
++                       if (m_makerworld_native_operation ==
++                           nullptr)
++                           multiace_makerworld_download(
++                               target);
++                       break;
++                   case multiace::MakerWorldNewWindow::
++                       OpenExternal:
++                       wxLaunchDefaultBrowser(
++                           evt.GetURL(),
++                           wxBROWSER_NEW_WINDOW);
++                       break;
++                   case multiace::MakerWorldNewWindow::Refuse:
++                   default:
++                       break;
++                   }
++               });
++    view->Bind(wxEVT_WEBVIEW_LOADED,
++               [this](wxWebViewEvent& evt) {
++                   if (m_makerworld_popup_view &&
++                       multiace::makerworld_is_login_url(
++                           m_makerworld_popup_view
++                               ->GetCurrentURL()
++                               .ToUTF8()
++                               .data()))
++                       m_makerworld_popup_login_seen = true;
++                   evt.Skip();
++               });
++    dialog->Bind(
++        wxEVT_CLOSE_WINDOW,
++        [this, dialog](wxCloseEvent& evt) {
++            const bool mine =
++                m_makerworld_popup_dialog == dialog;
++            const bool login_seen =
++                mine && m_makerworld_popup_login_seen;
++            if (mine) {
++                m_makerworld_popup_dialog = nullptr;
++                m_makerworld_popup_view = nullptr;
++                m_makerworld_popup_login_seen = false;
++            }
++            evt.Skip(); // destroys the dialog
++            if (login_seen) {
++                CallAfter([this]() {
++                    // Rev36 fluid link: a green-button
++                    // request waiting behind the sign-in
++                    // resumes by itself once the reloaded
++                    // page is up (LOADED handler above,
++                    // same model / fresh / once only).
++                    const bool pending =
++                        !m_makerworld_pending_url.empty() &&
++                        !m_makerworld_pending_resumed;
++                    if (m_makerworld_view &&
++                        !m_makerworld_downloading) {
++                        m_makerworld_green_guard_url.clear();
++                        m_makerworld_resume_after_reload =
++                            pending;
++                        m_makerworld_view->Reload();
++                    }
++                    multiace_makerworld_set_status(
++                        pending
++                            ? multiace::
++                                  makerworld_popup_closed_pending_message()
++                            : multiace::
++                                  makerworld_popup_closed_message(
++                                      true));
++                });
++            }
++        });
++    dialog->CentreOnParent();
++    dialog->Show();
++    dialog->Raise();
++    return view;
++}
++
++// Rev36 fallback when the native popup handoff is not
++// available (non-Windows, backend not ready yet): load
++// the trusted address in our own popup dialog. A blank
++// window.open cannot be loaded this way (only the site
++// can navigate that popup, through the native handoff):
++// said plainly, model page still displayed, never blank.
++void MainFrame::multiace_makerworld_open_popup_fallback(
++    const std::string& url)
++{
++    const std::string target =
++        multiace::makerworld_popup_fallback_url(url);
++    if (target.empty()) {
++        multiace_makerworld_set_status(
++            multiace::makerworld_popup_blank_message());
++        return;
++    }
++    wxWebView* view = multiace_makerworld_create_popup(url);
++    if (view == nullptr) {
++        multiace_makerworld_set_status(
++            multiace::makerworld_popup_blank_message());
++        return;
++    }
++    view->LoadURL(wxString::FromUTF8(target));
++    multiace_makerworld_set_status(
++        multiace::makerworld_popup_message(
++            url, !m_makerworld_pending_url.empty()));
++}
++
++// Rev36, Windows: native WebView2 NewWindowRequested.
++// wxWebView alone does nothing for a new window, and
++// loading the popup address in the model page blanked
++// it (login window.open starts on about:blank). Here a
++// trusted popup is handed our real popup window with
++// put_NewWindow: same environment/profile/session, and
++// the opener relation the sign-in expects is kept, so
++// the site can navigate its popup from blank to the
++// login form and close it itself when done
++// (WindowCloseRequested closes our dialog, which then
++// reloads the model page signed in). Downloads /
++// external / refused popups are left to the wx
++// NEWWINDOW handler above; other views are left alone.
++void MainFrame::multiace_makerworld_install_popup_handler()
++{
++#ifdef _WIN32
++    if (m_makerworld_popup_handler ||
++        m_makerworld_view == nullptr)
++        return;
++    auto* webview2 = static_cast<ICoreWebView2*>(
++        m_makerworld_view->GetNativeBackend());
++    if (webview2 == nullptr)
++        return; // backend not ready yet: retried on the poll
++    wxWeakRef<MainFrame> weak(this);
++    EventRegistrationToken token{};
++    const HRESULT hr = webview2->add_NewWindowRequested(
++        Microsoft::WRL::Callback<
++            ICoreWebView2NewWindowRequestedEventHandler>(
++            [weak](ICoreWebView2* sender,
++                   ICoreWebView2NewWindowRequestedEventArgs*
++                       args) -> HRESULT {
++                MainFrame* frame = weak.get();
++                if (frame == nullptr || args == nullptr)
++                    return S_OK;
++                if (frame->m_makerworld_view == nullptr ||
++                    sender != static_cast<ICoreWebView2*>(
++                        frame->m_makerworld_view
++                            ->GetNativeBackend()))
++                    return S_OK; // another view: not ours
++                LPWSTR wide = nullptr;
++                args->get_Uri(&wide);
++                std::string uri;
++                if (wide != nullptr) {
++                    uri = wxString(wide).ToUTF8().data();
++                    CoTaskMemFree(wide);
++                }
++                if (multiace::makerworld_new_window(uri) !=
++                    multiace::MakerWorldNewWindow::Popup)
++                    return S_OK; // wx handler decides
++                if (frame->m_makerworld_popup_args !=
++                    nullptr) {
++                    // A popup handoff is already pending:
++                    // never lose its deferral.
++                    args->put_Handled(TRUE);
++                    if (frame->m_makerworld_popup_dialog)
++                        frame->m_makerworld_popup_dialog
++                            ->Show();
++                    return S_OK;
++                }
++                wxWebView* view =
++                    frame->multiace_makerworld_create_popup(
++                        uri);
++                if (view == nullptr) {
++                    args->put_Handled(TRUE);
++                    frame->multiace_makerworld_set_status(
++                        multiace::
++                            makerworld_popup_blank_message());
++                    return S_OK;
++                }
++                ICoreWebView2Deferral* deferral = nullptr;
++                if (FAILED(args->GetDeferral(&deferral)) ||
++                    deferral == nullptr) {
++                    auto* backend =
++                        static_cast<ICoreWebView2*>(
++                            view->GetNativeBackend());
++                    args->put_Handled(TRUE);
++                    if (backend != nullptr &&
++                        SUCCEEDED(
++                            args->put_NewWindow(backend))) {
++                        frame->multiace_makerworld_set_status(
++                            multiace::
++                                makerworld_popup_message(
++                                    uri,
++                                    !frame->m_makerworld_pending_url
++                                         .empty()));
++                        return S_OK;
++                    }
++                    const std::string target =
++                        multiace::
++                            makerworld_popup_fallback_url(
++                                uri);
++                    if (!target.empty()) {
++                        view->LoadURL(
++                            wxString::FromUTF8(target));
++                        frame->multiace_makerworld_set_status(
++                            multiace::
++                                makerworld_popup_message(
++                                    uri,
++                                    !frame->m_makerworld_pending_url
++                                         .empty()));
++                    } else if (
++                        frame->m_makerworld_popup_dialog) {
++                        frame->m_makerworld_popup_login_seen =
++                            false;
++                        frame->m_makerworld_popup_dialog
++                            ->Close();
++                        frame->multiace_makerworld_set_status(
++                            multiace::
++                                makerworld_popup_blank_message());
++                    }
++                    return S_OK;
++                }
++                // Popup backend creation is asynchronous:
++                // hold the deferral (opener script waits)
++                // and poll briefly for the backend, then
++                // hand the window over. Bounded, with the
++                // plain-dialog fallback on timeout.
++                args->AddRef();
++                frame->m_makerworld_popup_args = args;
++                frame->m_makerworld_popup_deferral = deferral;
++                frame->m_makerworld_popup_url = uri;
++                frame->m_makerworld_popup_wait_ms = 0;
++                frame->multiace_makerworld_set_status(
++                    multiace::makerworld_popup_message(
++                        uri,
++                        !frame->m_makerworld_pending_url
++                             .empty()));
++                frame->multiace_makerworld_popup_poll();
++                return S_OK;
++            })
++            .Get(),
++        &token);
++    if (SUCCEEDED(hr)) {
++        m_makerworld_popup_handler = true;
++        BOOST_LOG_TRIVIAL(info)
++            << "SnapMultiACE rev36: MakerWorld sign-in "
++               "popup handler installed";
++    }
++#endif
++}
++
++// Rev36: complete the pending popup handoff once the
++// popup WebView2 backend exists (see above). Timeout or
++// refused handoff falls back to loading the trusted
++// address in the same popup dialog; a blank popup that
++// cannot be handed over is closed with a clear message.
++// The model page is never touched here.
++void MainFrame::multiace_makerworld_popup_poll()
++{
++#ifdef _WIN32
++    if (m_makerworld_popup_args == nullptr)
++        return;
++    auto* args =
++        static_cast<ICoreWebView2NewWindowRequestedEventArgs*>(
++            m_makerworld_popup_args);
++    auto* deferral = static_cast<ICoreWebView2Deferral*>(
++        m_makerworld_popup_deferral);
++    auto finish = [this, args, deferral]() {
++        if (deferral != nullptr) {
++            deferral->Complete();
++            deferral->Release();
++        }
++        args->Release();
++        m_makerworld_popup_args = nullptr;
++        m_makerworld_popup_deferral = nullptr;
++        if (m_makerworld_popup_timer != nullptr)
++            static_cast<wxTimer*>(m_makerworld_popup_timer)
++                ->Stop();
++    };
++    wxWebView* view = m_makerworld_popup_view;
++    if (view == nullptr) {
++        // Popup closed while waiting: release the opener.
++        args->put_Handled(TRUE);
++        finish();
++        return;
++    }
++    auto* backend = static_cast<ICoreWebView2*>(
++        view->GetNativeBackend());
++    if (backend != nullptr) {
++        // The site closes its login popup itself when
++        // done (window.close): close our dialog too,
++        // which reloads the model page signed in.
++        wxWeakRef<MainFrame> weak(this);
++        EventRegistrationToken close_token{};
++        backend->add_WindowCloseRequested(
++            Microsoft::WRL::Callback<
++                ICoreWebView2WindowCloseRequestedEventHandler>(
++                [weak](ICoreWebView2*, IUnknown*)
++                    -> HRESULT {
++                    MainFrame* frame = weak.get();
++                    if (frame != nullptr &&
++                        frame->m_makerworld_popup_dialog)
++                        frame->CallAfter([frame]() {
++                            if (frame
++                                    ->m_makerworld_popup_dialog)
++                                frame
++                                    ->m_makerworld_popup_dialog
++                                    ->Close();
++                        });
++                    return S_OK;
++                })
++                .Get(),
++            &close_token);
++        const HRESULT hr = args->put_NewWindow(backend);
++        args->put_Handled(TRUE);
++        const std::string target =
++            multiace::makerworld_popup_fallback_url(
++                m_makerworld_popup_url);
++        BOOST_LOG_TRIVIAL(info)
++            << "SnapMultiACE rev36: MakerWorld popup "
++               "handoff "
++            << (SUCCEEDED(hr) ? "done" : "refused, fallback");
++        finish();
++        if (FAILED(hr)) {
++            if (!target.empty())
++                view->LoadURL(wxString::FromUTF8(target));
++            else if (m_makerworld_popup_dialog != nullptr) {
++                m_makerworld_popup_login_seen = false;
++                m_makerworld_popup_dialog->Close();
++                multiace_makerworld_set_status(
++                    multiace::makerworld_popup_blank_message());
++            }
++        }
++        return;
++    }
++    m_makerworld_popup_wait_ms += 100;
++    if (m_makerworld_popup_wait_ms >= 10000) {
++        args->put_Handled(TRUE);
++        const std::string target =
++            multiace::makerworld_popup_fallback_url(
++                m_makerworld_popup_url);
++        finish();
++        if (!target.empty())
++            view->LoadURL(wxString::FromUTF8(target));
++        else if (m_makerworld_popup_dialog != nullptr) {
++            m_makerworld_popup_login_seen = false;
++            m_makerworld_popup_dialog->Close();
++            multiace_makerworld_set_status(
++                multiace::makerworld_popup_blank_message());
++        }
++        return;
++    }
++    if (m_makerworld_popup_timer == nullptr) {
++        auto* timer = new wxTimer(this, wxID_ANY);
++        m_makerworld_popup_timer = timer;
++        Bind(wxEVT_TIMER,
++             [this](wxTimerEvent&) {
++                 multiace_makerworld_popup_poll();
++             },
++             timer->GetId());
++    }
++    static_cast<wxTimer*>(m_makerworld_popup_timer)
++        ->Start(100, wxTIMER_ONE_SHOT);
++#endif
 +}
 +
 +void MainFrame::multiace_makerworld_health_report(
@@ -3960,7 +4578,7 @@ index d8d4bd4..cf6d3de 100644
              m_tabpanel->RemovePage(idx);
          }
  
-@@ -1374,7 +4976,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1374,7 +5594,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
  #endif // _MSW_DARK_MODE
  
      } else {
@@ -3969,7 +4587,7 @@ index d8d4bd4..cf6d3de 100644
              return;
  
          if ((idx = m_tabpanel->FindPage(m_calibration)) != wxNOT_FOUND) {
-@@ -1389,16 +4991,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1389,16 +5609,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
              m_monitor->Show(false);
              m_tabpanel->RemovePage(idx);
          }
@@ -3996,7 +4614,7 @@ index d8d4bd4..cf6d3de 100644
                                 std::string("tab_monitor_active"));
      }
  }
-@@ -2397,6 +6005,444 @@ static const wxString sep = " - ";
+@@ -2397,6 +6623,444 @@ static const wxString sep = " - ";
  static const wxString sep = "\t";
  #endif
  
@@ -4441,7 +5059,7 @@ index d8d4bd4..cf6d3de 100644
  static wxMenu* generate_help_menu()
  {
      wxMenu* helpMenu = new wxMenu();
-@@ -2431,7 +6477,10 @@ static wxMenu* generate_help_menu()
+@@ -2431,7 +7095,10 @@ static wxMenu* generate_help_menu()
      append_menu_item(
          helpMenu, wxID_ANY, _L("Check for Update"), _L("Check for Update"),
          [](wxCommandEvent&) {
@@ -4465,7 +5083,7 @@ index b56d19e..97910a7 100644
  #include "libslic3r/PrintConfig.hpp"
  
  #include <wx/frame.h>
-@@ -389,10 +390,146 @@ public:
+@@ -389,10 +390,182 @@ public:
      //AuxiliaryPanel*       m_auxiliary{ nullptr };
      MultiMachinePage*     m_multi_machine{ nullptr };
      ProjectPanel*         m_project{ nullptr };
@@ -4536,6 +5154,35 @@ index b56d19e..97910a7 100644
 +    // installed on (SPA poll installs only on a new model
 +    // URL; full load forces a reinstall).
 +    std::string           m_makerworld_green_guard_url;
++    // Rev36: sign-in popup. A login window.open() starts
++    // on about:blank and the site navigates the popup
++    // itself; rev35 loaded that blank address into the
++    // model page (blank page, no login form). Now a
++    // trusted popup gets a real separate window sharing
++    // the browser session (native WebView2
++    // NewWindowRequested + put_NewWindow, opener kept;
++    // plain dialog fallback), the model page stays
++    // untouched underneath, and closing a login popup
++    // reloads it signed in for the green button.
++    bool                  m_makerworld_popup_handler{ false };
++    wxWindow*             m_makerworld_popup_dialog{ nullptr };
++    wxWebView*            m_makerworld_popup_view{ nullptr };
++    bool                  m_makerworld_popup_login_seen{ false };
++    void*                 m_makerworld_popup_args{ nullptr };
++    void*                 m_makerworld_popup_deferral{ nullptr };
++    std::string           m_makerworld_popup_url;
++    int                   m_makerworld_popup_wait_ms{ 0 };
++    void*                 m_makerworld_popup_timer{ nullptr };
++    // Rev36 fluid link login -> green button: the model
++    // page of a green-button / rescue request that the
++    // site answered with the sign-in window, when it was
++    // asked (monotonic ms), whether it already resumed
++    // once, and whether the next page load is the
++    // signed-in reload that must relaunch it.
++    std::string           m_makerworld_pending_url;
++    long long             m_makerworld_pending_at_ms{ 0 };
++    bool                  m_makerworld_pending_resumed{ false };
++    bool                  m_makerworld_resume_after_reload{ false };
 +    void*                 m_makerworld_nav_timer{ nullptr }; // wxTimer, owned
 +    multiace::MakerWorldHistory m_makerworld_history;
 +    // Rev27: true while the status line shows a navigation
@@ -4561,9 +5208,16 @@ index b56d19e..97910a7 100644
 +    std::string           m_makerworld_progress_last_label;
 +    long long             m_makerworld_progress_last_ms{ 0 };
 +    void multiace_makerworld_refresh_nav(bool final_load = false);
-+    void multiace_makerworld_retrieve();
++    void multiace_makerworld_retrieve(
++        bool resumed_after_login = false);
 +    void multiace_makerworld_install_green_guard(
 +        bool force = false);
++    wxWebView* multiace_makerworld_create_popup(
++        const std::string& url);
++    void multiace_makerworld_open_popup_fallback(
++        const std::string& url);
++    void multiace_makerworld_install_popup_handler();
++    void multiace_makerworld_popup_poll();
 +    void multiace_show_home_page(bool makerworld);
 +    void multiace_makerworld_download(const std::string& url);
 +    void multiace_makerworld_cancel();

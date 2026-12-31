@@ -24,7 +24,7 @@ def check(cond, msg):
 
 
 # --- Identity / base rev20 kept ---
-check("kCurrentRev = 35" in update, "kCurrentRev 35")
+check("kCurrentRev = 36" in update, "kCurrentRev 36")
 check("post_body_set" in patch, "rev20 dryer transport fix kept")
 check((ROOT / "overlay/src/libslic3r/MultiAceConvert3mf.hpp").exists(),
       "rev20 converter kept")
@@ -202,7 +202,7 @@ for needle in ["makerworld_is_model_page",
     check(needle in header, f"rev33 pure core missing {needle}")
 # Retrieve observes the shown URL first, refuses non-model
 # pages, runs the script, and arms the no-start watchdog.
-ret = patch.split("void MainFrame::multiace_makerworld_retrieve()")[1]
+ret = patch.split("void MainFrame::multiace_makerworld_retrieve(")[1]
 ret = ret.split("\n+// SnapMultiACE rev22")[0]
 for needle in ["multiace_makerworld_refresh_nav()",
                "makerworld_is_model_page(current)",
@@ -465,4 +465,165 @@ check("Récupérer ce modèle sur le plateau" in patch,
 check("load_project(from_path(target))" in patch
       and "select_tab(MainFrame::tp3DEditor)" in patch,
       "rev35 converted on Prepare path kept")
-print("makerworld home rev35 static checks OK")
+# --- Rev36: sign-in popup, never a blank model page ---
+# Rev35 loaded the popup address into the model page; a
+# login window.open() starts on about:blank, so the page
+# turned blank and no login form ever appeared. Now a
+# trusted popup gets a real separate window (native
+# WebView2 NewWindowRequested + put_NewWindow with
+# deferral, same session/opener; plain dialog fallback),
+# the model page is never navigated by a popup, and
+# closing a login popup reloads it signed in. Green
+# button -> converted on Prepare unchanged (rev35).
+for needle in ["makerworld_new_window",
+               "MakerWorldNewWindow::Popup",
+               "multiace_makerworld_create_popup",
+               "multiace_makerworld_open_popup_fallback",
+               "multiace_makerworld_install_popup_handler",
+               "multiace_makerworld_popup_poll",
+               "add_NewWindowRequested",
+               "ICoreWebView2NewWindowRequestedEventHandler",
+               "put_NewWindow", "GetDeferral",
+               "add_WindowCloseRequested",
+               "Connexion MakerWorld",
+               "ne voit pas ton mot de passe",
+               "m_makerworld_popup_login_seen",
+               "makerworld_popup_closed_message",
+               "makerworld_popup_blank_message"]:
+    check(needle in patch or needle in header,
+          f"rev36 popup missing {needle}")
+for needle in ["makerworld_new_window",
+               "makerworld_is_login_url",
+               "makerworld_popup_fallback_url",
+               "makerworld_popup_message",
+               "page blanche"]:
+    check(needle in header, f"rev36 pure core missing {needle}")
+# The rev35 blanking load is gone for good: a new-window
+# request never LoadURLs the main MakerWorld view.
+check("m_makerworld_view->LoadURL(evt.GetURL())" not in patch,
+      "rev35 popup-into-main-view load back")
+check("if (new_window && m_makerworld_view)" not in patch,
+      "rev35 new-window main-view load back")
+# New-window branch vetoes first, decides in pure core,
+# native handler owns the popup when installed, fallback
+# dialog otherwise; downloads/external keep decisions.
+nw = patch.split("if (new_window) {")[1]
+nw = nw.split("switch (multiace::makerworld_navigation(url))")[0]
+for needle in ["evt.Veto()", "makerworld_new_window",
+               "m_makerworld_popup_handler",
+               "multiace_makerworld_open_popup_fallback",
+               "InterceptDownload", "OpenExternal", "Refuse"]:
+    check(needle in nw, f"rev36 new-window branch missing {needle}")
+check("LoadURL" not in nw,
+      "rev36 new-window branch must not load the main view")
+# Native handler: sender checked, only Popup handled
+# here, deferral held and completed in the poll, bounded
+# wait, fallback load in the same popup dialog.
+nat36 = patch.split(
+    "void MainFrame::multiace_makerworld_install_popup_handler")[1]
+nat36 = nat36.split(
+    "void MainFrame::multiace_makerworld_popup_poll")[0]
+for needle in ["GetNativeBackend", "makerworld_new_window(uri)",
+               "MakerWorldNewWindow::Popup", "GetDeferral",
+               "m_makerworld_popup_args",
+               "multiace_makerworld_popup_poll()"]:
+    check(needle in nat36, f"rev36 native popup missing {needle}")
+poll36 = patch.split(
+    "void MainFrame::multiace_makerworld_popup_poll")[1]
+poll36 = poll36.split(
+    "void MainFrame::multiace_makerworld_health_report")[0]
+for needle in ["put_NewWindow(backend)", "put_Handled(TRUE)",
+               "add_WindowCloseRequested", "10000",
+               "makerworld_popup_fallback_url",
+               "deferral->Complete()"]:
+    check(needle in poll36, f"rev36 popup poll missing {needle}")
+# Popup dialog: own plain view, login seen tracked,
+# close reloads the model page (green guard reinstalled
+# on load), main page never navigated from the popup.
+pop36 = patch.split(
+    "wxWebView* MainFrame::multiace_makerworld_create_popup")[1]
+pop36 = pop36.split(
+    "void MainFrame::multiace_makerworld_open_popup_fallback")[0]
+for needle in ["wxDialog", "wxWebView::New()",
+               "m_makerworld_popup_login_seen = true",
+               "wxEVT_CLOSE_WINDOW",
+               "m_makerworld_view->Reload()",
+               "m_makerworld_green_guard_url.clear()",
+               "makerworld_popup_closed_message"]:
+    check(needle in pop36, f"rev36 popup dialog missing {needle}")
+check("m_makerworld_view->LoadURL" not in pop36,
+      "rev36 popup must not navigate the model page")
+# Poll timer installs the popup handler beside the
+# native download handler; green button + converter +
+# Prepare path unchanged.
+check("multiace_makerworld_install_popup_handler();" in patch,
+      "rev36 popup handler installed on poll")
+check("makerworld_green_button_guard_script" in header
+      and "multiace_makerworld_retrieve()" in patch
+      and "load_project(from_path(target))" in patch
+      and "select_tab(MainFrame::tp3DEditor)" in patch,
+      "rev36 green button converted on Prepare kept")
+for forbidden in ['header("Cookie"', "GetCookies",
+                  "document.cookie"]:
+    check(forbidden not in patch,
+          f"rev36 cookie handling forbidden: {forbidden}")
+# --- Rev36 fluid link: login -> green button by itself ---
+# A green-button / rescue request answered by the sign-in
+# window is remembered; closing that window reloads the
+# model page signed in and the request relaunches alone,
+# once, same model only, fresh only (pure-core decision).
+# Plain browsing sign-in grabs nothing; a download that
+# starts consumes the memory; the no-start watchdog stays
+# silent while the login window is open.
+for needle in ["makerworld_model_key",
+               "makerworld_pending_retrieve_resume",
+               "kMakerWorldPendingRetrieveSeconds",
+               "makerworld_popup_pending_message",
+               "makerworld_popup_closed_pending_message",
+               "makerworld_resume_after_login_message",
+               "repartira toute seule",
+               "sans retoucher le bouton"]:
+    check(needle in header,
+          f"rev36 fluid pure core missing {needle}")
+for needle in ["m_makerworld_pending_url",
+               "m_makerworld_pending_at_ms",
+               "m_makerworld_pending_resumed",
+               "m_makerworld_resume_after_reload",
+               "makerworld_pending_retrieve_resume",
+               "multiace_makerworld_retrieve(\n+                                            true)",
+               "makerworld_popup_closed_pending_message",
+               "resumed_after_login"]:
+    check(needle in patch,
+          f"rev36 fluid GUI missing {needle}")
+# Retrieve remembers only a user request; the relaunched
+# call never re-arms it (no sign-in loop).
+ret36 = patch.split(
+    "void MainFrame::multiace_makerworld_retrieve(")[1]
+ret36 = ret36.split(
+    "void MainFrame::multiace_makerworld_set_downloading")[0]
+for needle in ["if (!resumed_after_login)",
+               "m_makerworld_pending_url = current",
+               "m_makerworld_pending_resumed = false",
+               "m_makerworld_popup_dialog != nullptr"]:
+    check(needle in ret36,
+          f"rev36 fluid retrieve missing {needle}")
+# Download start consumes the memory (no second grab).
+dl36 = patch.split(
+    "void MainFrame::multiace_makerworld_set_downloading")[1]
+dl36 = dl36.split(
+    "void MainFrame::multiace_makerworld_set_progress")[0]
+check("m_makerworld_pending_url.clear()" in dl36,
+      "rev36 fluid download start must clear pending")
+# Popup close arms the one-shot resume; LOADED decides in
+# pure core and relaunches through the same retrieve path
+# (green menu -> 3MF -> converter -> Prepare unchanged).
+check("m_makerworld_resume_after_reload =\n+                            pending" in patch
+      or "m_makerworld_resume_after_reload" in pop36,
+      "rev36 fluid popup close must arm resume")
+check(patch.index("m_makerworld_resume_after_reload) {")
+      < patch.index("makerworld_page_health_script"),
+      "rev36 fluid resume decided on signed-in load")
+check("load_project(from_path(target))" in patch
+      and "select_tab(MainFrame::tp3DEditor)" in patch,
+      "rev36 fluid converted on Prepare kept")
+print("makerworld home rev36 static checks OK")

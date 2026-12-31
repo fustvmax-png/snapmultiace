@@ -146,6 +146,29 @@
 // small arrow / chevron still opens the site menu by hand
 // (manual 3MF/STL choice kept), and the green button's label
 // is left as the site shows it: only its click is diverted.
+// Rev36 (real report rev35: signing in to MakerWorld shows
+// a blank page): the sign-in is a popup, and rev35 loaded
+// the popup address INTO the model page -- for the usual
+// window.open() login that address is about:blank first
+// (the site then navigates the popup itself), so the model
+// page was replaced by a blank page and the login form
+// never existed. wxWebView also does nothing on its own
+// for a new window ("you must handle this event if you
+// want anything to happen"). Rev36 never loads a popup
+// address in the main view again: a trusted popup (blank
+// window.open, MakerWorld/Bambu sign-in, Google/Apple) is
+// given a real separate popup window with the same
+// browser profile/session (native WebView2
+// NewWindowRequested + put_NewWindow on Windows, so the
+// opener relation the login expects is kept; plain popup
+// dialog loading the address as fallback), the model page
+// stays exactly as it was underneath, and closing a login
+// popup reloads the model page so it comes back signed
+// in, ready for the green button -> converted on Prepare
+// (rev35 path unchanged). Downloads / external / refused
+// popups keep their rev21 decisions. No credential is
+// asked, seen or stored by us: the login form is the
+// site's own, in its own window.
 #include <algorithm>
 #include <cctype>
 #include <string>
@@ -1867,6 +1890,244 @@ inline bool makerworld_is_green_button_report(
     if (cut != std::string::npos)
         value = value.substr(0, cut);
     return value == "1";
+}
+
+// --- Rev36: sign-in popup, never a blank model page -------
+//
+// What a new-window request (window.open / target=_blank)
+// must become. The rev35 code loaded the popup address in
+// the main view: a login window.open() starts on
+// about:blank, so the model page turned blank and the
+// login never appeared. Now: a trusted page (MakerWorld /
+// Bambu sign-in redirects, Google/Apple identity pages,
+// and the blank first address of a window.open the site
+// navigates itself) gets a REAL separate popup window
+// sharing the browser session, model page untouched
+// underneath; a model file keeps the download
+// interception; another site keeps the default browser;
+// anything else is refused with a message. The main view
+// is never navigated by a popup request again.
+enum class MakerWorldNewWindow {
+    Popup,            // real separate window, same session
+    InterceptDownload,// model file: existing download path
+    OpenExternal,     // other site: default browser
+    Refuse,           // blob:/data:/javascript:/userinfo...
+};
+
+inline bool makerworld_is_blank_url(const std::string& url)
+{
+    return url.empty() || url == "about:blank";
+}
+
+inline MakerWorldNewWindow makerworld_new_window(
+    const std::string& url)
+{
+    // window.open() with no address yet: the site navigates
+    // the popup itself a moment later (the classic login
+    // flow). It still needs its real popup window; loading
+    // about:blank in the model page was the rev35 bug.
+    if (makerworld_is_blank_url(url))
+        return MakerWorldNewWindow::Popup;
+    switch (makerworld_navigation(url)) {
+    case MakerWorldNav::AllowPage:
+    case MakerWorldNav::UpgradeHttps:
+        return MakerWorldNewWindow::Popup;
+    case MakerWorldNav::InterceptDownload:
+        return MakerWorldNewWindow::InterceptDownload;
+    case MakerWorldNav::OpenExternal:
+        return MakerWorldNewWindow::OpenExternal;
+    case MakerWorldNav::Unsupported:
+    case MakerWorldNav::Block:
+    default:
+        return MakerWorldNewWindow::Refuse;
+    }
+}
+
+// Is this popup address a sign-in page? Only used to word
+// the status line and to reload the model page when the
+// login window closes (so it comes back signed in); the
+// login itself is entirely the site's own form.
+inline bool makerworld_is_login_url(const std::string& url)
+{
+    const MakerWorldUrl parsed = makerworld_parse_url(url);
+    if (parsed.host == "accounts.google.com" ||
+        parsed.host == "appleid.apple.com")
+        return true;
+    if (!makerworld_page_host_allowed(parsed.host))
+        return false;
+    if (parsed.host.rfind("login.", 0) == 0 ||
+        parsed.host.rfind("auth.", 0) == 0 ||
+        parsed.host.rfind("accounts.", 0) == 0)
+        return true;
+    const std::string path = makerworld_lower(parsed.path);
+    return path.find("/login") != std::string::npos ||
+           path.find("/sign-in") != std::string::npos ||
+           path.find("/signin") != std::string::npos ||
+           path.find("/sign_in") != std::string::npos ||
+           path.find("/oauth") != std::string::npos ||
+           path.find("/auth/") != std::string::npos;
+}
+
+// Address a plain fallback popup dialog may load by
+// itself when the native popup handoff is unavailable
+// (non-Windows, backend not ready): the trusted page,
+// https-upgraded. Empty for a blank window.open (only the
+// site can navigate that popup, through the native
+// handoff) and for anything that is not a trusted page.
+inline std::string makerworld_popup_fallback_url(
+    const std::string& url)
+{
+    if (makerworld_is_blank_url(url))
+        return std::string();
+    if (makerworld_navigation(url) ==
+        MakerWorldNav::AllowPage)
+        return url;
+    if (makerworld_navigation(url) ==
+            MakerWorldNav::UpgradeHttps &&
+        url.rfind("http://", 0) == 0)
+        return "https://" + url.substr(7);
+    return std::string();
+}
+
+inline std::string makerworld_popup_message(
+    const std::string& url)
+{
+    if (makerworld_is_blank_url(url) ||
+        makerworld_is_login_url(url))
+        return "Fenêtre de connexion MakerWorld ouverte : "
+               "connecte-toi dedans (page officielle, "
+               "SnapMultiACE ne voit pas ton mot de passe), "
+               "puis ferme-la : la page du modèle se "
+               "rechargera connectée, bouton vert ensuite.";
+    return "Page MakerWorld ouverte dans une fenêtre "
+           "séparée : la page du modèle reste dessous, "
+           "inchangée.";
+}
+
+inline std::string makerworld_popup_closed_message(
+    bool login_seen)
+{
+    if (!login_seen)
+        return std::string();
+    return "Fenêtre de connexion fermée : page MakerWorld "
+           "rechargée. Si tu es connecté, touche le bouton "
+           "vert du modèle (ou la touche secours "
+           "« Récupérer ce modèle sur le plateau ») : "
+           "modèle converti pour la U1 sur Préparer.";
+}
+
+// Rev36 fluid link login -> green button: if the user had
+// already touched the green button (or the rescue touch)
+// and the site answered with the sign-in window instead of
+// the file, that one request is remembered. When the login
+// window closes and the model page has reloaded signed in,
+// the retrieve is relaunched by itself, once, for the same
+// model only: no second click, and never a surprise
+// download when the user only signed in while browsing.
+// A request older than this is stale and is dropped (the
+// plain "touch the green button" message is shown instead).
+inline constexpr long long kMakerWorldPendingRetrieveSeconds =
+    15 * 60;
+
+// Stable identity of a model page ("host/models/<id>"),
+// language prefix and slug ignored, so the page reloaded
+// after sign-in still matches the model the user asked
+// for even if the site rewrites its address. Empty for
+// anything that is not a model page.
+inline std::string makerworld_model_key(const std::string& url)
+{
+    if (!makerworld_is_model_page(url))
+        return std::string();
+    const MakerWorldUrl parsed = makerworld_parse_url(url);
+    const std::string path = makerworld_lower(parsed.path);
+    const std::size_t at = path.find("/models/");
+    std::size_t id = at + 8; // strlen("/models/")
+    std::string digits;
+    while (id < path.size() &&
+           std::isdigit(static_cast<unsigned char>(path[id])))
+        digits += path[id++];
+    if (digits.empty())
+        return std::string();
+    return parsed.host + "/models/" + digits;
+}
+
+// May the remembered green-button request resume now?
+// Same model, still fresh, and not already resumed once
+// (a second sign-in demand must not loop: the user then
+// touches the green button again himself).
+inline bool makerworld_pending_retrieve_resume(
+    const std::string& pending_url,
+    const std::string& current_url, long long age_seconds,
+    bool already_resumed)
+{
+    if (already_resumed || age_seconds < 0 ||
+        age_seconds > kMakerWorldPendingRetrieveSeconds)
+        return false;
+    const std::string pending = makerworld_model_key(pending_url);
+    return !pending.empty() &&
+           pending == makerworld_model_key(current_url);
+}
+
+// Status while the login window is open and a green-button
+// request is waiting behind it: what happens next is said
+// before the user signs in, not discovered after.
+inline std::string makerworld_popup_pending_message()
+{
+    return "Fenêtre de connexion MakerWorld ouverte : "
+           "connecte-toi dedans (page officielle, "
+           "SnapMultiACE ne voit pas ton mot de passe), "
+           "puis ferme-la : la récupération du modèle "
+           "repartira toute seule, modèle converti pour "
+           "la U1 sur Préparer, sans retoucher le bouton "
+           "vert.";
+}
+
+// Popup status, pending-aware: with a green-button
+// request waiting, the user is told it resumes by itself;
+// without one, the plain sign-in wording is unchanged.
+inline std::string makerworld_popup_message(
+    const std::string& url, bool retrieve_pending);
+
+inline std::string makerworld_popup_closed_pending_message()
+{
+    return "Fenêtre de connexion fermée : page du modèle "
+           "rechargée connectée, récupération du modèle "
+           "ensuite toute seule, sans retoucher le bouton "
+           "vert.";
+}
+
+// Status when the remembered request actually relaunches
+// after the signed-in reload.
+inline std::string makerworld_resume_after_login_message()
+{
+    return "Connexion MakerWorld terminée : récupération "
+           "du modèle relancée toute seule, il s'ouvrira "
+           "converti pour la U1 sur le plateau Préparer, "
+           "réglages du créateur gardés.";
+}
+
+inline std::string makerworld_popup_message(
+    const std::string& url, bool retrieve_pending)
+{
+    if (retrieve_pending &&
+        (makerworld_is_blank_url(url) ||
+         makerworld_is_login_url(url)))
+        return makerworld_popup_pending_message();
+    return makerworld_popup_message(url);
+}
+
+// The one case no popup can be given here (blank
+// window.open without the native handoff): said plainly,
+// and the model page is still there -- never blanked.
+inline std::string makerworld_popup_blank_message()
+{
+    return "MakerWorld a demandé une fenêtre de connexion "
+           "vide que SnapMultiACE n'a pas pu ouvrir ici : "
+           "la page du modèle est restée affichée (plus de "
+           "page blanche). Retouche « Se connecter » dans "
+           "la page, ou télécharge le .3mf toi-même et "
+           "glisse-le dans SnapMultiACE, il sera converti "
+           "pour la U1.";
 }
 
 // --- Rev31: site health, said plainly ---------------------------

@@ -846,6 +846,189 @@ int main()
             "https://makerworld.com/?snapmultiace_health=login"));
     }
 
-    std::cout << "makerworld rev35 simulation OK\n";
+
+    // --- Rev36: sign-in popup, never a blank model page --
+    // A login window.open() starts on about:blank and the
+    // site navigates the popup itself; rev35 loaded that
+    // blank address into the model page. Now every popup
+    // decision keeps the main view untouched: trusted
+    // pages (blank included) get a real popup window,
+    // downloads keep interception, other sites the
+    // default browser, the rest is refused.
+    {
+        using NW = MakerWorldNewWindow;
+        assert(makerworld_new_window("about:blank") ==
+               NW::Popup);
+        assert(makerworld_new_window("") == NW::Popup);
+        assert(makerworld_new_window(
+                   "https://makerworld.com/fr/sign-in") ==
+               NW::Popup);
+        assert(makerworld_new_window(
+                   "https://www.bambulab.com/fr/login") ==
+               NW::Popup);
+        assert(makerworld_new_window(
+                   "https://accounts.google.com/o/oauth2") ==
+               NW::Popup);
+        assert(makerworld_new_window(
+                   "https://appleid.apple.com/auth/authorize") ==
+               NW::Popup);
+        assert(makerworld_new_window(
+                   "http://makerworld.com/fr/login") ==
+               NW::Popup);
+        assert(makerworld_new_window(
+                   "https://makerworld.com/fr/models/1-loup") ==
+               NW::Popup);
+        assert(makerworld_new_window(
+                   "https://cdn.example.net/Loup.3mf") ==
+               NW::InterceptDownload);
+        assert(makerworld_new_window(
+                   "https://example.com/page") ==
+               NW::OpenExternal);
+        assert(makerworld_new_window(
+                   "https://makerworld.com.evil.example/") ==
+               NW::OpenExternal);
+        assert(makerworld_new_window("javascript:alert(1)") ==
+               NW::Refuse);
+        assert(makerworld_new_window(
+                   "blob:https://makerworld.com/abc") ==
+               NW::Refuse);
+        assert(makerworld_new_window(
+                   "https://user:pass@makerworld.com/") ==
+               NW::Refuse);
+        // Login detection words the status + reload only.
+        assert(makerworld_is_login_url(
+            "https://makerworld.com/fr/sign-in?next=/fr"));
+        assert(makerworld_is_login_url(
+            "https://bambulab.com/login"));
+        assert(makerworld_is_login_url(
+            "https://login.bambulab.com/"));
+        assert(makerworld_is_login_url(
+            "https://accounts.google.com/signin"));
+        assert(!makerworld_is_login_url(
+            "https://makerworld.com/fr/models/1-loup"));
+        assert(!makerworld_is_login_url(
+            "https://example.com/login"));
+        assert(!makerworld_is_login_url("about:blank"));
+        // Fallback dialog may load a trusted address only;
+        // blank / external / download / refused load
+        // nothing by themselves.
+        assert(makerworld_popup_fallback_url(
+                   "https://makerworld.com/fr/sign-in") ==
+               "https://makerworld.com/fr/sign-in");
+        assert(makerworld_popup_fallback_url(
+                   "http://makerworld.com/fr/login") ==
+               "https://makerworld.com/fr/login");
+        assert(makerworld_popup_fallback_url("about:blank")
+                   .empty());
+        assert(makerworld_popup_fallback_url("").empty());
+        assert(makerworld_popup_fallback_url(
+                   "https://example.com/login")
+                   .empty());
+        assert(makerworld_popup_fallback_url(
+                   "https://cdn.example.net/Loup.3mf")
+                   .empty());
+        // Messages: login window named, password never
+        // seen by us, closing reloads signed in, blank
+        // failure says the model page stayed displayed.
+        assert(makerworld_popup_message("about:blank")
+                   .find("Fenêtre de connexion") !=
+               std::string::npos);
+        assert(makerworld_popup_message(
+                   "https://bambulab.com/login")
+                   .find("ne voit pas ton mot de passe") !=
+               std::string::npos);
+        assert(makerworld_popup_message(
+                   "https://makerworld.com/fr/models/1")
+                   .find("fenêtre séparée") !=
+               std::string::npos);
+        assert(makerworld_popup_closed_message(true)
+                   .find("bouton vert") !=
+               std::string::npos);
+        assert(makerworld_popup_closed_message(true)
+                   .find("converti pour la U1 sur "
+                         "Préparer") != std::string::npos);
+        assert(makerworld_popup_closed_message(false)
+                   .empty());
+        assert(makerworld_popup_blank_message().find(
+                   "plus de page blanche") !=
+               std::string::npos);
+        assert(makerworld_popup_blank_message().find(
+                   "glisse-le") != std::string::npos);
+        // Fluid link login -> green button: a request made
+        // before sign-in resumes by itself after the
+        // signed-in reload, same model only, fresh only,
+        // once only. Browsing sign-in (no request) and a
+        // different model never grab anything.
+        assert(makerworld_model_key(
+                   "https://makerworld.com/fr/models/123-loup"
+                   "?from=search") ==
+               "makerworld.com/models/123");
+        assert(makerworld_model_key(
+                   "https://makerworld.com/en/models/123-wolf") ==
+               "makerworld.com/models/123");
+        assert(makerworld_model_key(
+                   "https://makerworld.com/fr/").empty());
+        assert(makerworld_model_key(
+                   "https://example.com/models/123").empty());
+        assert(makerworld_pending_retrieve_resume(
+            "https://makerworld.com/fr/models/123-loup",
+            "https://makerworld.com/fr/models/123-loup", 60,
+            false));
+        assert(makerworld_pending_retrieve_resume(
+            "https://makerworld.com/fr/models/123-loup",
+            "https://makerworld.com/en/models/123-wolf",
+            kMakerWorldPendingRetrieveSeconds, false));
+        assert(!makerworld_pending_retrieve_resume(
+            "https://makerworld.com/fr/models/123-loup",
+            "https://makerworld.com/fr/models/456-autre", 60,
+            false));
+        assert(!makerworld_pending_retrieve_resume(
+            "", "https://makerworld.com/fr/models/123-loup",
+            60, false));
+        assert(!makerworld_pending_retrieve_resume(
+            "https://makerworld.com/fr/models/123-loup",
+            "https://makerworld.com/fr/", 60, false));
+        assert(!makerworld_pending_retrieve_resume(
+            "https://makerworld.com/fr/models/123-loup",
+            "https://makerworld.com/fr/models/123-loup",
+            kMakerWorldPendingRetrieveSeconds + 1, false));
+        assert(!makerworld_pending_retrieve_resume(
+            "https://makerworld.com/fr/models/123-loup",
+            "https://makerworld.com/fr/models/123-loup", -1,
+            false));
+        // Already resumed once: no loop on a second
+        // sign-in demand, the user clicks again himself.
+        assert(!makerworld_pending_retrieve_resume(
+            "https://makerworld.com/fr/models/123-loup",
+            "https://makerworld.com/fr/models/123-loup", 60,
+            true));
+        assert(makerworld_popup_pending_message().find(
+                   "repartira toute seule") !=
+               std::string::npos);
+        assert(makerworld_popup_pending_message().find(
+                   "sans retoucher le bouton vert") !=
+               std::string::npos);
+        assert(makerworld_resume_after_login_message().find(
+                   "relancée toute seule") !=
+               std::string::npos);
+        assert(makerworld_resume_after_login_message().find(
+                   "converti pour la U1 sur le plateau "
+                   "Préparer") != std::string::npos);
+        assert(makerworld_popup_message("about:blank", true)
+                   .find("repartira toute seule") !=
+               std::string::npos);
+        assert(makerworld_popup_message("about:blank", false)
+                   .find("bouton vert ensuite") !=
+               std::string::npos);
+        assert(makerworld_popup_message(
+                   "https://makerworld.com/fr/models/1", true)
+                   .find("fenêtre séparée") !=
+               std::string::npos);
+        assert(makerworld_popup_closed_pending_message()
+                   .find("sans retoucher le bouton vert") !=
+               std::string::npos);
+    }
+
+    std::cout << "makerworld rev36 simulation OK\n";
     return 0;
 }

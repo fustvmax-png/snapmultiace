@@ -2142,3 +2142,109 @@ seuls MakerWorld, l'identité de rev et les tests diffèrent).
   toujours fonctionnelle ; petite flèche = menu manuel ;
   onglet MultiACE toujours affiché après. Tant que ce test
   n'est pas fait : préparé et testé hors ligne, pas « réglé ».
+
+## Rev36 — MakerWorld : connexion en vraie fenêtre, plus de page blanche (2026-12-31)
+
+Base **rev35 complète**, **rien compilé (slicer), rien publié** :
+zip de test seulement, compilation après feu vert de Fabrice.
+`kCurrentRev = 36`. Convertisseur rev32 strictement inchangé
+(`MultiAceConvert3mf.hpp` identique), bouton vert rev35 et
+touche secours inchangés : modèle récupéré, **ouvert converti
+pour la U1 sur le plateau Préparer**, réglages du créateur
+gardés tels quels.
+
+- **Cause de la page blanche à la connexion** : « Se
+  connecter » ouvre une **fenêtre popup** du site, et un
+  `window.open()` de connexion démarre sur `about:blank`
+  (le site envoie ensuite sa popup vers le formulaire).
+  La rev35 chargeait l'adresse de la popup **dans la page
+  du modèle** : elle devenait donc blanche, et le
+  formulaire de connexion n'existait jamais. En plus,
+  wxWebView ne fait rien tout seul pour une nouvelle
+  fenêtre (« il faut gérer l'événement si on veut qu'il
+  se passe quelque chose »).
+- **Solution** : une demande de popup ne navigue **plus
+  jamais** la page du modèle. Une popup de confiance
+  (blanche au départ, connexion MakerWorld/Bambu,
+  Google/Apple) reçoit une **vraie fenêtre séparée**
+  « Connexion MakerWorld », même session navigateur que
+  la page MakerWorld : gestionnaire natif WebView2
+  `NewWindowRequested` + `put_NewWindow` (Windows, avec
+  deferral borné le temps que la fenêtre démarre), donc
+  le lien avec la page d'origine que la connexion attend
+  est gardé et le site peut envoyer sa popup du blanc
+  vers le formulaire, puis la fermer lui-même quand
+  c'est fini (`WindowCloseRequested` ferme notre
+  fenêtre). Repli si ce chemin natif n'est pas là :
+  la même fenêtre séparée charge l'adresse de confiance
+  elle-même ; une popup blanche impossible à ouvrir est
+  dite clairement, page du modèle toujours affichée.
+  Téléchargement / site extérieur / lien refusé en
+  popup : décisions rev21 inchangées. Popup dans la
+  popup (connexion Google…) : page de confiance gardée
+  dans la même fenêtre.
+- **Après connexion** : fermer la fenêtre de connexion
+  **recharge la page du modèle** (elle revient connectée,
+  garde du bouton vert réinstallée au chargement), avec
+  le message qui dit de toucher le bouton vert (ou la
+  touche secours) : modèle converti sur Préparer comme
+  en rev35. Aucun compte forcé, aucun mot de passe vu,
+  demandé ou stocké par nous : le formulaire est celui
+  du site, dans sa fenêtre, et c'est écrit en haut de
+  la fenêtre.
+- **Lien fluide connexion → bouton vert** : si le bouton
+  vert (ou la touche secours) a été touché **avant** la
+  connexion et que le site a répondu par la fenêtre de
+  connexion au lieu du fichier, cette demande est
+  mémorisée (même modèle, 15 minutes maximum). Fermer la
+  fenêtre de connexion recharge la page connectée et la
+  récupération **repart toute seule, une seule fois**,
+  sans retoucher le bouton vert : menu de la flèche →
+  « Télécharger en 3MF » → fichier récupéré → **ouvert
+  converti pour la U1 sur le plateau Préparer**, réglages
+  du créateur gardés. Le statut le dit dès l'ouverture
+  de la fenêtre (« repartira toute seule ») puis à la
+  relance. Garde-fous : connexion en simple navigation
+  (aucune demande avant) = rien n'est récupéré tout
+  seul ; autre modèle après rechargement ou demande de
+  plus de 15 minutes = rien attrapé, message bouton vert
+  habituel ; deuxième demande de connexion = pas de
+  boucle, l'utilisateur retouche le bouton vert ;
+  téléchargement démarré = mémoire effacée, aucun second
+  téléchargement tout seul ; pendant la connexion, pas
+  de fausse alerte « téléchargement pas démarré ».
+- **Tests** : `test_multiace_makerworld.cpp` rev36
+  (décisions popup : blanc/connexion/Google/Apple =
+  fenêtre, fichier = interception, extérieur = navigateur,
+  javascript/blob/identifiants dans l'adresse = refus ;
+  détection connexion ; adresse de repli de confiance
+  seulement, https ; messages ; lien fluide : clé modèle
+  langue/slug ignorés, reprise même modèle/fraîche/une
+  fois seulement, autre modèle/périmée/déjà reprise =
+  refus, messages en attente/reprise) +
+  `test_makerworld_home.py` rev36 (ancien chargement
+  popup dans la page principale absent, branche nouvelle
+  fenêtre sans `LoadURL`, gestionnaire natif + deferral
+  + fermeture par le site, rechargement à la fermeture,
+  demande mémorisée par le bouton vert/secours seulement,
+  relance sans réarmement, mémoire effacée au démarrage
+  du téléchargement, bouton vert/convertisseur/Préparer
+  gardés, aucun cookie lu) + mise à jour rev36.
+  Suite hors ligne : voir rapport. Patch :
+  compteurs/offsets de hunks recalculés par script
+  validé à 0 changement sur la rev36 d'avant ce lien.
+- **À prouver en vrai, après feu vert de compilation** :
+  MakerWorld déconnecté → ouvrir un modèle → toucher
+  **son bouton vert** → fenêtre de connexion par-dessus,
+  formulaire visible (pas de page blanche), page du
+  modèle intacte dessous, statut « repartira toute
+  seule » → connexion → fermer la fenêtre (ou elle se
+  ferme toute seule) → page rechargée connectée →
+  récupération relancée **toute seule sans retoucher le
+  bouton vert** → modèle converti sur le plateau
+  Préparer, hauteur/réglages du créateur identiques,
+  Bambu Studio ne s'ouvre pas. Aussi : connexion en
+  simple navigation = rien récupéré tout seul ; touche
+  secours toujours fonctionnelle ; onglet MultiACE
+  toujours affiché après. Tant que ce test n'est pas
+  fait : préparé et testé hors ligne, pas « réglé ».
