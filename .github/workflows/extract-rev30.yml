@@ -1,4 +1,4 @@
-name: Extract rev33 sources (test branch)
+name: Flatten rev33 sources (test branch)
 
 on:
   push:
@@ -12,44 +12,34 @@ permissions:
   contents: write
 
 jobs:
-  extract:
+  flatten:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.ref_name }}
           fetch-depth: 0
-      - name: Verify and extract rev33 archive
+      - name: Flatten rev33 build-repo to branch root
         shell: bash
         run: |
           set -euo pipefail
-          ZIP="snapmaker-durable-step3-rev33-build-repo.zip"
-          EXPECTED="fb789d5f638c14b68a45bb3fab8b2ad77fda6ea6f31ea72835c5e9ab167f0029"
-          test -f "$ZIP"
-          echo "$EXPECTED  $ZIP" | sha256sum -c -
-          rm -rf /tmp/rev33
-          mkdir -p /tmp/rev33
-          unzip -q "$ZIP" -d /tmp/rev33
-          echo "Extracted top-level entries:"
-          find /tmp/rev33 -maxdepth 2 -print | sort | head -n 100
-          if [ -f /tmp/rev33/.github/workflows/build-windows.yml ]; then
-            cp /tmp/rev33/.github/workflows/build-windows.yml build-windows-rev33.txt
+          test -d build-repo
+          find build-repo -maxdepth 2 -print | sort | head -n 100
+          if [ -f build-repo/.github/workflows/build-windows.yml ]; then
+            cp build-repo/.github/workflows/build-windows.yml build-windows-rev33.txt
           fi
           rsync -a --delete \
             --exclude ".git" \
-            --exclude "$ZIP" \
+            --exclude "build-repo" \
             --exclude ".github/workflows/extract-*.yml" \
             --exclude ".github/workflows/recover-*.yml" \
             --exclude ".github/workflows/build-windows.yml" \
             --exclude "build-windows-rev33.txt" \
-            /tmp/rev33/ ./
-          rm -f "$ZIP" .github/workflows/extract-rev33.yml
+            build-repo/ ./
+          rm -rf build-repo
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          if git diff --cached --quiet; then
-            echo "No source changes to commit."
-            exit 0
-          fi
+          git status --short
           git commit -m "Test: flatten rev33 build repo (extraction verifiee)"
           git push origin "HEAD:${{ github.ref_name }}"
