@@ -1,4 +1,4 @@
-name: Flatten rev33 sources (test branch)
+name: Extract rev34 sources (test branch)
 
 on:
   push:
@@ -12,34 +12,54 @@ permissions:
   contents: write
 
 jobs:
-  flatten:
+  extract:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.ref_name }}
           fetch-depth: 0
-      - name: Flatten rev33 build-repo to branch root
+      - name: Verify SHA256, unzip rev34 and flatten to branch root
         shell: bash
         run: |
           set -euo pipefail
-          test -d build-repo
-          find build-repo -maxdepth 2 -print | sort | head -n 100
-          if [ -f build-repo/.github/workflows/build-windows.yml ]; then
-            cp build-repo/.github/workflows/build-windows.yml build-windows-rev33.txt
+          ZIP="snapmaker-durable-step3-rev34-build-repo.zip"
+          EXPECTED="828538635805cf61ed3462396ac8c3f4cf3a759efdaab562226a74f01b950fb7"
+          test -f "$ZIP"
+          ACTUAL="$(sha256sum "$ZIP" | awk '{print $1}')"
+          echo "ZIP_SHA256=$ACTUAL"
+          echo "EXPECTED_SHA256=$EXPECTED"
+          test "$ACTUAL" = "$EXPECTED"
+          rm -rf /tmp/rev34 && mkdir -p /tmp/rev34
+          unzip -q "$ZIP" -d /tmp/rev34
+          find /tmp/rev34 -maxdepth 3 -print | sort | head -n 200
+          SRC="/tmp/rev34"
+          if [ -d /tmp/rev34/build-repo ]; then
+            SRC="/tmp/rev34/build-repo"
+          elif [ ! -f /tmp/rev34/pyproject.toml ] && [ ! -d /tmp/rev34/src ]; then
+            CANDIDATE="$(find /tmp/rev34 -mindepth 2 -maxdepth 3 -name pyproject.toml -print -quit)"
+            if [ -n "$CANDIDATE" ]; then SRC="$(dirname "$CANDIDATE")"; fi
           fi
-          rsync -a --delete \
-            --exclude ".git" \
-            --exclude "build-repo" \
-            --exclude ".github/workflows/extract-*.yml" \
-            --exclude ".github/workflows/recover-*.yml" \
-            --exclude ".github/workflows/build-windows.yml" \
-            --exclude "build-windows-rev33.txt" \
-            build-repo/ ./
-          rm -rf build-repo
+          echo "SOURCE_ROOT=$SRC"
+          test -f "$SRC/pyproject.toml"
+          test -d "$SRC/src"
+          if [ -f "$SRC/.github/workflows/build-windows.yml" ]; then
+            cp "$SRC/.github/workflows/build-windows.yml" /tmp/build-windows-rev34.txt
+          fi
+          echo "MakerWorld and 3MF markers in extracted sources:"
+          grep -RInE "MakerWorld|makerworld|3MF|3mf" "$SRC/src" "$SRC/tests" 2>/dev/null | head -n 100 || true
+          rsync -a --delete --exclude ".git" --exclude "build-repo" --exclude "$ZIP" --exclude ".github/workflows/extract-*.yml" --exclude ".github/workflows/recover-*.yml" --exclude ".github/workflows/build-windows.yml" "$SRC"/ ./
+          rm -f "$ZIP" build-windows-rev33.txt
+          if [ -f /tmp/build-windows-rev34.txt ]; then
+            cp /tmp/build-windows-rev34.txt build-windows-rev34.txt
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           git status --short
-          git commit -m "Test: flatten rev33 build repo (extraction verifiee)"
-          git push origin "HEAD:${{ github.ref_name }}"
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          git commit -m "Test: extraction rev34 (SHA256 verifie)"
+          git push origin HEAD:${{ github.ref_name }}
