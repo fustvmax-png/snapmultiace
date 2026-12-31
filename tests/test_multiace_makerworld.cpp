@@ -1,4 +1,4 @@
-// Rev21 simulation: MakerWorld page under Snapmaker Cloud.
+// Rev22 simulation: MakerWorld page under Snapmaker Cloud.
 // Navigation decisions, download interception, safe file names,
 // response classification (login wall never saved as a .3mf) and
 // clear French errors. No account forced, public download only.
@@ -136,6 +136,86 @@ int main()
     assert(makerworld_download_message(MakerWorldDownload::Ok3mf, 200)
                .empty());
 
-    std::cout << "makerworld rev21 simulation OK\n";
+
+    // --- Rev22: A400M blocked on a static message in rev21 ---
+    // Profile endpoint recognised (page asks it in its session),
+    // signed file URL is a plain download, model page is neither.
+    assert(makerworld_is_profile_endpoint(
+        "https://makerworld.com/api/v1/design-service/instance/"
+        "12345/f3mf?type=download"));
+    assert(makerworld_is_profile_endpoint(
+        "https://makerworld.com/api/v1/design-service/instance/"
+        "12345/stl"));
+    assert(!makerworld_is_profile_endpoint(
+        "https://cdn.example.net/files/A400M.3mf?sign=abc"));
+    assert(!makerworld_is_profile_endpoint(
+        "https://makerworld.com/fr/models/123-a400m"));
+    assert(makerworld_navigation(
+               "https://makerworld.com/api/v1/design-service/"
+               "instance/12345/stl") ==
+           MakerWorldNav::InterceptDownload);
+    // Refusal sentinel from the in-page fetch.
+    std::string detail;
+    assert(makerworld_is_page_fetch_error(
+        "https://makerworld.com/?snapmultiace_dl_error=403",
+        detail) && detail == "403");
+    assert(!makerworld_is_page_fetch_error(
+        "https://makerworld.com/fr/models/123-a400m", detail));
+    // Profile JSON answer: name + signed URL followed once.
+    MakerWorldProfileAnswer answer;
+    assert(makerworld_parse_profile_answer(
+        "{\"name\":\"A400M.3mf\",\"url\":\"https://cdn.example.net/"
+        "a/A400M.3mf?sign=x\\u0026y=1\"}", answer));
+    assert(answer.name == "A400M.3mf");
+    assert(answer.url ==
+           "https://cdn.example.net/a/A400M.3mf?sign=x&y=1");
+    assert(makerworld_parse_profile_answer(
+        "{\"data\":{\"name\":\"Loup.stl\",\"url\":"
+        "\"https:\\/\\/cdn.example.net\\/f\\/abc\"}}", answer));
+    assert(answer.name == "Loup.stl");
+    // Refused answers: not JSON, http, credentials, not a model.
+    assert(!makerworld_parse_profile_answer("<html>login</html>",
+                                           answer));
+    assert(!makerworld_parse_profile_answer(
+        "{\"url\":\"http://cdn.example.net/a.3mf\"}", answer));
+    assert(!makerworld_parse_profile_answer(
+        "{\"url\":\"https://user:pass@cdn.example.net/a.3mf\"}",
+        answer));
+    assert(!makerworld_parse_profile_answer(
+        "{\"name\":\"page.html\",\"url\":"
+        "\"https://cdn.example.net/page\"}", answer));
+    // Name announced by the site wins over a generic signed path.
+    assert(makerworld_download_filename(
+               "https://cdn.example.net/f/abc123", "",
+               "A400M - plateau 1.3mf") == "A400M - plateau 1.3mf");
+    // Anti-bot page is not misreported as a login wall.
+    assert(makerworld_classify_download(
+               403, "text/html",
+               "<title>Just a moment...</title> cloudflare", 40,
+               false) == MakerWorldDownload::BlockedBySite);
+    // Visible progress, French format, no fake percentage.
+    assert(makerworld_progress_text(0, 0).find("0,0 Mo") !=
+           std::string::npos);
+    const std::string prog =
+        makerworld_progress_text(12u * 1024 * 1024,
+                                 48u * 1024 * 1024);
+    assert(prog.find("12,0 Mo / 48,0 Mo (25 %)") !=
+           std::string::npos);
+    assert(makerworld_progress_text(5u * 1024 * 1024, 0)
+               .find('%') == std::string::npos);
+    // Stall watchdog decision.
+    assert(!makerworld_download_stalled(1000, 1000));
+    assert(!makerworld_download_stalled(1044, 1000));
+    assert(makerworld_download_stalled(1045, 1000));
+    assert(makerworld_download_message(MakerWorldDownload::Stalled, 0)
+               .find("45 secondes") != std::string::npos);
+    assert(makerworld_download_message(
+               MakerWorldDownload::Cancelled, 0)
+               .find("annulé") != std::string::npos);
+    assert(makerworld_download_message(
+               MakerWorldDownload::BlockedBySite, 403)
+               .find("protection du site") != std::string::npos);
+
+    std::cout << "makerworld rev22 simulation OK\n";
     return 0;
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rev21 MakerWorld home page: static integration checks.
+"""Rev22 MakerWorld home page: static integration checks.
 
 Home tab keeps its index and the stock Snapmaker Cloud page;
 MakerWorld is a plain web view under it (no Snapmaker script
@@ -24,7 +24,7 @@ def check(cond, msg):
 
 
 # --- Identity / base rev20 kept ---
-check("kCurrentRev = 21" in update, "kCurrentRev 21")
+check("kCurrentRev = 22" in update, "kCurrentRev 22")
 check("post_body_set" in patch, "rev20 dryer transport fix kept")
 check((ROOT / "overlay/src/libslic3r/MultiAceConvert3mf.hpp").exists(),
       "rev20 converter kept")
@@ -81,4 +81,39 @@ for forbidden in ["api.bambulab.com", "makerworld.com/api/v1/design",
 check("LoginRequired" in header, "login wall classified")
 check("glisse le .3mf" in header, "manual fallback in message")
 
-print("makerworld home rev21 static checks OK")
+
+# --- Rev22: A400M blocked on a static message in rev21 ---
+# Profile endpoint asked by the page itself (its session, cookies
+# never read by us), signed file navigation intercepted after it.
+for needle in ["makerworld_is_profile_endpoint", "RunScript",
+               "credentials:'include'", "snapmultiace_dl_error",
+               "makerworld_is_page_fetch_error",
+               "m_makerworld_awaiting_file",
+               "makerworld_parse_profile_answer"]:
+    check(needle in patch, f"rev22 profile fetch missing {needle}")
+for forbidden in ['header("Cookie"', "GetCookies", "document.cookie"]:
+    check(forbidden not in patch, f"cookie handling forbidden: {forbidden}")
+# Visible progress, cancel button, stall watchdog, long total
+# timeout only while bytes keep arriving.
+for needle in ["on_progress", "makerworld_progress_text",
+               "Annuler le téléchargement",
+               "multiace_makerworld_cancel",
+               "makerworld_download_stalled",
+               "kMakerWorldStallSeconds",
+               "kMakerWorldTotalTimeoutSeconds",
+               "m_makerworld_generation"]:
+    check(needle in patch, f"rev22 progress/cancel missing {needle}")
+check(".timeout_max(300)" not in patch.split("multiace_makerworld_download")[1].split("multiace_tab_activated")[0],
+      "rev21 silent 300s timeout gone")
+# Opened project is shown in Prepare, not left behind MakerWorld.
+dl = patch.split("multiace_makerworld_download(const std::string& url)")[1]
+check("load_project(from_path(target))" in dl
+      and "select_tab(MainFrame::tp3DEditor)" in dl,
+      "converted project shown in Prepare")
+# Early too-large abort + cancelled/stalled/blocked messages.
+for needle in ["BlockedBySite", "Cancelled", "Stalled"]:
+    check(needle in header, f"rev22 download kind missing {needle}")
+for needle in ["Cancelled", "Stalled"]:
+    check(needle in patch, f"rev22 GUI kind missing {needle}")
+
+print("makerworld home rev22 static checks OK")

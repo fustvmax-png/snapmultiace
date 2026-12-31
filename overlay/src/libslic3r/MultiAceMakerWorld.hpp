@@ -1,5 +1,5 @@
 #pragma once
-// SnapMultiACE rev21: MakerWorld page on the Home tab, under
+// SnapMultiACE rev22: MakerWorld page on the Home tab, under
 // Snapmaker Cloud. Pure logic only (no GUI, no network, no file
 // access): the GUI layer shows the real makerworld.com page in a
 // web view, asks here what to do with each navigation, and only
@@ -9,8 +9,19 @@
 // asked for, stored or sent by us, no unofficial API is called and
 // no login wall is bypassed. Browsing is the real site. When the
 // site itself starts a public .3mf/.stl download, that navigation
-// is intercepted, the file is fetched without cookies or account
-// headers, saved in the user's download folder and opened through
+// is intercepted and the file is fetched without cookies or
+// account headers. Rev22 (A400M blocked in rev21 with only a
+// static "downloading" message): the profile endpoint
+// ("/instance/<id>/f3mf") is first asked by the page itself, in
+// the page's own browser session, exactly as the site's own
+// download button does -- cookies stay inside the web view, we
+// never read them -- because that endpoint answers a small JSON
+// {"name","url"} pointing at a short-lived signed file URL, and
+// may refuse a cookieless refetch (session / anti-bot cookie).
+// Only the resulting signed file navigation is intercepted and
+// fetched by us, without cookies. Progress, a cancel button, a
+// stall watchdog and a visible error replace the silent wait.
+// The file is saved in the user's download folder and opened through
 // the existing rev20 path (Plater::load_project, which converts a
 // Bambu/MakerWorld 3MF to the Snapmaker U1). If the site answers
 // that a login is required, we say so clearly and stop: the user
@@ -42,6 +53,15 @@ inline bool makerworld_contains_ci(const std::string& hay,
 // uses 150 MB; a MakerWorld print profile above this is refused
 // with a clear message instead of exhausting memory).
 inline constexpr std::size_t kMakerWorldMaxBytes = 200u * 1024u * 1024u;
+
+// Rev22: no byte received for this long = stalled download, said
+// plainly and cancelled instead of an endless static message
+// (rev21 waited silently up to its 300 s total timeout).
+inline constexpr long long kMakerWorldStallSeconds = 45;
+// A download that keeps progressing may take this long in total
+// (large multi-plate models); the stall watchdog above is what
+// bounds silence, not this total.
+inline constexpr long kMakerWorldTotalTimeoutSeconds = 1800;
 
 // Home page of the real site. French UI gets the French site,
 // every other language gets the root and lets the site choose.
@@ -130,12 +150,18 @@ inline bool makerworld_path_ends_with_ci(const std::string& path,
 // host, hence any https host), or the site's own profile download
 // endpoint ("/instance/<id>/f3mf", ".../download" on a MakerWorld
 // host). A model page URL is never a download.
+inline std::string makerworld_percent_decode(const std::string& in);
+
 inline bool makerworld_is_download_url(const MakerWorldUrl& url)
 {
     if (url.scheme != "https" || url.has_userinfo)
         return false;
     if (makerworld_path_ends_with_ci(url.path, ".3mf") ||
-        makerworld_path_ends_with_ci(url.path, ".stl"))
+        makerworld_path_ends_with_ci(url.path, ".stl") ||
+        makerworld_path_ends_with_ci(
+            makerworld_percent_decode(url.path), ".3mf") ||
+        makerworld_path_ends_with_ci(
+            makerworld_percent_decode(url.path), ".stl"))
         return true;
     if (!makerworld_host_is(url.host, "makerworld.com") &&
         !makerworld_host_is(url.host, "bambulab.com") &&
@@ -144,9 +170,15 @@ inline bool makerworld_is_download_url(const MakerWorldUrl& url)
     const std::string path = makerworld_lower(url.path);
     if (path.find("/f3mf") != std::string::npos)
         return true;
+    // Raw-file endpoint of a profile ("/instance/<id>/stl").
+    if (path.find("/instance/") != std::string::npos &&
+        (makerworld_path_ends_with_ci(path, "/stl") ||
+         path.find("/stl?") != std::string::npos))
+        return true;
     return path.find("/download") != std::string::npos &&
            (path.find("/instance/") != std::string::npos ||
             path.find("/design/") != std::string::npos ||
+            path.find("/design-service/") != std::string::npos ||
             path.find("/model") != std::string::npos);
 }
 
@@ -180,6 +212,44 @@ inline MakerWorldNav makerworld_navigation(const std::string& url)
     return MakerWorldNav::OpenExternal;
 }
 
+// The profile endpoint the page itself calls: it answers JSON
+// {"name","url"} (signed file URL), not the file, and may need
+// the page session. Rev22 lets the page ask it (see header
+// comment) instead of refetching it cookieless and hanging.
+inline bool makerworld_is_profile_endpoint(const std::string& url)
+{
+    const MakerWorldUrl parsed = makerworld_parse_url(url);
+    if (parsed.scheme != "https" || parsed.has_userinfo)
+        return false;
+    if (!makerworld_host_is(parsed.host, "makerworld.com") &&
+        !makerworld_host_is(parsed.host, "bambulab.com") &&
+        !makerworld_host_is(parsed.host, "bambu-lab.com"))
+        return false;
+    const std::string path = makerworld_lower(parsed.path);
+    return path.find("/instance/") != std::string::npos &&
+           (path.find("/f3mf") != std::string::npos ||
+            makerworld_path_ends_with_ci(path, "/stl"));
+}
+
+// Sentinel the in-page fetch navigates to when the site refuses
+// (401/403/...): intercepted before anything loads, turned into
+// a visible message, the model page stays exactly as it was.
+inline bool makerworld_is_page_fetch_error(const std::string& url,
+                                           std::string& detail)
+{
+    const std::string marker = "snapmultiace_dl_error=";
+    const std::size_t at = url.find(marker);
+    if (at == std::string::npos)
+        return false;
+    detail = makerworld_percent_decode(url.substr(at + marker.size()));
+    const std::size_t cut = detail.find_first_of("&#");
+    if (cut != std::string::npos)
+        detail = detail.substr(0, cut);
+    if (detail.size() > 40)
+        detail = detail.substr(0, 40);
+    return true;
+}
+
 inline std::string makerworld_percent_decode(const std::string& in)
 {
     auto hex = [](char c) -> int {
@@ -209,7 +279,8 @@ inline std::string makerworld_percent_decode(const std::string& in)
 // reserved characters and a bounded length. Empty = not a model
 // file we open (the GUI then reports it instead of guessing).
 inline std::string makerworld_download_filename(
-    const std::string& url, const std::string& content_disposition)
+    const std::string& url, const std::string& content_disposition,
+    const std::string& name_hint = std::string())
 {
     std::string name;
     const std::string disp = content_disposition;
@@ -238,6 +309,8 @@ inline std::string makerworld_download_filename(
             value = value.substr(1, value.size() - 2);
         name = makerworld_percent_decode(value);
     }
+    if (name.empty() && !name_hint.empty())
+        name = name_hint; // {"name": ...} of the profile endpoint
     if (name.empty()) {
         const MakerWorldUrl parsed = makerworld_parse_url(url);
         const std::size_t slash = parsed.path.rfind('/');
@@ -309,6 +382,9 @@ enum class MakerWorldDownload {
     Ok3mf,         // real 3MF (zip): open + rev20 U1 conversion
     OkStl,         // real STL: open as geometry
     LoginRequired, // site asks for an account: stop, say it plainly
+    BlockedBySite, // anti-bot / protection page, not a login wall
+    Cancelled,     // user cancelled: nothing saved, nothing opened
+    Stalled,       // no byte for kMakerWorldStallSeconds
     HttpError,     // other HTTP / network failure
     NotModel,      // answered, but not a model file (html/json/...)
     TooLarge,      // above kMakerWorldMaxBytes
@@ -325,7 +401,13 @@ inline MakerWorldDownload makerworld_classify_download(
 {
     if (body_size > kMakerWorldMaxBytes)
         return MakerWorldDownload::TooLarge;
-    if (http_status == 401 || http_status == 403)
+    if (makerworld_contains_ci(body_prefix, "cloudflare") ||
+        makerworld_contains_ci(body_prefix, "cf-chl") ||
+        makerworld_contains_ci(body_prefix, "just a moment"))
+        return MakerWorldDownload::BlockedBySite;
+    if (http_status == 401)
+        return MakerWorldDownload::LoginRequired;
+    if (http_status == 403)
         return MakerWorldDownload::LoginRequired;
     if (http_status < 200 || http_status >= 300)
         return MakerWorldDownload::HttpError;
@@ -374,6 +456,20 @@ inline std::string makerworld_download_message(MakerWorldDownload kind,
                "sur la page MakerWorld si tu le souhaites, puis "
                "retélécharge, ou télécharge le fichier toi-même et "
                "glisse le .3mf dans SnapMultiACE.";
+    case MakerWorldDownload::BlockedBySite:
+        return "MakerWorld a bloqué la récupération automatique "
+               "(protection du site) : rien n'a été ouvert. "
+               "Réessaie depuis la page du modèle, ou télécharge le "
+               "fichier toi-même et glisse le .3mf dans "
+               "SnapMultiACE.";
+    case MakerWorldDownload::Cancelled:
+        return "Téléchargement MakerWorld annulé : rien n'a été "
+               "enregistré ni ouvert.";
+    case MakerWorldDownload::Stalled:
+        return "Téléchargement MakerWorld bloqué (aucune donnée "
+               "reçue depuis 45 secondes) : il a été arrêté, rien "
+               "n'a été ouvert. Vérifie ta connexion, puis "
+               "réessaie depuis la page du modèle.";
     case MakerWorldDownload::TooLarge:
         return "Ce fichier MakerWorld dépasse 200 Mo : il n'a pas été "
                "téléchargé. Télécharge-le toi-même puis glisse le .3mf "
@@ -392,6 +488,137 @@ inline std::string makerworld_download_message(MakerWorldDownload kind,
                " : rien n'a été ouvert. Vérifie ta connexion, puis "
                "réessaie.";
     }
+}
+
+// --- Rev22: profile-endpoint JSON, progress, stall ------------
+
+// Extract one JSON string value ("key": "...") with the usual
+// escapes, bounded and tolerant: this reads the small answer of
+// the profile endpoint, it is not a general JSON parser.
+inline bool makerworld_json_string(const std::string& body,
+                                   const std::string& key,
+                                   std::string& value)
+{
+    const std::string needle = "\"" + key + "\"";
+    std::size_t at = body.find(needle);
+    if (at == std::string::npos)
+        return false;
+    at = body.find(':', at + needle.size());
+    if (at == std::string::npos)
+        return false;
+    at = body.find('"', at + 1);
+    if (at == std::string::npos)
+        return false;
+    value.clear();
+    for (std::size_t i = at + 1; i < body.size(); ++i) {
+        const char c = body[i];
+        if (c == '"')
+            return true;
+        if (c == '\\' && i + 1 < body.size()) {
+            const char e = body[++i];
+            switch (e) {
+            case 'n': value += '\n'; break;
+            case 't': value += '\t'; break;
+            case 'r': value += '\r'; break;
+            case 'u': {
+                if (i + 4 >= body.size())
+                    return false;
+                unsigned cp = 0;
+                for (int k = 0; k < 4; ++k) {
+                    const char h = body[++i];
+                    cp <<= 4;
+                    if (h >= '0' && h <= '9') cp += unsigned(h - '0');
+                    else if (h >= 'a' && h <= 'f') cp += unsigned(h - 'a' + 10);
+                    else if (h >= 'A' && h <= 'F') cp += unsigned(h - 'A' + 10);
+                    else return false;
+                }
+                if (cp < 0x80) {
+                    value += static_cast<char>(cp);
+                } else if (cp < 0x800) {
+                    value += static_cast<char>(0xC0 | (cp >> 6));
+                    value += static_cast<char>(0x80 | (cp & 0x3F));
+                } else {
+                    value += static_cast<char>(0xE0 | (cp >> 12));
+                    value += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+                    value += static_cast<char>(0x80 | (cp & 0x3F));
+                }
+                break;
+            }
+            default: value += e; break; // \/ \\ \" and friends
+            }
+        } else {
+            value += c;
+        }
+        if (value.size() > 4096)
+            return false;
+    }
+    return false;
+}
+
+struct MakerWorldProfileAnswer {
+    std::string name; // file name announced by the site, may be empty
+    std::string url;  // signed file URL to fetch, validated below
+};
+
+// The profile endpoint answers {"name": "...", "url": "https://..."}
+// (sometimes nested under "data"). Only a plain https URL without
+// embedded credentials, pointing at a .3mf/.stl file (or announced
+// with such a name), is followed -- once, by the GUI layer.
+inline bool makerworld_parse_profile_answer(
+    const std::string& body, MakerWorldProfileAnswer& out)
+{
+    if (body.empty() || body.size() > 64u * 1024u)
+        return false;
+    const std::size_t first = body.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos || body[first] != '{')
+        return false;
+    if (!makerworld_json_string(body, "url", out.url))
+        return false;
+    makerworld_json_string(body, "name", out.name);
+    const MakerWorldUrl parsed = makerworld_parse_url(out.url);
+    if (parsed.scheme != "https" || parsed.has_userinfo ||
+        parsed.host.empty())
+        return false;
+    const bool file_path =
+        makerworld_path_ends_with_ci(parsed.path, ".3mf") ||
+        makerworld_path_ends_with_ci(parsed.path, ".stl") ||
+        makerworld_path_ends_with_ci(
+            makerworld_percent_decode(parsed.path), ".3mf") ||
+        makerworld_path_ends_with_ci(
+            makerworld_percent_decode(parsed.path), ".stl");
+    const bool file_name =
+        makerworld_path_ends_with_ci(out.name, ".3mf") ||
+        makerworld_path_ends_with_ci(out.name, ".stl");
+    return file_path || file_name;
+}
+
+// Visible progress, French format: "12,3 Mo / 45,6 Mo (27 %)".
+// Unknown total (chunked answer): bytes received only, never a
+// fake percentage.
+inline std::string makerworld_progress_text(std::size_t downloaded,
+                                            std::size_t total)
+{
+    auto mo = [](std::size_t bytes) {
+        const std::size_t tenths =
+            (bytes * 10 + 512u * 1024u) / (1024u * 1024u);
+        return std::to_string(tenths / 10) + "," +
+               std::to_string(tenths % 10) + " Mo";
+    };
+    std::string text = "Téléchargement du modèle MakerWorld… " +
+                       mo(downloaded);
+    if (total > 0) {
+        const std::size_t pct =
+            std::min<std::size_t>(100, downloaded * 100 / total);
+        text += " / " + mo(total) + " (" + std::to_string(pct) + " %)";
+    }
+    return text;
+}
+
+inline bool makerworld_download_stalled(long long now_seconds,
+                                        long long last_byte_seconds)
+{
+    return now_seconds - last_byte_seconds >=
+           kMakerWorldStallSeconds;
 }
 
 } // namespace multiace

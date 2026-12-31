@@ -1122,3 +1122,66 @@ Fabrice et son feu vert. `kCurrentRev = 21`.
   demandant une connexion → message clair sans fichier cassé,
   retour Snapmaker Cloud intact. Tant que ce test n'est pas
   fait : piste préparée, pas « réglé ».
+
+## Rev22 — Téléchargement MakerWorld bloqué (A400M), correctif piste (2026-12-31)
+
+Base **rev21 complète**, **rien compilé, rien publié** :
+compilation seulement après feu vert de Fabrice. `kCurrentRev = 22`.
+Retour réel rev21 : modèle A400M, clic Télécharger → message
+« Téléchargement du modèle MakerWorld… » puis rien.
+
+- **Audit rev21** : (1) l'endpoint profil
+  `/instance/…/f3mf` ne renvoie pas le fichier mais un petit JSON
+  `{"name","url"}` vers une URL signée temporaire, et peut exiger
+  la session de la page (cookie de session / anti-robot) ; rev21
+  le récupérait sans cookies et classait le JSON « pas un modèle »,
+  ou attendait. (2) Aucune progression, aucune annulation, délai
+  total silencieux de 300 s : un gros fichier ou un site qui ne
+  répond pas ressemblait à un blocage définitif, et le drapeau
+  « déjà en cours » restait coincé. (3) Après ouverture 3MF,
+  l'onglet Préparer n'était pas montré : on restait sur
+  MakerWorld, impression de « rien ». (4) Une page anti-robot
+  403 était annoncée comme demande de connexion.
+- **Correctif** : l'endpoint profil est demandé **par la page
+  elle-même**, dans sa propre session navigateur
+  (`fetch` même origine, exactement comme le bouton du site) ;
+  les cookies restent dans la vue web, SnapMultiACE ne les lit
+  jamais, aucun compte forcé, aucun identifiant touché, aucune
+  API construite par nous (l'URL vient de la navigation du site).
+  La navigation vers l'URL signée `.3mf`/`.stl` est interceptée
+  et récupérée sans cookies ni en-têtes de compte, TLS vérifié,
+  200 Mo maximum (arrêt immédiat si la taille annoncée dépasse).
+  Un JSON reçu en direct est suivi une fois vers son URL signée
+  validée (https, sans identifiants intégrés, fichier modèle),
+  nom du site gardé. Refus du site (401/403/autre) : navigation
+  sentinelle interceptée, message clair visible, page du modèle
+  inchangée.
+- **Plus jamais de silence** : progression visible
+  « 12,0 Mo / 48,0 Mo (25 %) » (ou Mo reçus sans pourcentage
+  inventé), bouton **Annuler le téléchargement**, chien de garde
+  45 s sans aucun octet → arrêt et message « bloqué », délai
+  total 1800 s seulement tant que les données arrivent (gros
+  modèles multi-plateaux), réponses tardives après annulation /
+  blocage ignorées (génération), messages distincts connexion /
+  protection du site / annulé / bloqué / trop gros / HTTP.
+- **Ouverture** : fichier enregistré comme avant (nom sûr,
+  jamais d'écrasement, `.part` renommé une fois complet), 3MF
+  par `Plater::load_project` (convertisseur rev20, résumé, Sync)
+  **avec bascule visible sur l'onglet Préparer**, STL en
+  géométrie dans Préparer aussi ; projet en cours = message en
+  fenêtre, pas seulement en statut.
+- **Tests** : `test_multiace_makerworld.cpp` étendu (endpoint
+  profil, sentinelle, JSON nom/URL signée et refus, nom annoncé,
+  anti-robot ≠ connexion, progression FR, blocage 45 s,
+  messages) + `test_makerworld_home.py` rev22 (fetch page sans
+  lecture de cookies, progression/annulation/chien de garde,
+  Préparer montré, ancien délai silencieux absent). Suite
+  complète verte hors ligne, `git apply --check` OK sur
+  Snapmaker Orca 2.4.3 propre.
+- **À prouver en vrai, après feu vert de compilation** : même
+  A400M → Télécharger → progression visible → projet converti
+  ouvert dans Préparer ; annulation pendant un gros
+  téléchargement ; modèle demandant une connexion → message
+  clair ; retour Snapmaker Cloud intact ; points rev20/rev21
+  restants. Tant que ce test n'est pas fait : piste étayée par
+  l'audit, pas « réglé ».
