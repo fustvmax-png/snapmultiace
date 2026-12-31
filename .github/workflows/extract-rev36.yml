@@ -18,7 +18,7 @@ jobs:
         with:
           ref: test-snapmaker-durable-etape3-20261229
           fetch-depth: 0
-      - name: Verify SHA256 and inventory rev36 zip
+      - name: Verify SHA256, extract and commit rev36
         shell: bash
         run: |
           set -euo pipefail
@@ -31,11 +31,16 @@ jobs:
           rm -rf /tmp/extracted
           mkdir -p /tmp/extracted
           unzip -q "$zip" -d /tmp/extracted
-          echo '=== Tous les fichiers du zip ==='
-          find /tmp/extracted -type f | sort
-          echo '=== CMakeLists trouves ==='
-          find /tmp/extracted -name CMakeLists.txt | sort || true
-          echo '=== build-windows trouves ==='
-          find /tmp/extracted -name 'build-windows*' | sort || true
-          echo '=== Fichiers racine depot actuel ==='
-          ls -la
+          test -f /tmp/extracted/build-repo/multiace.patch
+          test -f /tmp/extracted/build-repo/.github/workflows/build-windows.yml
+          test -d /tmp/extracted/build-repo/overlay
+          rsync -a --delete --exclude='.git/' --exclude='.github/workflows/extract-rev36.yml' --exclude="$zip" /tmp/extracted/build-repo/ ./
+          rm -f "$zip" .github/workflows/extract-rev36.yml build-windows-rev35.txt
+          test -f multiace.patch
+          test -f .github/workflows/build-windows.yml
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git status --short
+          git commit -m 'test: extraction rev36 (SHA256 verifie)'
+          git push origin HEAD:test-snapmaker-durable-etape3-20261229
