@@ -1,0 +1,57 @@
+name: Extract rev38
+
+on:
+  push:
+    branches:
+      - test-snapmaker-durable-etape3-20261229
+    paths:
+      - '.github/workflows/extract-rev38.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: test-snapmaker-durable-etape3-20261229
+          fetch-depth: 0
+      - name: Verify SHA256, extract and commit rev38
+        shell: bash
+        run: |
+          set -euo pipefail
+          zip='snapmaker-durable-step3-rev38-build-repo.zip'
+          expected='3f1c41eabdf039afcf5fee4952959f32fa2ee9affe2bd406bb5ebdcab07ec8ab'
+          actual=$(sha256sum "$zip" | awk '{print $1}')
+          echo "SHA256 attendu : $expected"
+          echo "SHA256 reel    : $actual"
+          test "$actual" = "$expected"
+          rm -rf /tmp/extracted
+          mkdir -p /tmp/extracted
+          unzip -q "$zip" -d /tmp/extracted
+          echo '--- Inventaire (maxdepth 3) ---'
+          find /tmp/extracted -maxdepth 3 | sort
+          if [ -f /tmp/extracted/build-repo/multiace.patch ]; then
+            src=/tmp/extracted/build-repo/
+          elif [ -f /tmp/extracted/multiace.patch ]; then
+            src=/tmp/extracted/
+          else
+            echo 'multiace.patch introuvable a la racine ou dans build-repo/' >&2
+            exit 1
+          fi
+          echo "Source extraction : $src"
+          test -f "${src}.github/workflows/build-windows.yml"
+          test -d "${src}overlay"
+          rsync -a --delete --exclude='.git/' --exclude='.github/workflows/extract-rev38.yml' --exclude="$zip" "$src" ./
+          rm -f "$zip" .github/workflows/extract-rev38.yml build-windows-rev37.txt
+          test -f multiace.patch
+          test -f .github/workflows/build-windows.yml
+          grep -m1 -i 'rev38\|makerworld' README-MULTIACE.md || true
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git status --short
+          git commit -m 'test: extraction rev38 (SHA256 verifie)'
+          git push origin HEAD:test-snapmaker-durable-etape3-20261229
