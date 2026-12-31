@@ -177,7 +177,7 @@ index d6b6822..fe2cc3e 100644
 +    MultiAceDevice.hpp
 +    MultiAceUpdate.hpp
 +    MultiAceConvert3mf.hpp
-+    MultiAceMakerWorld.hpp
++    MultiAceTab.hpp
 +    MultiAceConfigMigration.hpp
      filament_mixer.cpp
      filament_mixer.h
@@ -262,23 +262,22 @@ diff --git a/src/slic3r/GUI/MainFrame.cpp b/src/slic3r/GUI/MainFrame.cpp
 index d8d4bd4..cf6d3de 100644
 --- a/src/slic3r/GUI/MainFrame.cpp
 +++ b/src/slic3r/GUI/MainFrame.cpp
-@@ -72,6 +72,49 @@
+@@ -72,6 +72,48 @@
  #include "ConfigWizard.hpp"
  #include "Widgets/WebView.hpp"
  #include "DailyTips.hpp"
 +#include "libslic3r/MultiAceSync.hpp" // MultiACE rev5 tab address guard
 +#include "libslic3r/MultiAceDevice.hpp" // MultiACE rev8 Device panel
 +#include "libslic3r/MultiAceUpdate.hpp" // SnapMultiACE rev15 auto-update
-+#include "libslic3r/MultiAceMakerWorld.hpp" // SnapMultiACE rev23 MakerWorld home page
-+#include <wx/weakref.h> // SnapMultiACE rev21 download lifetime
-+#include <wx/webview.h> // SnapMultiACE rev21 plain MakerWorld view
-+#include <wx/gauge.h> // SnapMultiACE rev28 MakerWorld progress bar
++#include "libslic3r/MultiAceTab.hpp" // SnapMultiACE rev37 MultiACE tab recovery
++#include <wx/weakref.h> // SnapMultiACE rev30 tab recovery lifetime
++#include <wx/webview.h> // SnapMultiACE rev30 MultiACE tab recovery
 +#ifdef _WIN32
-+#include <objbase.h> // SnapMultiACE rev29 native MakerWorld download
++#include <objbase.h> // SnapMultiACE rev30 WebView2 recovery
 +#include <WebView2.h>
 +#include <wrl/event.h>
 +#endif
-+#include "GUI.hpp" // SnapMultiACE rev21 into_path/from_path
++#include "GUI.hpp" // SnapMultiACE into_path/from_path
 +#include <wx/dialog.h>
 +#include <wx/stdpaths.h>
 +#include <wx/textctrl.h>
@@ -301,8 +300,8 @@ index d8d4bd4..cf6d3de 100644
 +#include <thread>
 +#include <boost/filesystem/fstream.hpp> // rev20 dryer journal
 +#include <wx/datetime.h> // rev20 dryer journal timestamps
-+// Rev30: monotonic clock for the web-view recovery timers and
-+// the MakerWorld progress throttle (never wall-clock time).
++// Rev30: monotonic clock for the web-view recovery timers
++// (never wall-clock time).
 +static long long multiace_steady_ms()
 +{
 +    return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -312,7 +311,7 @@ index d8d4bd4..cf6d3de 100644
  
  #ifdef _WIN32
  #include <dbt.h>
-@@ -91,6 +134,1470 @@
+@@ -91,6 +133,1470 @@
  namespace Slic3r {
  namespace GUI {
  
@@ -1783,7 +1782,7 @@ index d8d4bd4..cf6d3de 100644
  wxDEFINE_EVENT(EVT_SELECT_TAB, wxCommandEvent);
  wxDEFINE_EVENT(EVT_HTTP_ERROR, wxCommandEvent);
  wxDEFINE_EVENT(EVT_SHOW_IP_DIALOG, wxCommandEvent);
-@@ -461,8 +1968,57 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
+@@ -461,8 +1967,57 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
  #endif // __WINDOWS__
  
  
@@ -1841,7 +1840,7 @@ index d8d4bd4..cf6d3de 100644
      // initialize layout from config
      update_layout();
      sizer->SetSizeHints(this);
-@@ -536,6 +2092,23 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
+@@ -536,6 +2091,23 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
              event.Veto();
              return;
          }
@@ -1865,7 +1864,7 @@ index d8d4bd4..cf6d3de 100644
  
      #if 0 // BBS
          //if (m_plater != nullptr) {
-@@ -1245,6 +2818,12 @@ void MainFrame::init_tabpanel() {
+@@ -1245,6 +2817,12 @@ void MainFrame::init_tabpanel() {
              }
          }
  
@@ -1878,502 +1877,7 @@ index d8d4bd4..cf6d3de 100644
          if (panel)
              panel->SetFocus();
  
-@@ -1268,13 +2847,492 @@ void MainFrame::init_tabpanel() {
-     });
- 
-     if (wxGetApp().is_editor()) {
--        m_webview         = new WebViewPanel(m_tabpanel);
-+        // SnapMultiACE rev21: Home tab = Snapmaker Cloud page
-+        // (stock, untouched) with the MakerWorld page under it in
-+        // a small switch bar. Same tab index as before, so
-+        // Prepare/Preview/Device/... positions never move. The
-+        // MakerWorld page is the real makerworld.com site, loaded
-+        // lazily on first opening (no network at startup), with
-+        // back/forward/reload navigation. No Bambu account is
-+        // forced and no credential is handled by us: browsing is
-+        // public, and only a public .3mf/.stl download started by
-+        // the page itself is intercepted (see
-+        // multiace_makerworld_download), then opened through the
-+        // rev20 conversion to the Snapmaker U1.
-+        m_home_page = new wxPanel(m_tabpanel, wxID_ANY);
-+        m_home_page->SetBackgroundColour(*wxWHITE);
-+        auto* home_sizer = new wxBoxSizer(wxVERTICAL);
-+        auto* home_bar = new wxBoxSizer(wxHORIZONTAL);
-+        auto* cloud_button = new wxButton(m_home_page, wxID_ANY,
-+            wxString::FromUTF8("Snapmaker Cloud"));
-+        auto* makerworld_button = new wxButton(m_home_page, wxID_ANY,
-+            wxString::FromUTF8("MakerWorld"));
-+        m_home_cloud_button = cloud_button;
-+        m_home_makerworld_button = makerworld_button;
-+        home_bar->Add(cloud_button, 0, wxALL, FromDIP(6));
-+        home_bar->Add(makerworld_button, 0, wxALL, FromDIP(6));
-+        auto* home_hint = new wxStaticText(m_home_page, wxID_ANY,
-+            wxString::FromUTF8(
-+                "Page officielle · aucun compte forcé · "
-+                ".3mf public converti pour la U1"));
-+        home_hint->SetForegroundColour(wxColour(105, 115, 128));
-+        home_bar->Add(home_hint, 1,
-+                      wxALIGN_CENTER_VERTICAL | wxLEFT | wxRIGHT,
-+                      FromDIP(6));
-+        home_sizer->Add(home_bar, 0, wxEXPAND);
-+        m_webview = new WebViewPanel(m_home_page);
-+        home_sizer->Add(m_webview, 1, wxEXPAND);
-+        {
-+            m_makerworld_page = new wxPanel(m_home_page, wxID_ANY);
-+            m_makerworld_page->SetBackgroundColour(*wxWHITE);
-+            auto* maker_sizer = new wxBoxSizer(wxVERTICAL);
-+            auto* maker_bar = new wxBoxSizer(wxHORIZONTAL);
-+            // Rev33: the Retour / Avancer / Recharger /
-+            // Accueil MakerWorld buttons are removed
-+            // (useless, navigation is the site's own) and
-+            // so is the rev31 browser route. One native
-+            // button stays above the page: it asks the
-+            // model page to start its own download, the
-+            // file is retrieved by the native handler and
-+            // opened converted on the plate, creator
-+            // settings kept (rev32 converter). Rev35: the
-+            // model's green button is diverted into
-+            // SnapMultiACE too (guard below); this native
-+            // button is the rescue touch, same path.
-+            auto* retrieve_button = new wxButton(
-+                m_makerworld_page, wxID_ANY,
-+                wxString::FromUTF8(
-+                    "Récupérer ce modèle sur le plateau"));
-+            m_makerworld_retrieve_button = retrieve_button;
-+            retrieve_button->SetToolTip(wxString::FromUTF8(
-+                "Touche secours : récupère le fichier de ce "
-+                "modèle MakerWorld et l'ouvre converti pour "
-+                "la U1 sur le plateau Préparer, réglages du "
-+                "créateur gardés. Le bouton vert du modèle "
-+                "fait la même chose."));
-+            maker_bar->Add(retrieve_button, 0, wxALL,
-+                           FromDIP(6));
-+            auto* maker_cancel_button = new wxButton(
-+                m_makerworld_page, wxID_ANY,
-+                wxString::FromUTF8("Annuler le téléchargement"));
-+            m_makerworld_cancel_button = maker_cancel_button;
-+            maker_cancel_button->Hide();
-+            maker_bar->Add(maker_cancel_button, 0, wxALL, FromDIP(6));
-+            auto* maker_status = new wxStaticText(m_makerworld_page,
-+                wxID_ANY, wxEmptyString);
-+            // Rev28: the status line doubles as the progress
-+            // label (phase, % and Mo), so it is bold and dark,
-+            // readable at a glance above the page.
-+            maker_status->SetForegroundColour(wxColour(35, 44, 56));
-+            {
-+                wxFont font = maker_status->GetFont();
-+                font.SetWeight(wxFONTWEIGHT_BOLD);
-+                font.SetPointSize(font.GetPointSize() + 1);
-+                maker_status->SetFont(font);
-+            }
-+            m_makerworld_status = maker_status;
-+            // Rev28: real full-width progress bar, hidden when
-+            // idle, shown from the download click to the end
-+            // of the U1 conversion (see
-+            // multiace_makerworld_set_progress). Before, the
-+            // only feedback was the small grey status text.
-+            auto* maker_progress = new wxGauge(
-+                m_makerworld_page, wxID_ANY, 100,
-+                wxDefaultPosition, wxSize(-1, FromDIP(22)),
-+                wxGA_HORIZONTAL | wxGA_SMOOTH);
-+            maker_progress->Hide();
-+            m_makerworld_progress = maker_progress;
-+            maker_sizer->Add(maker_bar, 0, wxEXPAND);
-+            maker_sizer->Add(maker_progress, 0,
-+                             wxEXPAND | wxLEFT | wxRIGHT | wxTOP,
-+                             FromDIP(6));
-+            maker_sizer->Add(maker_status, 0,
-+                             wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM,
-+                             FromDIP(6));
-+            m_makerworld_view = wxWebView::New();
-+            if (m_makerworld_view != nullptr) {
-+                m_makerworld_view->Create(m_makerworld_page, wxID_ANY,
-+                    "about:blank", wxDefaultPosition, wxDefaultSize,
-+                    wxBORDER_NONE);
-+                maker_sizer->Add(m_makerworld_view, 1, wxEXPAND);
-+            } else {
-+                maker_status->SetLabel(wxString::FromUTF8(
-+                    "Page MakerWorld indisponible sur cet ordinateur : "
-+                    "télécharge le .3mf toi-même puis glisse-le dans "
-+                    "SnapMultiACE."));
-+            }
-+            m_makerworld_page->SetSizer(maker_sizer);
-+            m_makerworld_page->Hide();
-+            retrieve_button->Bind(wxEVT_BUTTON,
-+                [this](wxCommandEvent&) {
-+                    multiace_makerworld_retrieve();
-+                });
-+            maker_cancel_button->Bind(wxEVT_BUTTON,
-+                [this](wxCommandEvent&) {
-+                    multiace_makerworld_cancel();
-+                });
-+            // Navigation of the real page: MakerWorld/Bambu pages
-+            // stay in the view, a public model download is
-+            // intercepted, other sites open in the default
-+            // browser, anything else is refused with a message.
-+            auto makerworld_navigate = [this](wxWebViewEvent& evt,
-+                                              bool new_window) {
-+                const std::string url = evt.GetURL().ToUTF8().data();
-+                // Rev35: the model's green button was
-+                // clicked and diverted by the in-page guard
-+                // (Bambu Studio never opened). Veto the
-+                // sentinel, page stays, and run the exact
-+                // rev34 retrieve path: arrow menu ->
-+                // "Telecharger en 3MF" -> retrieval ->
-+                // converter -> Prepare plate.
-+                if (multiace::makerworld_is_green_button_report(
-+                        url)) {
-+                    evt.Veto();
-+                    multiace_makerworld_retrieve();
-+                    return;
-+                }
-+                // Rev31: site-health report (maintenance /
-+                // blocked / login wall), vetoed like the
-+                // refusal sentinel, page stays as it was.
-+                multiace::MakerWorldSiteHealth health;
-+                if (multiace::makerworld_is_health_report(
-+                        url, health)) {
-+                    evt.Veto();
-+                    multiace_makerworld_health_report(health);
-+                    return;
-+                }
-+                // Rev22: refusal of the in-page profile fetch.
-+                std::string dl_error;
-+                if (multiace::makerworld_is_page_fetch_error(
-+                        url, dl_error)) {
-+                    evt.Veto();
-+                    multiace_makerworld_page_error(dl_error);
-+                    return;
-+                }
-+                // Rev26 fallback: the one plain navigation to
-+                // the profile endpoint goes through (site
-+                // session + redirects, no fetch/CORS); its
-+                // signed file navigation is intercepted below.
-+                if (m_makerworld_fallback_navigating &&
-+                    multiace::makerworld_is_profile_endpoint(url)) {
-+                    m_makerworld_fallback_navigating = false;
-+                    return;
-+                }
-+                // Rev36: a popup request NEVER navigates
-+                // the model page again. Rev35 loaded the
-+                // popup address here; a login
-+                // window.open() starts on about:blank,
-+                // so the model page turned blank and the
-+                // login form never existed. A trusted
-+                // popup gets its real separate window
-+                // (native WebView2 handler below, opener
-+                // and session kept; plain dialog
-+                // fallback when that handler is not
-+                // installed), downloads/external/refused
-+                // keep their decisions, model page
-+                // untouched underneath in every case.
-+                if (new_window) {
-+                    evt.Veto();
-+                    switch (multiace::makerworld_new_window(
-+                        url)) {
-+                    case multiace::MakerWorldNewWindow::Popup:
-+                        BOOST_LOG_TRIVIAL(info)
-+                            << "SnapMultiACE rev36: MakerWorld "
-+                               "popup requested, blank="
-+                            << multiace::makerworld_is_blank_url(
-+                                   url)
-+                            << " login="
-+                            << multiace::makerworld_is_login_url(
-+                                   url)
-+                            << " native="
-+                            << m_makerworld_popup_handler;
-+                        if (!m_makerworld_popup_handler)
-+                            multiace_makerworld_open_popup_fallback(
-+                                url);
-+                        break;
-+                    case multiace::MakerWorldNewWindow::
-+                        InterceptDownload:
-+                        if (m_makerworld_native_operation ==
-+                            nullptr)
-+                            multiace_makerworld_download(url);
-+                        break;
-+                    case multiace::MakerWorldNewWindow::
-+                        OpenExternal:
-+                        wxLaunchDefaultBrowser(
-+                            evt.GetURL(),
-+                            wxBROWSER_NEW_WINDOW);
-+                        break;
-+                    case multiace::MakerWorldNewWindow::Refuse:
-+                    default:
-+                        multiace_makerworld_set_status(
-+                            "Lien refusé par sécurité : rien "
-+                            "n'a été ouvert.");
-+                        break;
-+                    }
-+                    return;
-+                }
-+                switch (multiace::makerworld_navigation(url)) {
-+                case multiace::MakerWorldNav::AllowPage:
-+                    break;
-+                case multiace::MakerWorldNav::InterceptDownload:
-+                    evt.Veto();
-+                    // Rev29: the native download already owns
-+                    // this file; a late signed navigation from
-+                    // the page fetch must not start it twice.
-+                    if (m_makerworld_native_operation != nullptr)
-+                        break;
-+                    // Signed file URL answering the in-page
-+                    // profile fetch: same download, next step.
-+                    if (m_makerworld_awaiting_file) {
-+                        m_makerworld_awaiting_file = false;
-+                        m_makerworld_downloading = false;
-+                    }
-+                    multiace_makerworld_download(url);
-+                    break;
-+                case multiace::MakerWorldNav::UpgradeHttps: {
-+                    evt.Veto();
-+                    if (m_makerworld_view)
-+                        m_makerworld_view->LoadURL(wxString::FromUTF8(
-+                            "https://" + url.substr(7)));
-+                    break;
-+                }
-+                case multiace::MakerWorldNav::OpenExternal:
-+                    evt.Veto();
-+                    wxLaunchDefaultBrowser(evt.GetURL(),
-+                                           wxBROWSER_NEW_WINDOW);
-+                    break;
-+                case multiace::MakerWorldNav::Unsupported:
-+                    evt.Veto();
-+                    multiace_makerworld_set_status(
-+                        "Ce téléchargement MakerWorld n'est pas public "
-+                        "dans la page : rien n'a été ouvert. "
-+                        "Télécharge le fichier toi-même puis glisse le "
-+                        ".3mf dans SnapMultiACE.");
-+                    break;
-+                case multiace::MakerWorldNav::Block:
-+                default:
-+                    evt.Veto();
-+                    multiace_makerworld_set_status(
-+                        "Lien refusé par sécurité : rien n'a été "
-+                        "ouvert.");
-+                    break;
-+                }
-+            };
-+            if (m_makerworld_view != nullptr) {
-+                m_makerworld_view->Bind(
-+                    wxEVT_WEBVIEW_NAVIGATING,
-+                    [makerworld_navigate](wxWebViewEvent& evt) {
-+                        makerworld_navigate(evt, false);
-+                    });
-+                m_makerworld_view->Bind(
-+                    wxEVT_WEBVIEW_NEWWINDOW,
-+                    [makerworld_navigate](wxWebViewEvent& evt) {
-+                        makerworld_navigate(evt, true);
-+                    });
-+                // Rev23: full navigations refresh the buttons at
-+                // once; SPA moves are caught by the poll below.
-+                m_makerworld_view->Bind(
-+                    wxEVT_WEBVIEW_NAVIGATED,
-+                    [this](wxWebViewEvent& evt) {
-+                        multiace_makerworld_refresh_nav(true);
-+                        evt.Skip();
-+                    });
-+                m_makerworld_view->Bind(
-+                    wxEVT_WEBVIEW_LOADED,
-+                    [this](wxWebViewEvent& evt) {
-+                        multiace_makerworld_refresh_nav(true);
-+                        // Rev29: the fallback navigation can land
-+                        // ON the profile endpoint's JSON document
-+                        // (no redirect, no download, page of raw
-+                        // JSON). Ask that landed page to follow
-+                        // the signed URL it announces; the file
-+                        // navigation is then intercepted as usual.
-+                        if (m_makerworld_awaiting_file &&
-+                            !m_makerworld_profile_url.empty() &&
-+                            m_makerworld_view != nullptr) {
-+                            const std::string current =
-+                                m_makerworld_view->GetCurrentURL()
-+                                    .ToUTF8()
-+                                    .data();
-+                            if (multiace::makerworld_is_profile_endpoint(
-+                                    current))
-+                                WebView::RunScript(
-+                                    m_makerworld_view,
-+                                    wxString::FromUTF8(
-+                                        multiace::
-+                                            makerworld_page_json_redirect_script()));
-+                        }
-+                        // Rev35: (re)install the green-button
-+                        // guard on every full load; the SPA
-+                        // poll below covers in-site moves to
-+                        // a model page. Model pages only.
-+                        multiace_makerworld_install_green_guard(
-+                            true);
-+                        // Rev36 fluid link: this load is the
-+                        // signed-in reload after the login
-+                        // window closed and a green-button
-+                        // request was waiting behind it.
-+                        // Relaunch it by itself, once, same
-+                        // model only (pure-core decision);
-+                        // stale / other model = plain hint,
-+                        // nothing grabbed. No request waiting
-+                        // (plain browsing sign-in) = untouched.
-+                        if (m_makerworld_resume_after_reload) {
-+                            m_makerworld_resume_after_reload =
-+                                false;
-+                            const std::string loaded_url =
-+                                m_makerworld_view
-+                                    ? m_makerworld_view
-+                                          ->GetCurrentURL()
-+                                          .ToUTF8()
-+                                          .data()
-+                                    : std::string();
-+                            const long long age_seconds =
-+                                (multiace_steady_ms() -
-+                                 m_makerworld_pending_at_ms) /
-+                                1000;
-+                            if (!m_makerworld_downloading &&
-+                                multiace::
-+                                    makerworld_pending_retrieve_resume(
-+                                        m_makerworld_pending_url,
-+                                        loaded_url, age_seconds,
-+                                        m_makerworld_pending_resumed)) {
-+                                m_makerworld_pending_url.clear();
-+                                m_makerworld_pending_resumed =
-+                                    true;
-+                                multiace_makerworld_set_status(
-+                                    multiace::
-+                                        makerworld_resume_after_login_message());
-+                                CallAfter([this]() {
-+                                    if (!m_makerworld_downloading)
-+                                        multiace_makerworld_retrieve(
-+                                            true);
-+                                });
-+                            } else {
-+                                m_makerworld_pending_url.clear();
-+                                multiace_makerworld_set_status(
-+                                    multiace::
-+                                        makerworld_popup_closed_message(
-+                                            true));
-+                            }
-+                        }
-+                        // Rev31: ask the loaded page what it
-+                        // really is (maintenance / blocked /
-+                        // login wall) so a dead site is said
-+                        // plainly; once per document+URL, and
-+                        // never while a download owns the view.
-+                        if (!m_makerworld_downloading &&
-+                            m_makerworld_view != nullptr) {
-+                            const std::string current_url =
-+                                m_makerworld_view->GetCurrentURL()
-+                                    .ToUTF8()
-+                                    .data();
-+                            if (multiace::makerworld_navigation(
-+                                    current_url) ==
-+                                multiace::MakerWorldNav::AllowPage)
-+                                WebView::RunScript(
-+                                    m_makerworld_view,
-+                                    wxString::FromUTF8(
-+                                        multiace::
-+                                            makerworld_page_health_script()));
-+                        }
-+                        // Rev33: first page up = show the
-+                        // native retrieve button hint once,
-+                        // instead of clearing to silence.
-+                        if (m_makerworld_nav_status &&
-+                            !m_makerworld_downloading &&
-+                            !m_makerworld_hint_shown) {
-+                            m_makerworld_hint_shown = true;
-+                            m_makerworld_nav_status = false;
-+                            multiace_makerworld_set_status(
-+                                multiace::
-+                                    makerworld_retrieve_hint());
-+                        }
-+                        // Clear only our own navigation status;
-+                        // download messages are never touched.
-+                        if (m_makerworld_nav_status &&
-+                            !m_makerworld_downloading) {
-+                            m_makerworld_nav_status = false;
-+                            multiace_makerworld_set_status("");
-+                        }
-+                        evt.Skip();
-+                    });
-+                m_makerworld_view->Bind(
-+                    wxEVT_WEBVIEW_TITLE_CHANGED,
-+                    [this](wxWebViewEvent& evt) {
-+                        multiace_makerworld_refresh_nav();
-+                        evt.Skip();
-+                    });
-+            }
-+            m_makerworld_page->Bind(wxEVT_WEBVIEW_ERROR,
-+                [this](wxWebViewEvent& evt) {
-+                    m_makerworld_history.cancel_pending();
-+                    m_makerworld_nav_status = false;
-+                    // Rev31: site possibly down, said plainly.
-+                    multiace_makerworld_set_status(
-+                        multiace::makerworld_site_unreachable_message());
-+                    multiace_makerworld_refresh_nav();
-+                    evt.Skip();
-+                });
-+            // Rev23: MakerWorld is a SPA, most in-site moves are
-+            // history.pushState and fire no navigation event, so
-+            // poll the current URL lightly while the page is on
-+            // screen (local calls only, no network) to feed our
-+            // history and keep the four buttons truthful.
-+            auto* nav_timer = new wxTimer(this, wxID_ANY);
-+            m_makerworld_nav_timer = nav_timer;
-+            // Rev27: bound by timer id, so this poll can never
-+            // be swallowed by (or swallow) the update-check
-+            // timer handler also bound on MainFrame.
-+            Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
-+                // Rev28: pulse the progress bar while the size
-+                // is still unknown (preparing / chunked
-+                // download); local widget call only.
-+                if (m_makerworld_downloading &&
-+                    m_makerworld_progress_indeterminate &&
-+                    m_makerworld_progress)
-+                    static_cast<wxGauge*>(m_makerworld_progress)
-+                        ->Pulse();
-+                if (m_makerworld_loaded) {
-+                    // Rev29: native download handler as soon as
-+                    // the WebView2 backend exists (retried on
-+                    // this poll until it sticks).
-+                    multiace_makerworld_install_native_download();
-+                    // Rev36: native sign-in popup handler,
-+                    // same retry-until-backend-exists poll.
-+                    multiace_makerworld_install_popup_handler();
-+                    // Rev30: ProcessFailed recovery for both
-+                    // views, each handler touching only its
-+                    // own tab (retried until backends exist).
-+                    multiace_install_recovery_handlers();
-+                    multiace_makerworld_refresh_nav();
-+                    // Rev35: SPA move onto a model page
-+                    // fires no LOADED event, so the poll
-+                    // installs the green-button guard when
-+                    // the shown URL changes (local check,
-+                    // script run only on a new model URL).
-+                    multiace_makerworld_install_green_guard();
-+                }
-+            }, nav_timer->GetId());
-+            nav_timer->Start(500);
-+            multiace_makerworld_refresh_nav();
-+        }
-+        home_sizer->Add(m_makerworld_page, 1, wxEXPAND);
-+        m_home_page->SetSizer(home_sizer);
-+        cloud_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-+            multiace_show_home_page(false);
-+        });
-+        makerworld_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-+            multiace_show_home_page(true);
-+        });
-+        multiace_show_home_page(false);
-         Bind(EVT_LOAD_URL, [this](wxCommandEvent &evt) {
-             wxString url = evt.GetString();
-             select_tab(MainFrame::tpHome);
-+            multiace_show_home_page(false);
-             m_webview->load_url(url);
-         });
--        m_tabpanel->AddPage(m_webview, "", "tab_home_active", "tab_home_active", false);
-+        m_tabpanel->AddPage(m_home_page, "", "tab_home_active", "tab_home_active", false);
-         m_param_panel = new ParamsPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBK_LEFT | wxTAB_TRAVERSAL);
-       
-     }
-@@ -1291,14 +3349,24 @@ void MainFrame::init_tabpanel() {
+@@ -1291,14 +2869,24 @@ void MainFrame::init_tabpanel() {
      m_monitor->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_monitor, _L("Device"), std::string("tab_monitor_active"), std::string("tab_monitor_active"), false);
  
@@ -2400,7 +1904,7 @@ index d8d4bd4..cf6d3de 100644
  
      if (wxGetApp().is_enable_multi_machine()) {
          m_multi_machine = new MultiMachinePage(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
-@@ -1311,6 +3379,127 @@ void MainFrame::init_tabpanel() {
+@@ -1311,6 +2899,126 @@ void MainFrame::init_tabpanel() {
      m_project->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_project, _L("Project"), std::string("tab_auxiliary_active"), std::string("tab_auxiliary_active"), false);
  
@@ -2441,8 +1945,7 @@ index d8d4bd4..cf6d3de 100644
 +            multiace_prompt_address();
 +        });
 +        // Rev30 isolation/recovery: this tab tracks its OWN load
-+        // state (events of this page only; the MakerWorld view
-+        // has its own handlers and state). LOADED on the stock
++        // state (events of this page only). LOADED on the stock
 +        // page = healthy, counters reset. ERROR = failed +
 +        // marked to reload, so the next activation (or the
 +        // health timer below, bounded) retries automatically
@@ -2481,8 +1984,8 @@ index d8d4bd4..cf6d3de 100644
 +                        "Recharger."));
 +                evt.Skip();
 +            });
-+        // Rev30 health timer, this tab only, bound by id like
-+        // the MakerWorld poll: installs the ProcessFailed
++        // Rev30 health timer, this tab only, bound by id:
++        // installs the ProcessFailed
 +        // recovery handler once the WebView2 backend exists,
 +        // bounds a stuck pending load (white page), and
 +        // auto-reloads a marked page while the tab is on
@@ -2528,7 +2031,7 @@ index d8d4bd4..cf6d3de 100644
      m_calibration = new CalibrationPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
      m_calibration->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_calibration, _L("Calibration"), std::string("tab_calibration_active"), std::string("tab_calibration_active"), false);
-@@ -1329,15 +3518,2046 @@ void MainFrame::init_tabpanel() {
+@@ -1329,15 +3037,226 @@ void MainFrame::init_tabpanel() {
      }
  }
  
@@ -2564,1772 +2067,6 @@ index d8d4bd4..cf6d3de 100644
 +    multiace_tab_activated(true);
 +}
 +
-+// SnapMultiACE rev21: Home switch bar (Snapmaker Cloud above,
-+// MakerWorld under it). The cloud page keeps its exact stock
-+// behaviour; MakerWorld loads lazily, once, on first opening.
-+void MainFrame::multiace_show_home_page(bool makerworld)
-+{
-+    if (m_webview == nullptr || m_makerworld_page == nullptr)
-+        return;
-+    m_webview->Show(!makerworld);
-+    m_makerworld_page->Show(makerworld);
-+    if (auto* button = dynamic_cast<wxButton*>(m_home_cloud_button))
-+        button->SetBackgroundColour(
-+            makerworld ? wxNullColour : wxColour(16, 185, 129));
-+    if (auto* button = dynamic_cast<wxButton*>(m_home_makerworld_button))
-+        button->SetBackgroundColour(
-+            makerworld ? wxColour(16, 185, 129) : wxNullColour);
-+    if (m_home_page)
-+        m_home_page->Layout();
-+    if (makerworld && !m_makerworld_loaded && m_makerworld_view) {
-+        m_makerworld_loaded = true;
-+        m_makerworld_nav_status = true;
-+        multiace_makerworld_set_status(
-+            multiace::makerworld_nav_message(
-+                multiace::MakerWorldNavAction::Home));
-+        m_makerworld_view->LoadURL(wxString::FromUTF8(
-+            m_makerworld_history.begin_home(
-+                multiace::makerworld_home_url(
-+                    wxGetApp().current_language_code_safe()
-+                        .ToUTF8().data()))));
-+    }
-+    // Rev30: the MakerWorld view recovers by itself after a
-+    // WebView2 process failure (marked while hidden): reload
-+    // the page it was on, or home, on next opening. Its state
-+    // never touches the MultiACE tab, and vice versa.
-+    if (makerworld && m_makerworld_needs_reload &&
-+        m_makerworld_view && !m_makerworld_downloading) {
-+        m_makerworld_needs_reload = false;
-+        m_makerworld_loaded = true;
-+        const std::string target = m_makerworld_history.current();
-+        m_makerworld_view->LoadURL(wxString::FromUTF8(
-+            target.empty()
-+                ? multiace::makerworld_home_url(
-+                      wxGetApp().current_language_code_safe()
-+                          .ToUTF8().data())
-+                : target));
-+    }
-+    if (makerworld)
-+        multiace_makerworld_refresh_nav();
-+}
-+
-+void MainFrame::multiace_makerworld_set_status(const std::string& text)
-+{
-+    if (auto* status = dynamic_cast<wxStaticText*>(m_makerworld_status)) {
-+        status->SetLabel(wxString::FromUTF8(text));
-+        if (m_makerworld_page)
-+            m_makerworld_page->Layout();
-+    }
-+}
-+
-+// SnapMultiACE rev35: install the green-button guard on
-+// the model page shown. The guard (pure core script)
-+// intercepts the click on "Ouvrir dans Bambu Studio" /
-+// "Open in Bambu Studio" before the site sees it and
-+// reports through the vetoed sentinel handled above;
-+// retrieve() then does the rev34 two clicks and the file
-+// opens converted on the Prepare plate. The rescue touch
-+// above the page calls retrieve() directly, unchanged.
-+// Installed on full load (force) and by the SPA poll when
-+// the shown URL becomes a new model page; the script
-+// itself is idempotent per document, and a failed run is
-+// retried by the poll because the URL is only remembered
-+// on success. Never while a download owns the view: the
-+// guard of the current document stays as installed.
-+void MainFrame::multiace_makerworld_install_green_guard(
-+    bool force)
-+{
-+    if (m_makerworld_view == nullptr ||
-+        m_makerworld_downloading)
-+        return;
-+    const std::string current =
-+        m_makerworld_view->GetCurrentURL().ToUTF8().data();
-+    if (!multiace::makerworld_is_model_page(current))
-+        return;
-+    if (!force && current == m_makerworld_green_guard_url)
-+        return;
-+    if (WebView::RunScript(
-+            m_makerworld_view,
-+            wxString::FromUTF8(
-+                multiace::
-+                    makerworld_green_button_guard_script())))
-+        m_makerworld_green_guard_url = current;
-+}
-+
-+// SnapMultiACE rev33: no navigation buttons above the
-+// MakerWorld page anymore (Retour / Avancer / Recharger /
-+// Accueil removed, navigation is the site's own). The light
-+// current-URL poll (navigation events + 500 ms timer, local
-+// calls only) still feeds our SPA history, so recovery
-+// after a WebView2 process failure reloads the page the
-+// user was on, and the retrieve button below acts on the
-+// URL actually shown, never a stale one.
-+void MainFrame::multiace_makerworld_refresh_nav(bool final_load)
-+{
-+    if (m_makerworld_view) {
-+        const std::string current =
-+            m_makerworld_view->GetCurrentURL().ToUTF8().data();
-+        if (final_load)
-+            m_makerworld_history.observe_loaded(current);
-+        else
-+            m_makerworld_history.observe(current);
-+    }
-+}
-+
-+// Rev33 native retrieve button: ask the model page itself
-+// to start its own download (script in the pure core clicks
-+// the site's download control in the page session; cookies
-+// never read by us, no unofficial API, no endpoint guessed).
-+// The rev29 native handler / rev22 interception then
-+// retrieve the file and open it converted on the plate,
-+// creator settings kept. Only on a model page, so a stray
-+// control on home/search can never grab the wrong model.
-+// Nothing started within the watchdog = said plainly
-+// (profile choice waiting, login asked, site down), never
-+// a silent wait. A download that does start increments the
-+// generation, which disarms this watchdog.
-+void MainFrame::multiace_makerworld_retrieve(
-+    bool resumed_after_login)
-+{
-+    if (m_makerworld_view == nullptr) {
-+        multiace_makerworld_set_status(
-+            "Page MakerWorld indisponible sur cet "
-+            "ordinateur : télécharge le .3mf toi-même puis "
-+            "glisse-le dans SnapMultiACE.");
-+        return;
-+    }
-+    if (m_makerworld_downloading) {
-+        multiace_makerworld_set_status(
-+            "Un téléchargement MakerWorld est déjà en cours : "
-+            "attends sa fin ou clique Annuler le "
-+            "téléchargement.");
-+        return;
-+    }
-+    multiace_makerworld_refresh_nav();
-+    const std::string current =
-+        m_makerworld_view->GetCurrentURL().ToUTF8().data();
-+    if (!multiace::makerworld_is_model_page(current)) {
-+        multiace_makerworld_set_status(
-+            multiace::makerworld_retrieve_not_model_message());
-+        return;
-+    }
-+    // Rev36 fluid link: remember this user request (green
-+    // button or rescue touch). If the site answers with
-+    // the sign-in window instead of the file, closing that
-+    // window reloads the page signed in and this exact
-+    // request relaunches by itself, once. The relaunched
-+    // call passes resumed_after_login and never re-arms
-+    // the memory, so a second sign-in demand cannot loop.
-+    if (!resumed_after_login) {
-+        m_makerworld_pending_url = current;
-+        m_makerworld_pending_at_ms = multiace_steady_ms();
-+        m_makerworld_pending_resumed = false;
-+        m_makerworld_resume_after_reload = false;
-+    }
-+    multiace_makerworld_set_status(
-+        resumed_after_login
-+            ? multiace::makerworld_resume_after_login_message()
-+            : "Récupération du modèle MakerWorld… le fichier "
-+              "s'ouvrira converti pour la U1 sur le plateau.");
-+    const int generation = m_makerworld_generation;
-+    if (!WebView::RunScript(
-+            m_makerworld_view,
-+            wxString::FromUTF8(
-+                multiace::makerworld_native_retrieve_script()))) {
-+        multiace_makerworld_set_status(
-+            multiace::makerworld_retrieve_no_start_message());
-+        return;
-+    }
-+    wxWeakRef<MainFrame> weak(this);
-+    std::thread([weak, generation]() {
-+        std::this_thread::sleep_for(std::chrono::seconds(
-+            multiace::kMakerWorldPageWatchdogSeconds));
-+        wxTheApp->CallAfter([weak, generation]() {
-+            MainFrame* frame = weak.get();
-+            if (frame == nullptr ||
-+                frame->m_makerworld_generation != generation ||
-+                frame->m_makerworld_downloading ||
-+                // Login window open: the user is signing
-+                // in, the remembered request resumes when
-+                // it closes; no "not started" alarm here.
-+                frame->m_makerworld_popup_dialog != nullptr)
-+                return;
-+            frame->multiace_makerworld_set_status(
-+                multiace::
-+                    makerworld_retrieve_no_start_message());
-+        });
-+    }).detach();
-+}
-+
-+// SnapMultiACE rev22: a public model download started by the real
-+// MakerWorld page (A400M stayed on a static "downloading"
-+// message in rev21). Two shapes, both started by the page:
-+//  - profile endpoint "/instance/<id>/f3mf": it answers JSON
-+//    {"name","url"} and may need the page session, so the page
-+//    itself asks it (fetch in its own browser session, cookies
-+//    never read by us) and navigates to the signed file URL,
-+//    which is then intercepted like any file download. If the
-+//    site refuses, the page navigates to a sentinel error URL
-+//    that we intercept and turn into a visible message.
-+//  - signed .3mf/.stl file URL: fetched here without cookies and
-+//    without the global account/device headers, TLS verified,
-+//    size bounded, with visible progress, a cancel button and a
-+//    stall watchdog (no byte for 45 s = stopped and said, never
-+//    an endless silent wait). A JSON answer is followed once to
-+//    its signed URL. The answer is classified before anything is
-+//    saved, so a login wall is reported clearly and never written
-+//    as a broken .3mf. A real 3MF is saved in the download folder
-+//    (never overwriting) and opened with Plater::load_project:
-+//    the rev25 converter turns a Bambu/MakerWorld project into a
-+//    Snapmaker U1 project, filaments and settings kept as they
-+//    are, summary shown, no MultiACE Sync proposed,
-+//    and the Prepare tab is shown. An STL opens as geometry.
-+namespace {
-+std::shared_ptr<std::atomic<bool>> s_makerworld_cancel;
-+} // namespace
-+
-+void MainFrame::multiace_makerworld_set_downloading(bool downloading)
-+{
-+    // Rev36: the file is on its way, the remembered
-+    // green-button request is done; a later sign-in must
-+    // never relaunch a second download by itself.
-+    if (downloading) {
-+        m_makerworld_pending_url.clear();
-+        m_makerworld_resume_after_reload = false;
-+    }
-+    const bool was_downloading = m_makerworld_downloading;
-+    m_makerworld_downloading = downloading;
-+    if (downloading && !was_downloading) {
-+        // Rev30: first progress of a new download shows at
-+        // once (throttle reset). Starting a download touches
-+        // nothing in the MultiACE tab: isolation.
-+        m_makerworld_progress_last_percent = -2;
-+        m_makerworld_progress_last_label.clear();
-+        m_makerworld_progress_last_ms = 0;
-+    }
-+    if (!downloading && was_downloading) {
-+        // Rev30: a finished download (opened, cancelled,
-+        // refused, stalled) may have blanked the hidden
-+        // MultiACE view (conversion froze the UI, renderer
-+        // died). Only MARK it to reload: nothing is loaded
-+        // while hidden, the next activation or the health
-+        // timer reloads it automatically. No restart needed.
-+        multiace_mark_needs_reload(
-+            "makerworld download finished");
-+        // Rev30: if the MakerWorld view itself died during
-+        // the download, reload it now that no download owns
-+        // it (only when it is the page on screen).
-+        if (m_makerworld_needs_reload && m_makerworld_page &&
-+            m_makerworld_page->IsShownOnScreen()) {
-+            wxWeakRef<MainFrame> weak(this);
-+            CallAfter([weak]() {
-+                if (MainFrame* frame = weak.get())
-+                    if (frame->m_makerworld_needs_reload &&
-+                        !frame->m_makerworld_downloading)
-+                        frame->multiace_show_home_page(true);
-+            });
-+        }
-+    }
-+    if (!downloading) {
-+        // Rev28: operation over (done, cancelled, refused,
-+        // stalled): bar and cancel button go away together.
-+        // While downloading, set_progress owns their state,
-+        // so the conversion phase can hide Cancel (it cannot
-+        // be interrupted) without hiding the bar.
-+        m_makerworld_progress_indeterminate = false;
-+        if (m_makerworld_progress)
-+            m_makerworld_progress->Hide();
-+        if (m_makerworld_cancel_button)
-+            m_makerworld_cancel_button->Hide();
-+        if (m_makerworld_page)
-+            m_makerworld_page->Layout();
-+    }
-+    // Rev23: navigation buttons follow the awaiting-file gate.
-+    multiace_makerworld_refresh_nav();
-+}
-+
-+// Rev28: draw one progress state decided by the pure core
-+// (makerworld_progress): bar visible for the whole operation,
-+// real percent + Mo while bytes arrive, pulse while the size
-+// is unknown, full bar + conversion label while the project
-+// is converted/opened, Cancel only while it can still stop
-+// something. The label is the status line, kept in sync.
-+void MainFrame::multiace_makerworld_set_progress(
-+    const multiace::MakerWorldProgress& progress)
-+{
-+    // Rev30 throttle: native BytesReceivedChanged can fire many
-+    // times a second; repainting/layouting on each one starves
-+    // the other web views (white MultiACE tab). Same percent
-+    // inside 250 ms is skipped; percent changes and 100 %
-+    // always show (pure decision, tested).
-+    const long long now_ms = multiace_steady_ms();
-+    if (!multiace::makerworld_progress_should_show(
-+            m_makerworld_progress_last_percent,
-+            m_makerworld_progress_last_label,
-+            m_makerworld_progress_last_ms, progress, now_ms))
-+        return;
-+    m_makerworld_progress_last_percent = progress.percent;
-+    m_makerworld_progress_last_label = progress.label;
-+    m_makerworld_progress_last_ms = now_ms;
-+    m_makerworld_progress_indeterminate = progress.indeterminate;
-+    if (auto* gauge =
-+            dynamic_cast<wxGauge*>(m_makerworld_progress)) {
-+        gauge->Show(progress.visible);
-+        if (progress.percent >= 0)
-+            gauge->SetValue(progress.percent);
-+        else if (progress.visible)
-+            gauge->Pulse();
-+    }
-+    if (m_makerworld_cancel_button)
-+        m_makerworld_cancel_button->Show(
-+            progress.cancellable && m_makerworld_downloading);
-+    if (!progress.label.empty())
-+        multiace_makerworld_set_status(progress.label);
-+    if (m_makerworld_page)
-+        m_makerworld_page->Layout();
-+}
-+
-+void MainFrame::multiace_makerworld_cancel()
-+{
-+    if (!m_makerworld_downloading)
-+        return;
-+#ifdef _WIN32
-+    // Rev29: native WebView2 download in flight: cancel the
-+    // operation itself; its interrupted state finishes the
-+    // operation with a clear message.
-+    if (m_makerworld_native_operation != nullptr) {
-+        static_cast<ICoreWebView2DownloadOperation*>(
-+            m_makerworld_native_operation)
-+            ->Cancel();
-+        multiace_makerworld_set_status(
-+            "Annulation du téléchargement MakerWorld…");
-+        return;
-+    }
-+#endif
-+    if (m_makerworld_awaiting_file) {
-+        m_makerworld_awaiting_file = false;
-+        m_makerworld_fallback_navigating = false;
-+        m_makerworld_profile_url.clear();
-+        ++m_makerworld_generation;
-+        multiace_makerworld_set_downloading(false);
-+        multiace_makerworld_set_status(
-+            multiace::makerworld_download_message(
-+                multiace::MakerWorldDownload::Cancelled, 0));
-+        return;
-+    }
-+    if (s_makerworld_cancel)
-+        s_makerworld_cancel->store(true);
-+    multiace_makerworld_set_status(
-+        "Annulation du téléchargement MakerWorld…");
-+}
-+
-+void MainFrame::multiace_makerworld_page_error(const std::string& detail)
-+{
-+    // Rev26: a page fetch that timed out or failed on the
-+    // network/CORS side gets ONE fallback: plain navigation to
-+    // the profile endpoint in the web view (site session and
-+    // redirects, signed file navigation intercepted as usual).
-+    // A login refusal never falls back.
-+    if (!m_makerworld_fallback_tried &&
-+        multiace::makerworld_page_fetch_fallback(detail) &&
-+        multiace_makerworld_fallback_navigation())
-+        return;
-+    ++m_makerworld_generation; // any late answer is ignored
-+    m_makerworld_awaiting_file = false;
-+    m_makerworld_fallback_navigating = false;
-+    m_makerworld_profile_url.clear();
-+    multiace_makerworld_set_downloading(false);
-+    const std::string message =
-+        multiace::makerworld_page_fetch_message(detail);
-+    multiace_makerworld_set_status(message);
-+    wxMessageBox(wxString::FromUTF8(message),
-+                 wxString::FromUTF8("MakerWorld"),
-+                 wxOK | wxICON_INFORMATION, this);
-+}
-+
-+// Rev26 fallback navigation signée: navigate the web view
-+// itself to the profile endpoint, exactly like the site's own
-+// download button would. The endpoint navigation is allowed
-+// through once (see the navigating handler); the signed file
-+// navigation after its redirect is intercepted and fetched as
-+// usual. Bounded by a watchdog: no signed file in time = clear
-+// timeout message, never a static wait. Tried at most once per
-+// download, so it cannot loop.
-+bool MainFrame::multiace_makerworld_fallback_navigation()
-+{
-+    if (m_makerworld_view == nullptr ||
-+        m_makerworld_profile_url.empty() ||
-+        m_makerworld_fallback_tried)
-+        return false;
-+    m_makerworld_fallback_tried = true;
-+    m_makerworld_fallback_navigating = true;
-+    m_makerworld_awaiting_file = true;
-+    const int generation = ++m_makerworld_generation;
-+    multiace_makerworld_set_downloading(true);
-+    multiace_makerworld_set_progress(multiace::makerworld_progress(
-+        multiace::MakerWorldProgressPhase::Preparing));
-+    multiace_makerworld_set_status(
-+        "MakerWorld ne répond pas par la page : nouvel essai "
-+        "par navigation directe du site…");
-+    wxWeakRef<MainFrame> weak(this);
-+    std::thread([weak, generation]() {
-+        std::this_thread::sleep_for(std::chrono::seconds(
-+            multiace::kMakerWorldPageWatchdogSeconds));
-+        wxTheApp->CallAfter([weak, generation]() {
-+            MainFrame* frame = weak.get();
-+            if (frame == nullptr ||
-+                frame->m_makerworld_generation != generation ||
-+                !frame->m_makerworld_downloading ||
-+                !frame->m_makerworld_awaiting_file)
-+                return;
-+            frame->multiace_makerworld_page_error(
-+                "timeout-navigation");
-+        });
-+    }).detach();
-+    m_makerworld_view->LoadURL(
-+        wxString::FromUTF8(m_makerworld_profile_url));
-+    return true;
-+}
-+
-+
-+// Rev29, other track for "download buttons do nothing": a
-+// MakerWorld download button does not necessarily navigate.
-+// The site can fetch the file itself and hand it to the
-+// browser as a blob / Content-Disposition download, which
-+// fires NO wxWebView navigation event: every navigation-based
-+// interception (rev21-rev28) then sees nothing at all. The
-+// native WebView2 DownloadStarting handler sees every
-+// download the page starts. A model file is downloaded by
-+// WebView2 itself into the user's download folder (page
-+// session, signed URL and blob all work; cookies are still
-+// never read by us), with the rev28 progress bar, then opened
-+// converted exactly like the intercepted path. Anything else
-+// is cancelled and said, never silently saved elsewhere.
-+// Windows only; other platforms keep the navigation layers.
-+void MainFrame::multiace_makerworld_install_native_download()
-+{
-+#ifdef _WIN32
-+    if (m_makerworld_native_handler || m_makerworld_view == nullptr)
-+        return;
-+    auto* webview2 = static_cast<ICoreWebView2*>(
-+        m_makerworld_view->GetNativeBackend());
-+    if (webview2 == nullptr)
-+        return; // backend not ready yet: retried on the poll
-+    ICoreWebView2_4* webview2_4 = nullptr;
-+    if (FAILED(webview2->QueryInterface(
-+            IID_PPV_ARGS(&webview2_4))) ||
-+        webview2_4 == nullptr)
-+        return;
-+    wxWeakRef<MainFrame> weak(this);
-+    EventRegistrationToken token{};
-+    const HRESULT hr = webview2_4->add_DownloadStarting(
-+        Microsoft::WRL::Callback<
-+            ICoreWebView2DownloadStartingEventHandler>(
-+            [weak](ICoreWebView2* sender,
-+                   ICoreWebView2DownloadStartingEventArgs* args)
-+                -> HRESULT {
-+                MainFrame* frame = weak.get();
-+                if (frame == nullptr || args == nullptr)
-+                    return S_OK;
-+                // Rev30 isolation: only the MakerWorld view's
-+                // own downloads are decided here. A download
-+                // from any other view (MultiACE, Device, Cloud)
-+                // is left completely alone: no state changed,
-+                // nothing cancelled, nothing marked.
-+                if (frame->m_makerworld_view == nullptr ||
-+                    sender != static_cast<ICoreWebView2*>(
-+                        frame->m_makerworld_view
-+                            ->GetNativeBackend())) {
-+                    BOOST_LOG_TRIVIAL(info)
-+                        << "SnapMultiACE rev30: download from "
-+                           "another web view ignored by the "
-+                           "MakerWorld handler";
-+                    return S_OK;
-+                }
-+                ICoreWebView2DownloadOperation* operation =
-+                    nullptr;
-+                if (FAILED(args->get_DownloadOperation(
-+                        &operation)) ||
-+                    operation == nullptr)
-+                    return S_OK;
-+                auto wide_to_utf8 = [](LPWSTR wide) {
-+                    std::string out;
-+                    if (wide != nullptr) {
-+                        out = wxString(wide).ToUTF8().data();
-+                        CoTaskMemFree(wide);
-+                    }
-+                    return out;
-+                };
-+                LPWSTR wide = nullptr;
-+                operation->get_Uri(&wide);
-+                const std::string uri = wide_to_utf8(wide);
-+                wide = nullptr;
-+                args->get_ResultFilePath(&wide);
-+                const std::string suggested_path =
-+                    wide_to_utf8(wide);
-+                wide = nullptr;
-+                operation->get_ContentDisposition(&wide);
-+                const std::string disposition =
-+                    wide_to_utf8(wide);
-+                std::string suggested = suggested_path;
-+                const size_t slash =
-+                    suggested.find_last_of("/\\");
-+                if (slash != std::string::npos)
-+                    suggested = suggested.substr(slash + 1);
-+                BOOST_LOG_TRIVIAL(info)
-+                    << "SnapMultiACE rev29: MakerWorld native "
-+                       "download starting, suggested="
-+                    << suggested;
-+                // Profile endpoint answering JSON natively:
-+                // not a file yet, route it through the page
-+                // fetch that reads the signed URL instead.
-+                if (multiace::makerworld_is_profile_endpoint(uri) &&
-+                    !multiace::makerworld_path_ends_with_ci(
-+                        suggested, ".3mf") &&
-+                    !multiace::makerworld_path_ends_with_ci(
-+                        suggested, ".stl")) {
-+                    args->put_Cancel(TRUE);
-+                    args->put_Handled(TRUE);
-+                    operation->Release();
-+                    if (!frame->m_makerworld_downloading)
-+                        frame->multiace_makerworld_download(uri);
-+                    return S_OK;
-+                }
-+                if (multiace::makerworld_native_download(
-+                        uri, suggested) !=
-+                    multiace::MakerWorldNativeDownload::Model) {
-+                    args->put_Cancel(TRUE);
-+                    args->put_Handled(TRUE);
-+                    operation->Release();
-+                    frame->multiace_makerworld_set_status(
-+                        "Ce téléchargement MakerWorld n'est pas "
-+                        "un fichier modèle (.3mf/.stl) : il a été "
-+                        "refusé, rien n'a été enregistré.");
-+                    return S_OK;
-+                }
-+                if (frame->m_makerworld_downloading &&
-+                    !frame->m_makerworld_awaiting_file &&
-+                    frame->m_makerworld_native_operation ==
-+                        nullptr) {
-+                    // The intercepted path is already fetching
-+                    // this file: never download it twice.
-+                    args->put_Cancel(TRUE);
-+                    args->put_Handled(TRUE);
-+                    operation->Release();
-+                    return S_OK;
-+                }
-+                std::string filename =
-+                    multiace::makerworld_download_filename(
-+                        uri, disposition, suggested);
-+                if (filename.empty())
-+                    filename = "makerworld.3mf";
-+                boost::filesystem::path dir = into_path(
-+                    wxString::FromUTF8(
-+                        wxGetApp().app_config->get(
-+                            "download_path")));
-+                if (dir.empty())
-+                    dir = into_path(
-+                        wxStandardPaths::Get().GetUserDir(
-+                            wxStandardPaths::Dir_Downloads));
-+                boost::system::error_code ec;
-+                boost::filesystem::create_directories(dir, ec);
-+                std::vector<std::string> existing;
-+                for (boost::filesystem::directory_iterator
-+                         it(dir, ec),
-+                     end;
-+                     !ec && it != end; it.increment(ec))
-+                    existing.push_back(into_u8(
-+                        from_path(it->path().filename())));
-+                const std::string unique =
-+                    multiace::makerworld_unique_filename(
-+                        filename, existing);
-+                const boost::filesystem::path target =
-+                    dir / into_path(wxString::FromUTF8(unique));
-+                args->put_ResultFilePath(
-+                    target.wstring().c_str());
-+                args->put_Handled(TRUE);
-+                frame->m_makerworld_awaiting_file = false;
-+                frame->m_makerworld_fallback_navigating = false;
-+                frame->m_makerworld_profile_url.clear();
-+                ++frame->m_makerworld_generation;
-+                frame->m_makerworld_native_operation = operation;
-+                frame->m_makerworld_native_path =
-+                    into_u8(from_path(target));
-+                frame->m_makerworld_native_stl =
-+                    multiace::makerworld_native_is_stl(
-+                        uri, filename);
-+                frame->multiace_makerworld_set_downloading(true);
-+                frame->multiace_makerworld_set_progress(
-+                    multiace::makerworld_progress(
-+                        multiace::MakerWorldProgressPhase::
-+                            Downloading,
-+                        0, 0));
-+                frame->multiace_makerworld_set_status(
-+                    "Téléchargement du modèle MakerWorld… " +
-+                    unique);
-+                EventRegistrationToken progress_token{};
-+                operation->add_BytesReceivedChanged(
-+                    Microsoft::WRL::Callback<
-+                        ICoreWebView2BytesReceivedChangedEventHandler>(
-+                        [weak](
-+                            ICoreWebView2DownloadOperation* sender,
-+                            IUnknown*) -> HRESULT {
-+                            MainFrame* frame = weak.get();
-+                            if (frame == nullptr ||
-+                                sender == nullptr ||
-+                                frame
-+                                        ->m_makerworld_native_operation !=
-+                                    sender)
-+                                return S_OK;
-+                            INT64 received = 0, total = 0;
-+                            sender->get_BytesReceived(&received);
-+                            sender->get_TotalBytesToReceive(
-+                                &total);
-+                            if (total >
-+                                static_cast<INT64>(
-+                                    multiace::
-+                                        kMakerWorldMaxBytes)) {
-+                                sender->Cancel();
-+                                return S_OK;
-+                            }
-+                            frame->multiace_makerworld_set_progress(
-+                                multiace::makerworld_progress(
-+                                    multiace::
-+                                        MakerWorldProgressPhase::
-+                                            Downloading,
-+                                    received > 0
-+                                        ? static_cast<size_t>(
-+                                              received)
-+                                        : 0,
-+                                    total > 0
-+                                        ? static_cast<size_t>(
-+                                              total)
-+                                        : 0));
-+                            return S_OK;
-+                        })
-+                        .Get(),
-+                    &progress_token);
-+                EventRegistrationToken state_token{};
-+                operation->add_StateChanged(
-+                    Microsoft::WRL::Callback<
-+                        ICoreWebView2StateChangedEventHandler>(
-+                        [weak](
-+                            ICoreWebView2DownloadOperation* sender,
-+                            IUnknown*) -> HRESULT {
-+                            MainFrame* frame = weak.get();
-+                            if (frame == nullptr ||
-+                                sender == nullptr ||
-+                                frame
-+                                        ->m_makerworld_native_operation !=
-+                                    sender)
-+                                return S_OK;
-+                            COREWEBVIEW2_DOWNLOAD_STATE state{};
-+                            if (FAILED(sender->get_State(&state)))
-+                                return S_OK;
-+                            if (state ==
-+                                COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED)
-+                                frame
-+                                    ->multiace_makerworld_native_finished(
-+                                        true);
-+                            else if (
-+                                state ==
-+                                COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED)
-+                                frame
-+                                    ->multiace_makerworld_native_finished(
-+                                        false);
-+                            return S_OK;
-+                        })
-+                        .Get(),
-+                    &state_token);
-+                return S_OK;
-+            })
-+            .Get(),
-+        &token);
-+    webview2_4->Release();
-+    if (SUCCEEDED(hr)) {
-+        m_makerworld_native_handler = true;
-+        BOOST_LOG_TRIVIAL(info)
-+            << "SnapMultiACE rev29: MakerWorld native download "
-+               "handler installed";
-+    }
-+#endif
-+}
-+
-+// Rev29: native download ended. Completed = the real file is
-+// in the download folder: verified (size, zip magic for a
-+// 3MF), then opened converted with the rev28 bar, Prepare
-+// shown, exactly like the intercepted path. Interrupted /
-+// invalid = partial file removed, clear message, bar gone.
-+void MainFrame::multiace_makerworld_native_finished(bool ok)
-+{
-+    const std::string path = m_makerworld_native_path;
-+    const bool stl = m_makerworld_native_stl;
-+#ifdef _WIN32
-+    if (m_makerworld_native_operation != nullptr)
-+        static_cast<ICoreWebView2DownloadOperation*>(
-+            m_makerworld_native_operation)
-+            ->Release();
-+#endif
-+    m_makerworld_native_operation = nullptr;
-+    m_makerworld_native_path.clear();
-+    m_makerworld_native_stl = false;
-+    if (path.empty()) {
-+        multiace_makerworld_set_downloading(false);
-+        return;
-+    }
-+    const boost::filesystem::path target =
-+        into_path(wxString::FromUTF8(path));
-+    const std::string unique =
-+        into_u8(from_path(target.filename()));
-+    boost::system::error_code ec;
-+    const auto size = boost::filesystem::file_size(target, ec);
-+    bool valid = ok && !ec && size > 0 &&
-+                 size <= multiace::kMakerWorldMaxBytes;
-+    if (valid && !stl) {
-+        char magic[4] = {0, 0, 0, 0};
-+        boost::filesystem::ifstream in(
-+            target, std::ios::in | std::ios::binary);
-+        in.read(magic, 4);
-+        valid = in.gcount() == 4 && magic[0] == 'P' &&
-+                magic[1] == 'K' && magic[2] == 3 && magic[3] == 4;
-+    }
-+    if (!valid) {
-+        boost::filesystem::remove(target, ec);
-+        multiace_makerworld_set_downloading(false);
-+        const std::string message =
-+            ok ? multiace::makerworld_download_message(
-+                     size > multiace::kMakerWorldMaxBytes
-+                         ? multiace::MakerWorldDownload::TooLarge
-+                         : multiace::MakerWorldDownload::NotModel,
-+                     0)
-+               : multiace::makerworld_download_message(
-+                     multiace::MakerWorldDownload::Cancelled, 0);
-+        multiace_makerworld_set_status(message);
-+        wxMessageBox(wxString::FromUTF8(message),
-+                     wxString::FromUTF8("MakerWorld"),
-+                     wxOK | wxICON_INFORMATION, this);
-+        return;
-+    }
-+    multiace_makerworld_set_progress(multiace::makerworld_progress(
-+        multiace::MakerWorldProgressPhase::Converting,
-+        static_cast<size_t>(size), static_cast<size_t>(size)));
-+    multiace_makerworld_set_status(
-+        "Modèle enregistré : " + unique +
-+        " — conversion pour la U1 et ouverture sur le plateau…");
-+    if (m_makerworld_page) {
-+        m_makerworld_page->Layout();
-+        m_makerworld_page->Refresh();
-+        m_makerworld_page->Update();
-+    }
-+    BOOST_LOG_TRIVIAL(info)
-+        << "SnapMultiACE rev29: MakerWorld native download saved "
-+           "as "
-+        << unique;
-+    if (m_plater == nullptr) {
-+        multiace_makerworld_set_downloading(false);
-+        multiace_makerworld_set_status("Modèle enregistré : " +
-+                                       unique +
-+                                       " (dossier de "
-+                                       "téléchargement).");
-+        return;
-+    }
-+    if (!stl) {
-+        if (wxGetApp().can_load_project()) {
-+            m_plater->load_project(from_path(target));
-+            select_tab(MainFrame::tp3DEditor);
-+            multiace_makerworld_set_downloading(false);
-+            multiace_makerworld_set_status(
-+                "Modèle ouvert converti pour la U1, sur le "
-+                "plateau : " +
-+                unique);
-+        } else {
-+            multiace_makerworld_set_downloading(false);
-+            const std::string message =
-+                "Modèle enregistré : " + unique +
-+                ", mais un projet est en cours : ouvre-le "
-+                "depuis le dossier de téléchargement quand tu "
-+                "es prêt, il sera converti pour la U1.";
-+            multiace_makerworld_set_status(message);
-+            wxMessageBox(wxString::FromUTF8(message),
-+                         wxString::FromUTF8("MakerWorld"),
-+                         wxOK | wxICON_INFORMATION, this);
-+        }
-+    } else {
-+        wxString wx_target = from_path(target);
-+        if (m_plater->load_files(wxArrayString(1, &wx_target))) {
-+            select_tab(MainFrame::tp3DEditor);
-+            multiace_makerworld_set_downloading(false);
-+            multiace_makerworld_set_status(
-+                "Modèle ouvert sur le plateau : " + unique);
-+        } else {
-+            multiace_makerworld_set_downloading(false);
-+            multiace_makerworld_set_status(
-+                "Modèle enregistré : " + unique +
-+                ", mais il n'a pas pu être ouvert.");
-+        }
-+    }
-+}
-+
-+// Rev36: real sign-in popup window. The dialog hosts a
-+// plain wxWebView (same browser profile/session as the
-+// MakerWorld page, no Snapmaker script bridge, we never
-+// see the password: the form is the site's own). The
-+// model page stays untouched underneath; closing a
-+// popup that showed a login page reloads the model page
-+// so it comes back signed in, green button ready.
-+wxWebView* MainFrame::multiace_makerworld_create_popup(
-+    const std::string& url)
-+{
-+    if (m_makerworld_popup_dialog != nullptr) {
-+        wxWindow* old = m_makerworld_popup_dialog;
-+        m_makerworld_popup_dialog = nullptr;
-+        m_makerworld_popup_view = nullptr;
-+        m_makerworld_popup_login_seen = false;
-+        old->Close();
-+    }
-+    const bool login = multiace::makerworld_is_blank_url(url) ||
-+                       multiace::makerworld_is_login_url(url);
-+    auto* dialog = new wxDialog(
-+        this, wxID_ANY,
-+        wxString::FromUTF8(login ? "Connexion MakerWorld"
-+                                 : "MakerWorld"),
-+        wxDefaultPosition,
-+        wxSize(FromDIP(920), FromDIP(720)),
-+        wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER);
-+    auto* sizer = new wxBoxSizer(wxVERTICAL);
-+    auto* bar = new wxBoxSizer(wxHORIZONTAL);
-+    auto* hint = new wxStaticText(
-+        dialog, wxID_ANY,
-+        wxString::FromUTF8(
-+            login ? "Page officielle MakerWorld / Bambu Lab : "
-+                    "SnapMultiACE ne voit pas ton mot de "
-+                    "passe. Quand tu es connecté, ferme "
-+                    "cette fenêtre : la page du modèle se "
-+                    "rechargera connectée."
-+                  : "Page MakerWorld dans une fenêtre "
-+                    "séparée : la page du modèle reste "
-+                    "dessous, inchangée."));
-+    hint->Wrap(FromDIP(760));
-+    bar->Add(hint, 1, wxALL | wxALIGN_CENTER_VERTICAL,
-+             FromDIP(8));
-+    auto* close_button = new wxButton(
-+        dialog, wxID_ANY, wxString::FromUTF8("Fermer"));
-+    bar->Add(close_button, 0, wxALL, FromDIP(8));
-+    sizer->Add(bar, 0, wxEXPAND);
-+    wxWebView* view = wxWebView::New();
-+    if (view == nullptr) {
-+        dialog->Destroy();
-+        return nullptr;
-+    }
-+    view->Create(dialog, wxID_ANY, "about:blank",
-+                 wxDefaultPosition, wxDefaultSize,
-+                 wxBORDER_NONE);
-+    sizer->Add(view, 1, wxEXPAND);
-+    dialog->SetSizer(sizer);
-+    m_makerworld_popup_dialog = dialog;
-+    m_makerworld_popup_view = view;
-+    m_makerworld_popup_login_seen = login;
-+    close_button->Bind(wxEVT_BUTTON,
-+                       [dialog](wxCommandEvent&) {
-+                           dialog->Close();
-+                       });
-+    // Popup navigation: trusted pages stay in the popup
-+    // (sign-in redirects included), a model file goes to
-+    // the same download path as the main page, another
-+    // site goes to the default browser, the rest is
-+    // refused. The main model page is never navigated.
-+    view->Bind(wxEVT_WEBVIEW_NAVIGATING,
-+               [this](wxWebViewEvent& evt) {
-+                   const std::string target =
-+                       evt.GetURL().ToUTF8().data();
-+                   if (multiace::makerworld_is_login_url(
-+                           target))
-+                       m_makerworld_popup_login_seen = true;
-+                   switch (multiace::makerworld_navigation(
-+                       target)) {
-+                   case multiace::MakerWorldNav::AllowPage:
-+                       break;
-+                   case multiace::MakerWorldNav::UpgradeHttps:
-+                       evt.Veto();
-+                       if (m_makerworld_popup_view)
-+                           m_makerworld_popup_view->LoadURL(
-+                               wxString::FromUTF8(
-+                                   "https://" +
-+                                   target.substr(7)));
-+                       break;
-+                   case multiace::MakerWorldNav::
-+                       InterceptDownload:
-+                       evt.Veto();
-+                       if (m_makerworld_native_operation ==
-+                           nullptr)
-+                           multiace_makerworld_download(
-+                               target);
-+                       break;
-+                   case multiace::MakerWorldNav::OpenExternal:
-+                       evt.Veto();
-+                       wxLaunchDefaultBrowser(
-+                           evt.GetURL(),
-+                           wxBROWSER_NEW_WINDOW);
-+                       break;
-+                   case multiace::MakerWorldNav::Unsupported:
-+                   case multiace::MakerWorldNav::Block:
-+                   default:
-+                       evt.Veto();
-+                       break;
-+                   }
-+               });
-+    // Nested popup from inside the login page: keep a
-+    // trusted page in this same popup window instead of
-+    // losing it (or blanking anything).
-+    view->Bind(wxEVT_WEBVIEW_NEWWINDOW,
-+               [this](wxWebViewEvent& evt) {
-+                   evt.Veto();
-+                   const std::string target =
-+                       evt.GetURL().ToUTF8().data();
-+                   if (multiace::makerworld_is_login_url(
-+                           target))
-+                       m_makerworld_popup_login_seen = true;
-+                   switch (multiace::makerworld_new_window(
-+                       target)) {
-+                   case multiace::MakerWorldNewWindow::Popup: {
-+                       const std::string fallback =
-+                           multiace::
-+                               makerworld_popup_fallback_url(
-+                                   target);
-+                       if (!fallback.empty() &&
-+                           m_makerworld_popup_view)
-+                           m_makerworld_popup_view->LoadURL(
-+                               wxString::FromUTF8(fallback));
-+                       break;
-+                   }
-+                   case multiace::MakerWorldNewWindow::
-+                       InterceptDownload:
-+                       if (m_makerworld_native_operation ==
-+                           nullptr)
-+                           multiace_makerworld_download(
-+                               target);
-+                       break;
-+                   case multiace::MakerWorldNewWindow::
-+                       OpenExternal:
-+                       wxLaunchDefaultBrowser(
-+                           evt.GetURL(),
-+                           wxBROWSER_NEW_WINDOW);
-+                       break;
-+                   case multiace::MakerWorldNewWindow::Refuse:
-+                   default:
-+                       break;
-+                   }
-+               });
-+    view->Bind(wxEVT_WEBVIEW_LOADED,
-+               [this](wxWebViewEvent& evt) {
-+                   if (m_makerworld_popup_view &&
-+                       multiace::makerworld_is_login_url(
-+                           m_makerworld_popup_view
-+                               ->GetCurrentURL()
-+                               .ToUTF8()
-+                               .data()))
-+                       m_makerworld_popup_login_seen = true;
-+                   evt.Skip();
-+               });
-+    dialog->Bind(
-+        wxEVT_CLOSE_WINDOW,
-+        [this, dialog](wxCloseEvent& evt) {
-+            const bool mine =
-+                m_makerworld_popup_dialog == dialog;
-+            const bool login_seen =
-+                mine && m_makerworld_popup_login_seen;
-+            if (mine) {
-+                m_makerworld_popup_dialog = nullptr;
-+                m_makerworld_popup_view = nullptr;
-+                m_makerworld_popup_login_seen = false;
-+            }
-+            evt.Skip(); // destroys the dialog
-+            if (login_seen) {
-+                CallAfter([this]() {
-+                    // Rev36 fluid link: a green-button
-+                    // request waiting behind the sign-in
-+                    // resumes by itself once the reloaded
-+                    // page is up (LOADED handler above,
-+                    // same model / fresh / once only).
-+                    const bool pending =
-+                        !m_makerworld_pending_url.empty() &&
-+                        !m_makerworld_pending_resumed;
-+                    if (m_makerworld_view &&
-+                        !m_makerworld_downloading) {
-+                        m_makerworld_green_guard_url.clear();
-+                        m_makerworld_resume_after_reload =
-+                            pending;
-+                        m_makerworld_view->Reload();
-+                    }
-+                    multiace_makerworld_set_status(
-+                        pending
-+                            ? multiace::
-+                                  makerworld_popup_closed_pending_message()
-+                            : multiace::
-+                                  makerworld_popup_closed_message(
-+                                      true));
-+                });
-+            }
-+        });
-+    dialog->CentreOnParent();
-+    dialog->Show();
-+    dialog->Raise();
-+    return view;
-+}
-+
-+// Rev36 fallback when the native popup handoff is not
-+// available (non-Windows, backend not ready yet): load
-+// the trusted address in our own popup dialog. A blank
-+// window.open cannot be loaded this way (only the site
-+// can navigate that popup, through the native handoff):
-+// said plainly, model page still displayed, never blank.
-+void MainFrame::multiace_makerworld_open_popup_fallback(
-+    const std::string& url)
-+{
-+    const std::string target =
-+        multiace::makerworld_popup_fallback_url(url);
-+    if (target.empty()) {
-+        multiace_makerworld_set_status(
-+            multiace::makerworld_popup_blank_message());
-+        return;
-+    }
-+    wxWebView* view = multiace_makerworld_create_popup(url);
-+    if (view == nullptr) {
-+        multiace_makerworld_set_status(
-+            multiace::makerworld_popup_blank_message());
-+        return;
-+    }
-+    view->LoadURL(wxString::FromUTF8(target));
-+    multiace_makerworld_set_status(
-+        multiace::makerworld_popup_message(
-+            url, !m_makerworld_pending_url.empty()));
-+}
-+
-+// Rev36, Windows: native WebView2 NewWindowRequested.
-+// wxWebView alone does nothing for a new window, and
-+// loading the popup address in the model page blanked
-+// it (login window.open starts on about:blank). Here a
-+// trusted popup is handed our real popup window with
-+// put_NewWindow: same environment/profile/session, and
-+// the opener relation the sign-in expects is kept, so
-+// the site can navigate its popup from blank to the
-+// login form and close it itself when done
-+// (WindowCloseRequested closes our dialog, which then
-+// reloads the model page signed in). Downloads /
-+// external / refused popups are left to the wx
-+// NEWWINDOW handler above; other views are left alone.
-+void MainFrame::multiace_makerworld_install_popup_handler()
-+{
-+#ifdef _WIN32
-+    if (m_makerworld_popup_handler ||
-+        m_makerworld_view == nullptr)
-+        return;
-+    auto* webview2 = static_cast<ICoreWebView2*>(
-+        m_makerworld_view->GetNativeBackend());
-+    if (webview2 == nullptr)
-+        return; // backend not ready yet: retried on the poll
-+    wxWeakRef<MainFrame> weak(this);
-+    EventRegistrationToken token{};
-+    const HRESULT hr = webview2->add_NewWindowRequested(
-+        Microsoft::WRL::Callback<
-+            ICoreWebView2NewWindowRequestedEventHandler>(
-+            [weak](ICoreWebView2* sender,
-+                   ICoreWebView2NewWindowRequestedEventArgs*
-+                       args) -> HRESULT {
-+                MainFrame* frame = weak.get();
-+                if (frame == nullptr || args == nullptr)
-+                    return S_OK;
-+                if (frame->m_makerworld_view == nullptr ||
-+                    sender != static_cast<ICoreWebView2*>(
-+                        frame->m_makerworld_view
-+                            ->GetNativeBackend()))
-+                    return S_OK; // another view: not ours
-+                LPWSTR wide = nullptr;
-+                args->get_Uri(&wide);
-+                std::string uri;
-+                if (wide != nullptr) {
-+                    uri = wxString(wide).ToUTF8().data();
-+                    CoTaskMemFree(wide);
-+                }
-+                if (multiace::makerworld_new_window(uri) !=
-+                    multiace::MakerWorldNewWindow::Popup)
-+                    return S_OK; // wx handler decides
-+                if (frame->m_makerworld_popup_args !=
-+                    nullptr) {
-+                    // A popup handoff is already pending:
-+                    // never lose its deferral.
-+                    args->put_Handled(TRUE);
-+                    if (frame->m_makerworld_popup_dialog)
-+                        frame->m_makerworld_popup_dialog
-+                            ->Show();
-+                    return S_OK;
-+                }
-+                wxWebView* view =
-+                    frame->multiace_makerworld_create_popup(
-+                        uri);
-+                if (view == nullptr) {
-+                    args->put_Handled(TRUE);
-+                    frame->multiace_makerworld_set_status(
-+                        multiace::
-+                            makerworld_popup_blank_message());
-+                    return S_OK;
-+                }
-+                ICoreWebView2Deferral* deferral = nullptr;
-+                if (FAILED(args->GetDeferral(&deferral)) ||
-+                    deferral == nullptr) {
-+                    auto* backend =
-+                        static_cast<ICoreWebView2*>(
-+                            view->GetNativeBackend());
-+                    args->put_Handled(TRUE);
-+                    if (backend != nullptr &&
-+                        SUCCEEDED(
-+                            args->put_NewWindow(backend))) {
-+                        frame->multiace_makerworld_set_status(
-+                            multiace::
-+                                makerworld_popup_message(
-+                                    uri,
-+                                    !frame->m_makerworld_pending_url
-+                                         .empty()));
-+                        return S_OK;
-+                    }
-+                    const std::string target =
-+                        multiace::
-+                            makerworld_popup_fallback_url(
-+                                uri);
-+                    if (!target.empty()) {
-+                        view->LoadURL(
-+                            wxString::FromUTF8(target));
-+                        frame->multiace_makerworld_set_status(
-+                            multiace::
-+                                makerworld_popup_message(
-+                                    uri,
-+                                    !frame->m_makerworld_pending_url
-+                                         .empty()));
-+                    } else if (
-+                        frame->m_makerworld_popup_dialog) {
-+                        frame->m_makerworld_popup_login_seen =
-+                            false;
-+                        frame->m_makerworld_popup_dialog
-+                            ->Close();
-+                        frame->multiace_makerworld_set_status(
-+                            multiace::
-+                                makerworld_popup_blank_message());
-+                    }
-+                    return S_OK;
-+                }
-+                // Popup backend creation is asynchronous:
-+                // hold the deferral (opener script waits)
-+                // and poll briefly for the backend, then
-+                // hand the window over. Bounded, with the
-+                // plain-dialog fallback on timeout.
-+                args->AddRef();
-+                frame->m_makerworld_popup_args = args;
-+                frame->m_makerworld_popup_deferral = deferral;
-+                frame->m_makerworld_popup_url = uri;
-+                frame->m_makerworld_popup_wait_ms = 0;
-+                frame->multiace_makerworld_set_status(
-+                    multiace::makerworld_popup_message(
-+                        uri,
-+                        !frame->m_makerworld_pending_url
-+                             .empty()));
-+                frame->multiace_makerworld_popup_poll();
-+                return S_OK;
-+            })
-+            .Get(),
-+        &token);
-+    if (SUCCEEDED(hr)) {
-+        m_makerworld_popup_handler = true;
-+        BOOST_LOG_TRIVIAL(info)
-+            << "SnapMultiACE rev36: MakerWorld sign-in "
-+               "popup handler installed";
-+    }
-+#endif
-+}
-+
-+// Rev36: complete the pending popup handoff once the
-+// popup WebView2 backend exists (see above). Timeout or
-+// refused handoff falls back to loading the trusted
-+// address in the same popup dialog; a blank popup that
-+// cannot be handed over is closed with a clear message.
-+// The model page is never touched here.
-+void MainFrame::multiace_makerworld_popup_poll()
-+{
-+#ifdef _WIN32
-+    if (m_makerworld_popup_args == nullptr)
-+        return;
-+    auto* args =
-+        static_cast<ICoreWebView2NewWindowRequestedEventArgs*>(
-+            m_makerworld_popup_args);
-+    auto* deferral = static_cast<ICoreWebView2Deferral*>(
-+        m_makerworld_popup_deferral);
-+    auto finish = [this, args, deferral]() {
-+        if (deferral != nullptr) {
-+            deferral->Complete();
-+            deferral->Release();
-+        }
-+        args->Release();
-+        m_makerworld_popup_args = nullptr;
-+        m_makerworld_popup_deferral = nullptr;
-+        if (m_makerworld_popup_timer != nullptr)
-+            static_cast<wxTimer*>(m_makerworld_popup_timer)
-+                ->Stop();
-+    };
-+    wxWebView* view = m_makerworld_popup_view;
-+    if (view == nullptr) {
-+        // Popup closed while waiting: release the opener.
-+        args->put_Handled(TRUE);
-+        finish();
-+        return;
-+    }
-+    auto* backend = static_cast<ICoreWebView2*>(
-+        view->GetNativeBackend());
-+    if (backend != nullptr) {
-+        // The site closes its login popup itself when
-+        // done (window.close): close our dialog too,
-+        // which reloads the model page signed in.
-+        wxWeakRef<MainFrame> weak(this);
-+        EventRegistrationToken close_token{};
-+        backend->add_WindowCloseRequested(
-+            Microsoft::WRL::Callback<
-+                ICoreWebView2WindowCloseRequestedEventHandler>(
-+                [weak](ICoreWebView2*, IUnknown*)
-+                    -> HRESULT {
-+                    MainFrame* frame = weak.get();
-+                    if (frame != nullptr &&
-+                        frame->m_makerworld_popup_dialog)
-+                        frame->CallAfter([frame]() {
-+                            if (frame
-+                                    ->m_makerworld_popup_dialog)
-+                                frame
-+                                    ->m_makerworld_popup_dialog
-+                                    ->Close();
-+                        });
-+                    return S_OK;
-+                })
-+                .Get(),
-+            &close_token);
-+        const HRESULT hr = args->put_NewWindow(backend);
-+        args->put_Handled(TRUE);
-+        const std::string target =
-+            multiace::makerworld_popup_fallback_url(
-+                m_makerworld_popup_url);
-+        BOOST_LOG_TRIVIAL(info)
-+            << "SnapMultiACE rev36: MakerWorld popup "
-+               "handoff "
-+            << (SUCCEEDED(hr) ? "done" : "refused, fallback");
-+        finish();
-+        if (FAILED(hr)) {
-+            if (!target.empty())
-+                view->LoadURL(wxString::FromUTF8(target));
-+            else if (m_makerworld_popup_dialog != nullptr) {
-+                m_makerworld_popup_login_seen = false;
-+                m_makerworld_popup_dialog->Close();
-+                multiace_makerworld_set_status(
-+                    multiace::makerworld_popup_blank_message());
-+            }
-+        }
-+        return;
-+    }
-+    m_makerworld_popup_wait_ms += 100;
-+    if (m_makerworld_popup_wait_ms >= 10000) {
-+        args->put_Handled(TRUE);
-+        const std::string target =
-+            multiace::makerworld_popup_fallback_url(
-+                m_makerworld_popup_url);
-+        finish();
-+        if (!target.empty())
-+            view->LoadURL(wxString::FromUTF8(target));
-+        else if (m_makerworld_popup_dialog != nullptr) {
-+            m_makerworld_popup_login_seen = false;
-+            m_makerworld_popup_dialog->Close();
-+            multiace_makerworld_set_status(
-+                multiace::makerworld_popup_blank_message());
-+        }
-+        return;
-+    }
-+    if (m_makerworld_popup_timer == nullptr) {
-+        auto* timer = new wxTimer(this, wxID_ANY);
-+        m_makerworld_popup_timer = timer;
-+        Bind(wxEVT_TIMER,
-+             [this](wxTimerEvent&) {
-+                 multiace_makerworld_popup_poll();
-+             },
-+             timer->GetId());
-+    }
-+    static_cast<wxTimer*>(m_makerworld_popup_timer)
-+        ->Start(100, wxTIMER_ONE_SHOT);
-+#endif
-+}
-+
-+void MainFrame::multiace_makerworld_health_report(
-+    multiace::MakerWorldSiteHealth health)
-+{
-+    const std::string message =
-+        multiace::makerworld_site_health_message(health);
-+    if (message.empty() || m_makerworld_downloading)
-+        return;
-+    multiace_makerworld_set_status(message);
-+    BOOST_LOG_TRIVIAL(info)
-+        << "SnapMultiACE rev31: MakerWorld site health: "
-+        << message;
-+    // Box once per kind per session (status every time), so
-+    // a maintenance page reloading cannot spam dialogs.
-+    const std::string kind =
-+        health == multiace::MakerWorldSiteHealth::Maintenance
-+            ? "maintenance"
-+            : health == multiace::MakerWorldSiteHealth::Blocked
-+                  ? "blocked"
-+                  : "login";
-+    if (kind != "login" &&
-+        m_makerworld_health_box_shown != kind) {
-+        m_makerworld_health_box_shown = kind;
-+        wxMessageBox(wxString::FromUTF8(message),
-+                     wxString::FromUTF8("MakerWorld"),
-+                     wxOK | wxICON_INFORMATION, this);
-+    }
-+}
-+
-+void MainFrame::multiace_makerworld_download(const std::string& url)
-+{
-+    if (m_makerworld_downloading) {
-+        multiace_makerworld_set_status(
-+            "Un téléchargement MakerWorld est déjà en cours : "
-+            "attends sa fin ou clique Annuler le téléchargement.");
-+        return;
-+    }
-+    const int generation = ++m_makerworld_generation;
-+    multiace_makerworld_set_downloading(true);
-+    // Rev28: bar visible from the click, pulsing while
-+    // MakerWorld prepares the file / the connection opens.
-+    multiace_makerworld_set_progress(multiace::makerworld_progress(
-+        multiace::MakerWorldProgressPhase::Preparing));
-+    // Profile endpoint: let the page ask it in its own session.
-+    if (multiace::makerworld_is_profile_endpoint(url) &&
-+        m_makerworld_view != nullptr) {
-+        m_makerworld_profile_url = url;
-+        m_makerworld_fallback_tried = false;
-+        m_makerworld_fallback_navigating = false;
-+        m_makerworld_awaiting_file = true;
-+        multiace_makerworld_refresh_nav();
-+        multiace_makerworld_set_status(
-+            "MakerWorld prépare le fichier modèle… "
-+            "(réponse attendue sous 20 s)");
-+        // Rev26 audited script (pure builder, tested): proper
-+        // JS escaping, AbortController timeout in the page,
-+        // redirect / non-JSON answers, error kinds.
-+        const std::string script =
-+            multiace::makerworld_page_fetch_script(url);
-+        if (WebView::RunScript(m_makerworld_view,
-+                               wxString::FromUTF8(script))) {
-+            // Watchdog for the page fetch itself: a refusal or a
-+            // signed-file navigation must arrive, else say so.
-+            wxWeakRef<MainFrame> weak(this);
-+            std::thread([weak, generation]() {
-+                std::this_thread::sleep_for(std::chrono::seconds(
-+                    multiace::kMakerWorldPageWatchdogSeconds));
-+                wxTheApp->CallAfter([weak, generation]() {
-+                    MainFrame* frame = weak.get();
-+                    if (frame == nullptr ||
-+                        frame->m_makerworld_generation != generation ||
-+                        !frame->m_makerworld_downloading)
-+                        return;
-+                    // No refusal, no signed file: timeout,
-+                    // which starts the navigation fallback.
-+                    frame->multiace_makerworld_page_error("timeout");
-+                });
-+            }).detach();
-+            return;
-+        }
-+        // Script refused by the view: navigation fallback
-+        // first (site session), direct cookieless fetch only
-+        // if that is impossible too. Awaiting is cleared so
-+        // the direct fetch is not mistaken for the page fetch.
-+        m_makerworld_awaiting_file = false;
-+        if (multiace_makerworld_fallback_navigation())
-+            return;
-+    }
-+    multiace_makerworld_set_progress(multiace::makerworld_progress(
-+        multiace::MakerWorldProgressPhase::Downloading, 0, 0));
-+    multiace_makerworld_set_status(
-+        "Téléchargement du modèle MakerWorld… connexion au "
-+        "site (réponse attendue sous 20 s)");
-+    const std::string user_agent = m_makerworld_view
-+        ? std::string(m_makerworld_view->GetUserAgent().ToUTF8().data())
-+        : std::string();
-+    auto cancel = std::make_shared<std::atomic<bool>>(false);
-+    s_makerworld_cancel = cancel;
-+    auto last_byte = std::make_shared<std::atomic<long long>>(
-+        std::chrono::duration_cast<std::chrono::seconds>(
-+            std::chrono::steady_clock::now().time_since_epoch())
-+            .count());
-+    auto finished = std::make_shared<std::atomic<bool>>(false);
-+    // Rev26: first-byte deadline per hop, so a silent
-+    // "connexion au site" is stopped and said after 20 s
-+    // instead of waiting for the 45 s stall watchdog.
-+    auto hop_start = std::make_shared<std::atomic<long long>>(
-+        last_byte->load());
-+    auto received_any = std::make_shared<std::atomic<bool>>(false);
-+    wxWeakRef<MainFrame> weak(this);
-+    // Stall watchdog: silence is reported and the download is
-+    // cancelled, instead of rev21's endless static message.
-+    std::thread([weak, generation, cancel, last_byte, finished,
-+                 hop_start, received_any]() {
-+        while (!finished->load()) {
-+            std::this_thread::sleep_for(std::chrono::seconds(1));
-+            if (finished->load() || cancel->load())
-+                return;
-+            const long long now =
-+                std::chrono::duration_cast<std::chrono::seconds>(
-+                    std::chrono::steady_clock::now()
-+                        .time_since_epoch())
-+                    .count();
-+            const multiace::MakerWorldTimeout timeout =
-+                multiace::makerworld_download_timeout(
-+                    now, hop_start->load(), last_byte->load(),
-+                    received_any->load());
-+            if (timeout == multiace::MakerWorldTimeout::None)
-+                continue;
-+            cancel->store(true);
-+            wxTheApp->CallAfter([weak, generation, timeout]() {
-+                MainFrame* frame = weak.get();
-+                if (frame == nullptr ||
-+                    frame->m_makerworld_generation != generation ||
-+                    !frame->m_makerworld_downloading)
-+                    return;
-+                ++frame->m_makerworld_generation;
-+                frame->multiace_makerworld_set_downloading(false);
-+                const std::string message =
-+                    multiace::makerworld_download_message(
-+                        timeout ==
-+                                multiace::MakerWorldTimeout::NoAnswer
-+                            ? multiace::MakerWorldDownload::NoAnswer
-+                            : multiace::MakerWorldDownload::Stalled,
-+                        0);
-+                frame->multiace_makerworld_set_status(message);
-+                wxMessageBox(wxString::FromUTF8(message),
-+                             wxString::FromUTF8("MakerWorld"),
-+                             wxOK | wxICON_INFORMATION, frame);
-+            });
-+            return;
-+        }
-+    }).detach();
-+    std::thread([weak, generation, url, user_agent, cancel,
-+                 last_byte, finished, hop_start, received_any]() {
-+        std::string current_url = url;
-+        std::string name_hint;
-+        std::string body;
-+        std::string disposition;
-+        std::string content_type;
-+        unsigned status = 0;
-+        bool too_large = false;
-+        // At most two hops: profile JSON -> signed file URL.
-+        for (int hop = 0; hop < 2; ++hop) {
-+            body.clear();
-+            disposition.clear();
-+            content_type.clear();
-+            status = 0;
-+            std::string headers;
-+            std::string error;
-+            auto shown = std::make_shared<std::atomic<long long>>(-1);
-+            try {
-+                Http request = Http::get(current_url);
-+                request.timeout_connect(15)
-+                    .timeout_max(
-+                        multiace::kMakerWorldTotalTimeoutSeconds)
-+                    .size_limit(multiace::kMakerWorldMaxBytes + 1)
-+                    .follow_redirects(true)
-+                    .suppress_extra_headers(true)
-+                    .ssl_verify(true)
-+                    .header("Accept",
-+                            "application/octet-stream, model/3mf, "
-+                            "application/json, */*");
-+                if (!user_agent.empty())
-+                    request.header("User-Agent", user_agent);
-+                request
-+                    .on_progress([weak, generation, cancel, last_byte,
-+                                  received_any, shown, &too_large](
-+                                     Http::Progress p, bool& abort) {
-+                        if (cancel->load()) {
-+                            abort = true;
-+                            return;
-+                        }
-+                        if (p.dltotal > multiace::kMakerWorldMaxBytes) {
-+                            too_large = true;
-+                            abort = true;
-+                            return;
-+                        }
-+                        if (p.dlnow > 0) {
-+                            received_any->store(true);
-+                            last_byte->store(
-+                                std::chrono::duration_cast<
-+                                    std::chrono::seconds>(
-+                                    std::chrono::steady_clock::now()
-+                                        .time_since_epoch())
-+                                    .count());
-+                        }
-+                        // Rev28: refresh on every percent
-+                        // change (small files included), else
-+                        // every 256 Ko received.
-+                        const int pct =
-+                            multiace::makerworld_progress_percent(
-+                                p.dlnow, p.dltotal);
-+                        const long long step = pct >= 0
-+                            ? pct
-+                            : 1000 + static_cast<long long>(
-+                                         p.dlnow / 262144);
-+                        if (shown->exchange(step) == step)
-+                            return;
-+                        const multiace::MakerWorldProgress progress =
-+                            multiace::makerworld_progress(
-+                                multiace::MakerWorldProgressPhase::
-+                                    Downloading,
-+                                p.dlnow, p.dltotal);
-+                        wxTheApp->CallAfter(
-+                            [weak, generation, progress]() {
-+                                MainFrame* frame = weak.get();
-+                                if (frame != nullptr &&
-+                                    frame->m_makerworld_generation ==
-+                                        generation &&
-+                                    frame->m_makerworld_downloading)
-+                                    frame
-+                                        ->multiace_makerworld_set_progress(
-+                                            progress);
-+                            });
-+                    })
-+                    .on_header_callback([&headers](std::string h) {
-+                        headers += h;
-+                    })
-+                    .on_complete(
-+                        [&body, &status](std::string b, unsigned s) {
-+                            body = std::move(b);
-+                            status = s;
-+                        })
-+                    .on_error([&body, &error, &status](
-+                                  std::string b, std::string e,
-+                                  unsigned s) {
-+                        body = std::move(b);
-+                        error = std::move(e);
-+                        status = s;
-+                    })
-+                    .perform_sync();
-+            } catch (const std::exception& e) {
-+                error = e.what();
-+            } catch (...) {
-+                error = "unknown";
-+            }
-+            // Content-Disposition / Content-Type, last response.
-+            {
-+                std::size_t pos = 0;
-+                while (pos < headers.size()) {
-+                    const std::size_t eol = headers.find('\n', pos);
-+                    std::string line = headers.substr(
-+                        pos, eol == std::string::npos
-+                                 ? std::string::npos
-+                                 : eol - pos);
-+                    pos = eol == std::string::npos ? headers.size()
-+                                                   : eol + 1;
-+                    if (!line.empty() && line.back() == '\r')
-+                        line.pop_back();
-+                    const std::string lower =
-+                        multiace::makerworld_lower(line);
-+                    if (lower.rfind("content-disposition:", 0) == 0)
-+                        disposition = line.substr(20);
-+                    else if (lower.rfind("content-type:", 0) == 0)
-+                        content_type = line.substr(13);
-+                    else if (lower.rfind("http/", 0) == 0) {
-+                        disposition.clear();
-+                        content_type.clear();
-+                    }
-+                }
-+            }
-+            if (cancel->load() || too_large || hop == 1)
-+                break;
-+            multiace::MakerWorldProfileAnswer answer;
-+            if (status >= 200 && status < 300 &&
-+                multiace::makerworld_parse_profile_answer(body,
-+                                                          answer)) {
-+                current_url = answer.url;
-+                name_hint = answer.name;
-+                {
-+                    const long long hop_now =
-+                        std::chrono::duration_cast<
-+                            std::chrono::seconds>(
-+                            std::chrono::steady_clock::now()
-+                                .time_since_epoch())
-+                            .count();
-+                    last_byte->store(hop_now);
-+                    hop_start->store(hop_now);
-+                    received_any->store(false);
-+                }
-+                continue;
-+            }
-+            break;
-+        }
-+        finished->store(true);
-+        const std::string filename =
-+            multiace::makerworld_download_filename(
-+                current_url, disposition, name_hint);
-+        const bool want_stl =
-+            multiace::makerworld_path_ends_with_ci(filename, ".stl");
-+        multiace::MakerWorldDownload kind =
-+            filename.empty()
-+                ? multiace::MakerWorldDownload::NotModel
-+                : multiace::makerworld_classify_download(
-+                      status, content_type, body.substr(0, 512),
-+                      body.size(), want_stl);
-+        if (too_large ||
-+            body.size() > multiace::kMakerWorldMaxBytes)
-+            kind = multiace::MakerWorldDownload::TooLarge;
-+        else if (cancel->load() &&
-+                 kind != multiace::MakerWorldDownload::Ok3mf &&
-+                 kind != multiace::MakerWorldDownload::OkStl)
-+            kind = multiace::MakerWorldDownload::Cancelled;
-+        wxTheApp->CallAfter([weak, generation, kind, status, filename,
-+                             body = std::move(body)]() mutable {
-+            MainFrame* frame = weak.get();
-+            if (frame == nullptr ||
-+                frame->m_makerworld_generation != generation)
-+                return; // watchdog already reported this download
-+            if (kind != multiace::MakerWorldDownload::Ok3mf &&
-+                kind != multiace::MakerWorldDownload::OkStl) {
-+                frame->multiace_makerworld_set_downloading(false);
-+                const std::string message =
-+                    multiace::makerworld_download_message(kind, status);
-+                frame->multiace_makerworld_set_status(message);
-+                wxMessageBox(wxString::FromUTF8(message),
-+                             wxString::FromUTF8("MakerWorld"),
-+                             wxOK | wxICON_INFORMATION, frame);
-+                return;
-+            }
-+            // Rev28: bytes are in: full bar, conversion label,
-+            // Cancel hidden (conversion cannot be interrupted).
-+            // The bar stays until the project is on the plate
-+            // in Prepare, or an error below hides it.
-+            frame->multiace_makerworld_set_progress(
-+                multiace::makerworld_progress(
-+                    multiace::MakerWorldProgressPhase::Converting,
-+                    body.size(), body.size()));
-+            // Save in the user's download folder, unique name,
-+            // via a .part file renamed only once complete.
-+            boost::filesystem::path dir = into_path(wxString::FromUTF8(
-+                wxGetApp().app_config->get("download_path")));
-+            if (dir.empty())
-+                dir = into_path(
-+                    wxStandardPaths::Get().GetUserDir(
-+                        wxStandardPaths::Dir_Downloads));
-+            boost::system::error_code ec;
-+            boost::filesystem::create_directories(dir, ec);
-+            std::vector<std::string> existing;
-+            for (boost::filesystem::directory_iterator it(dir, ec), end;
-+                 !ec && it != end; it.increment(ec))
-+                existing.push_back(into_u8(from_path(it->path().filename())));
-+            const std::string unique =
-+                multiace::makerworld_unique_filename(filename, existing);
-+            const boost::filesystem::path target =
-+                dir / into_path(wxString::FromUTF8(unique));
-+            const boost::filesystem::path part =
-+                dir / into_path(wxString::FromUTF8(unique + ".part"));
-+            bool saved = false;
-+            try {
-+                boost::filesystem::ofstream out(
-+                    part, std::ios::out | std::ios::binary | std::ios::trunc);
-+                out.write(body.data(),
-+                          static_cast<std::streamsize>(body.size()));
-+                out.flush();
-+                saved = out.good();
-+                out.close();
-+                if (saved) {
-+                    boost::filesystem::rename(part, target, ec);
-+                    saved = !ec;
-+                }
-+            } catch (...) {
-+                saved = false;
-+            }
-+            body.clear();
-+            body.shrink_to_fit();
-+            if (!saved) {
-+                frame->multiace_makerworld_set_downloading(false);
-+                boost::filesystem::remove(part, ec);
-+                const std::string message =
-+                    "Le modèle MakerWorld n'a pas pu être enregistré "
-+                    "dans le dossier de téléchargement : rien n'a été "
-+                    "ouvert.";
-+                frame->multiace_makerworld_set_status(message);
-+                wxMessageBox(wxString::FromUTF8(message),
-+                             wxString::FromUTF8("MakerWorld"),
-+                             wxOK | wxICON_ERROR, frame);
-+                return;
-+            }
-+            frame->multiace_makerworld_set_status(
-+                "Modèle enregistré : " + unique +
-+                " — conversion pour la U1 et ouverture sur le "
-+                "plateau…");
-+            // Rev28: paint bar + label NOW, before the
-+            // synchronous load_project/load_files below blocks
-+            // the UI thread for the conversion. Update()
-+            // repaints without pumping events, so no click can
-+            // re-enter mid-conversion.
-+            if (frame->m_makerworld_page) {
-+                frame->m_makerworld_page->Layout();
-+                frame->m_makerworld_page->Refresh();
-+                frame->m_makerworld_page->Update();
-+            }
-+            BOOST_LOG_TRIVIAL(info)
-+                << "SnapMultiACE rev22: MakerWorld public download "
-+                   "saved as "
-+                << unique;
-+            if (frame->m_plater == nullptr) {
-+                frame->multiace_makerworld_set_downloading(false);
-+                frame->multiace_makerworld_set_status(
-+                    "Modèle enregistré : " + unique +
-+                    " (dossier de téléchargement).");
-+                return;
-+            }
-+            if (kind == multiace::MakerWorldDownload::Ok3mf) {
-+                // Rev25 path: Bambu/MakerWorld project converted
-+                // to the U1, filaments/settings kept as they are,
-+                // summary only, no Sync proposed. Show the
-+                // Prepare tab: staying on MakerWorld looked like
-+                // "nothing happened" in rev21.
-+                if (wxGetApp().can_load_project()) {
-+                    frame->m_plater->load_project(from_path(target));
-+                    // Rev28: finished = converted project on
-+                    // the plate, Prepare shown, bar gone.
-+                    frame->select_tab(MainFrame::tp3DEditor);
-+                    frame->multiace_makerworld_set_downloading(false);
-+                    frame->multiace_makerworld_set_status(
-+                        "Modèle ouvert converti pour la U1, sur "
-+                        "le plateau : " + unique);
-+                } else {
-+                    frame->multiace_makerworld_set_downloading(false);
-+                    const std::string message =
-+                        "Modèle enregistré : " + unique +
-+                        ", mais un projet est en cours : ouvre-le "
-+                        "depuis le dossier de téléchargement quand tu "
-+                        "es prêt, il sera converti pour la U1.";
-+                    frame->multiace_makerworld_set_status(message);
-+                    wxMessageBox(wxString::FromUTF8(message),
-+                                 wxString::FromUTF8("MakerWorld"),
-+                                 wxOK | wxICON_INFORMATION, frame);
-+                }
-+            } else {
-+                wxString wx_target = from_path(target);
-+                if (frame->m_plater->load_files(wxArrayString(1, &wx_target))) {
-+                    frame->select_tab(MainFrame::tp3DEditor);
-+                    frame->multiace_makerworld_set_downloading(false);
-+                    frame->multiace_makerworld_set_status(
-+                        "Modèle ouvert sur le plateau : " + unique);
-+                } else {
-+                    frame->multiace_makerworld_set_downloading(false);
-+                    frame->multiace_makerworld_set_status(
-+                        "Modèle enregistré : " + unique +
-+                        ", mais il n'a pas pu être ouvert.");
-+                }
-+            }
-+        });
-+    }).detach();
-+}
-+
 +// Rev30: find the real wxWebView inside a PrinterWebView panel
 +// without assuming a getter exists upstream.
 +static wxWebView* multiace_tab_webview(wxWindow* root)
@@ -4347,8 +2084,7 @@ index d8d4bd4..cf6d3de 100644
 +// Rev30: mark the MultiACE tab to reload, and nothing else.
 +// No view is touched, no load starts while hidden, no status
 +// is overwritten: the reload is deferred to the next
-+// activation or the health timer (bounded). This is the only
-+// bridge from MakerWorld download state to the MultiACE tab.
++// activation or the health timer (bounded).
 +void MainFrame::multiace_mark_needs_reload(const char* reason)
 +{
 +    if (m_multiace_needs_reload)
@@ -4359,14 +2095,13 @@ index d8d4bd4..cf6d3de 100644
 +        << (reason != nullptr ? reason : "?") << ")";
 +}
 +
-+// Rev30: WebView2 ProcessFailed recovery, per view. If a
-+// renderer/browser process dies (the white page that rev29
-+// only a restart fixed), each handler marks ONLY its own tab
-+// to reload; the MultiACE health timer / next activation and
-+// the next MakerWorld opening then reload automatically.
-+// Sender is checked against the view's own backend, so one
-+// view's failure can never reset the other. Windows only;
-+// other platforms keep LOADED/ERROR + activation recovery.
++// Rev30: WebView2 ProcessFailed recovery for the MultiACE
++// tab. If a renderer/browser process dies (the white page
++// that rev29 only a restart fixed), the handler marks the
++// tab to reload; the health timer / next activation then
++// reloads automatically. Sender is checked against the
++// view's own backend. Windows only; other platforms keep
++// LOADED/ERROR + activation recovery.
 +void MainFrame::multiace_install_recovery_handlers()
 +{
 +#ifdef _WIN32
@@ -4421,57 +2156,6 @@ index d8d4bd4..cf6d3de 100644
 +                m_multiace_recovery_handler = true;
 +        }
 +    }
-+    if (!m_makerworld_recovery_handler && m_makerworld_view) {
-+        auto* webview2 = static_cast<ICoreWebView2*>(
-+            m_makerworld_view->GetNativeBackend());
-+        if (webview2 != nullptr) {
-+            EventRegistrationToken token{};
-+            const HRESULT hr = webview2->add_ProcessFailed(
-+                Microsoft::WRL::Callback<
-+                    ICoreWebView2ProcessFailedEventHandler>(
-+                    [weak](ICoreWebView2* sender,
-+                           ICoreWebView2ProcessFailedEventArgs*
-+                               args) -> HRESULT {
-+                        MainFrame* frame = weak.get();
-+                        if (frame == nullptr || args == nullptr ||
-+                            frame->m_makerworld_view == nullptr ||
-+                            sender != static_cast<ICoreWebView2*>(
-+                                frame->m_makerworld_view
-+                                    ->GetNativeBackend()))
-+                            return S_OK;
-+                        COREWEBVIEW2_PROCESS_FAILED_KIND kind{};
-+                        args->get_ProcessFailedKind(&kind);
-+                        BOOST_LOG_TRIVIAL(error)
-+                            << "SnapMultiACE rev30: MakerWorld "
-+                               "web view process failed, kind="
-+                            << static_cast<int>(kind)
-+                            << ", auto-reload armed";
-+                        frame->m_makerworld_history
-+                            .cancel_pending();
-+                        frame->m_makerworld_needs_reload = true;
-+                        frame->multiace_makerworld_set_status(
-+                            "Page MakerWorld interrompue : "
-+                            "rechargement automatique…");
-+                        // Reload now only if the page is on
-+                        // screen and no download owns it;
-+                        // otherwise the next opening reloads.
-+                        if (!frame->m_makerworld_downloading &&
-+                            frame->m_makerworld_page != nullptr &&
-+                            frame->m_makerworld_page
-+                                ->IsShownOnScreen())
-+                            frame->CallAfter([weak]() {
-+                                if (MainFrame* f = weak.get())
-+                                    f->multiace_show_home_page(
-+                                        true);
-+                            });
-+                        return S_OK;
-+                    })
-+                    .Get(),
-+                &token);
-+            if (SUCCEEDED(hr))
-+                m_makerworld_recovery_handler = true;
-+        }
-+    }
 +#endif
 +}
 +
@@ -4508,8 +2192,8 @@ index d8d4bd4..cf6d3de 100644
 +    if (force_reload)
 +        m_multiace_auto_reloads = 0; // manual Recharger: fresh budget
 +    // Rev30 decision (pure core, tested): healthy page =
-+    // repaint only, state kept, a MakerWorld download alone
-+    // never reloads it; marked/failed/blank/never-loaded =
++    // repaint only, state kept; marked/failed/blank/
++    // never-loaded =
 +    // automatic reload, no slicer restart; pending load left
 +    // alone, bounded by the health-timer watchdog.
 +    wxWebView* browser = multiace_tab_webview(m_multiace_view);
@@ -4524,7 +2208,6 @@ index d8d4bd4..cf6d3de 100644
 +    state.current_url = browser != nullptr
 +        ? std::string(browser->GetCurrentURL().ToUTF8().data())
 +        : std::string();
-+    state.makerworld_downloading = m_makerworld_downloading;
 +    const multiace::MultiAceTabAction action =
 +        multiace::multiace_tab_action(state);
 +    if (action != multiace::MultiAceTabAction::Reload) {
@@ -4578,7 +2261,7 @@ index d8d4bd4..cf6d3de 100644
              m_tabpanel->RemovePage(idx);
          }
  
-@@ -1374,7 +5594,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1374,7 +3293,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
  #endif // _MSW_DARK_MODE
  
      } else {
@@ -4587,7 +2270,7 @@ index d8d4bd4..cf6d3de 100644
              return;
  
          if ((idx = m_tabpanel->FindPage(m_calibration)) != wxNOT_FOUND) {
-@@ -1389,16 +5609,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1389,16 +3308,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
              m_monitor->Show(false);
              m_tabpanel->RemovePage(idx);
          }
@@ -4614,7 +2297,7 @@ index d8d4bd4..cf6d3de 100644
                                 std::string("tab_monitor_active"));
      }
  }
-@@ -2397,6 +6623,444 @@ static const wxString sep = " - ";
+@@ -2397,6 +4322,444 @@ static const wxString sep = " - ";
  static const wxString sep = "\t";
  #endif
  
@@ -5059,7 +2742,7 @@ index d8d4bd4..cf6d3de 100644
  static wxMenu* generate_help_menu()
  {
      wxMenu* helpMenu = new wxMenu();
-@@ -2431,7 +7095,10 @@ static wxMenu* generate_help_menu()
+@@ -2431,7 +4794,10 @@ static wxMenu* generate_help_menu()
      append_menu_item(
          helpMenu, wxID_ANY, _L("Check for Update"), _L("Check for Update"),
          [](wxCommandEvent&) {
@@ -5079,11 +2762,11 @@ index b56d19e..97910a7 100644
  #ifndef slic3r_MainFrame_hpp_
  #define slic3r_MainFrame_hpp_
  
-+#include "libslic3r/MultiAceMakerWorld.hpp" // SnapMultiACE rev23 MakerWorld history
++#include "libslic3r/MultiAceTab.hpp" // SnapMultiACE rev37 MultiACE tab recovery
  #include "libslic3r/PrintConfig.hpp"
  
  #include <wx/frame.h>
-@@ -389,10 +390,182 @@ public:
+@@ -389,10 +390,57 @@ public:
      //AuxiliaryPanel*       m_auxiliary{ nullptr };
      MultiMachinePage*     m_multi_machine{ nullptr };
      ProjectPanel*         m_project{ nullptr };
@@ -5093,12 +2776,11 @@ index b56d19e..97910a7 100644
 +    wxWindow*             m_multiace_status{ nullptr };
 +    std::string           m_multiace_loaded_url;
 +    // Rev30 isolation/recovery: this tab's own load state.
-+    // needs_reload is a deferred mark only (download finished,
-+    // load error, WebView2 process failure, stuck load): the
-+    // next activation or the health timer reloads the stock
-+    // page automatically, bounded, instead of a white page
-+    // until restart. MakerWorld state never writes here except
-+    // through multiace_mark_needs_reload().
++    // needs_reload is a deferred mark only (load error,
++    // WebView2 process failure, stuck load): the next
++    // activation or the health timer reloads the stock page
++    // automatically, bounded, instead of a white page until
++    // restart.
 +    bool                  m_multiace_needs_reload{ false };
 +    bool                  m_multiace_page_loaded{ false };
 +    bool                  m_multiace_load_pending{ false };
@@ -5111,130 +2793,6 @@ index b56d19e..97910a7 100644
 +    void multiace_prompt_address();
 +    void multiace_mark_needs_reload(const char* reason);
 +    void multiace_install_recovery_handlers();
-+    // SnapMultiACE rev21: MakerWorld page on the Home tab, under
-+    // Snapmaker Cloud (same tab, cloud page untouched above it in
-+    // the switch bar). Real makerworld.com page, lazy-loaded on
-+    // first opening; a public .3mf download started by the page
-+    // is intercepted and opened through the rev20 U1 conversion.
-+    // No Bambu account forced, no credential handled by us.
-+    wxPanel*              m_home_page{ nullptr };
-+    wxPanel*              m_makerworld_page{ nullptr };
-+    // Plain wxWebView, deliberately not PrinterWebView: the
-+    // external MakerWorld page gets no Snapmaker script bridge,
-+    // no API key injection and no dev tools.
-+    wxWebView*            m_makerworld_view{ nullptr };
-+    wxWindow*             m_makerworld_status{ nullptr };
-+    wxWindow*             m_home_cloud_button{ nullptr };
-+    wxWindow*             m_home_makerworld_button{ nullptr };
-+    bool                  m_makerworld_loaded{ false };
-+    bool                  m_makerworld_downloading{ false };
-+    // Rev22: profile endpoint asked by the page itself, signed
-+    // file navigation expected; generation invalidates late
-+    // answers after cancel / stall / refusal.
-+    bool                  m_makerworld_awaiting_file{ false };
-+    int                   m_makerworld_generation{ 0 };
-+    // Rev26: profile endpoint kept for the one navigation
-+    // fallback after a page-fetch timeout / network failure.
-+    std::string           m_makerworld_profile_url;
-+    bool                  m_makerworld_fallback_tried{ false };
-+    bool                  m_makerworld_fallback_navigating{ false };
-+    wxWindow*             m_makerworld_cancel_button{ nullptr };
-+    // Rev28: visible progress bar (wxGauge) for the whole
-+    // MakerWorld download + U1 conversion; indeterminate flag
-+    // drives its pulse on the nav timer.
-+    wxWindow*             m_makerworld_progress{ nullptr };
-+    bool                  m_makerworld_progress_indeterminate{ false };
-+    // Rev33: one native retrieve button above the page (the
-+    // Retour / Avancer / Recharger / Accueil buttons are
-+    // removed), plus our SPA history and its light
-+    // current-URL poll timer (pushState fires no wxWebView
-+    // navigation event) for recovery and the retrieve URL.
-+    wxWindow*             m_makerworld_retrieve_button{ nullptr };
-+    // Rev35: model URL the green-button guard was last
-+    // installed on (SPA poll installs only on a new model
-+    // URL; full load forces a reinstall).
-+    std::string           m_makerworld_green_guard_url;
-+    // Rev36: sign-in popup. A login window.open() starts
-+    // on about:blank and the site navigates the popup
-+    // itself; rev35 loaded that blank address into the
-+    // model page (blank page, no login form). Now a
-+    // trusted popup gets a real separate window sharing
-+    // the browser session (native WebView2
-+    // NewWindowRequested + put_NewWindow, opener kept;
-+    // plain dialog fallback), the model page stays
-+    // untouched underneath, and closing a login popup
-+    // reloads it signed in for the green button.
-+    bool                  m_makerworld_popup_handler{ false };
-+    wxWindow*             m_makerworld_popup_dialog{ nullptr };
-+    wxWebView*            m_makerworld_popup_view{ nullptr };
-+    bool                  m_makerworld_popup_login_seen{ false };
-+    void*                 m_makerworld_popup_args{ nullptr };
-+    void*                 m_makerworld_popup_deferral{ nullptr };
-+    std::string           m_makerworld_popup_url;
-+    int                   m_makerworld_popup_wait_ms{ 0 };
-+    void*                 m_makerworld_popup_timer{ nullptr };
-+    // Rev36 fluid link login -> green button: the model
-+    // page of a green-button / rescue request that the
-+    // site answered with the sign-in window, when it was
-+    // asked (monotonic ms), whether it already resumed
-+    // once, and whether the next page load is the
-+    // signed-in reload that must relaunch it.
-+    std::string           m_makerworld_pending_url;
-+    long long             m_makerworld_pending_at_ms{ 0 };
-+    bool                  m_makerworld_pending_resumed{ false };
-+    bool                  m_makerworld_resume_after_reload{ false };
-+    void*                 m_makerworld_nav_timer{ nullptr }; // wxTimer, owned
-+    multiace::MakerWorldHistory m_makerworld_history;
-+    // Rev27: true while the status line shows a navigation
-+    // message, so LOADED clears only that, never a download
-+    // message.
-+    bool                  m_makerworld_nav_status{ false };
-+    // Rev29: native WebView2 download handler (Windows): a
-+    // MakerWorld button can hand the file to the browser as a
-+    // blob / Content-Disposition download, which fires no
-+    // navigation event at all. The native operation pointer
-+    // is an ICoreWebView2DownloadOperation (AddRef held),
-+    // kept as void* so this header stays platform-free.
-+    bool                  m_makerworld_native_handler{ false };
-+    void*                 m_makerworld_native_operation{ nullptr };
-+    std::string           m_makerworld_native_path;
-+    bool                  m_makerworld_native_stl{ false };
-+    // Rev30: MakerWorld view's own recovery mark (process
-+    // failure), and the progress-repaint throttle state so a
-+    // native download cannot starve the other web views.
-+    bool                  m_makerworld_needs_reload{ false };
-+    bool                  m_makerworld_recovery_handler{ false };
-+    int                   m_makerworld_progress_last_percent{ -2 };
-+    std::string           m_makerworld_progress_last_label;
-+    long long             m_makerworld_progress_last_ms{ 0 };
-+    void multiace_makerworld_refresh_nav(bool final_load = false);
-+    void multiace_makerworld_retrieve(
-+        bool resumed_after_login = false);
-+    void multiace_makerworld_install_green_guard(
-+        bool force = false);
-+    wxWebView* multiace_makerworld_create_popup(
-+        const std::string& url);
-+    void multiace_makerworld_open_popup_fallback(
-+        const std::string& url);
-+    void multiace_makerworld_install_popup_handler();
-+    void multiace_makerworld_popup_poll();
-+    void multiace_show_home_page(bool makerworld);
-+    void multiace_makerworld_download(const std::string& url);
-+    void multiace_makerworld_cancel();
-+    void multiace_makerworld_page_error(const std::string& detail);
-+    bool multiace_makerworld_fallback_navigation();
-+    void multiace_makerworld_set_downloading(bool downloading);
-+    void multiace_makerworld_set_progress(
-+        const multiace::MakerWorldProgress& progress);
-+    void multiace_makerworld_set_status(const std::string& text);
-+    void multiace_makerworld_install_native_download();
-+    void multiace_makerworld_native_finished(bool ok);
-+    // Rev31 site-health message, kept in rev33 (the browser
-+    // route and Downloads watcher are removed).
-+    bool                  m_makerworld_hint_shown{ false };
-+    std::string           m_makerworld_health_box_shown;
-+    void multiace_makerworld_health_report(
-+        multiace::MakerWorldSiteHealth health);
 +    // SnapMultiACE rev15: automatic update from our GitHub Releases
 +    // only (fustvmax-png/snapmultiace), never upstream Orca/Snapmaker.
 +    void multiace_check_update(bool manual);
@@ -9381,7 +6939,7 @@ diff --git a/src/slic3r/Utils/Http.cpp b/src/slic3r/Utils/Http.cpp
 index 2337017..0a89a47 100644
 --- a/src/slic3r/Utils/Http.cpp
 +++ b/src/slic3r/Utils/Http.cpp
-@@ -121,6 +121,19 @@ struct Http::priv
+@@ -121,6 +121,14 @@ struct Http::priv
      std::string headers;
  	size_t limit;
  	bool cancel;
@@ -9393,15 +6951,10 @@ index 2337017..0a89a47 100644
 +	// stdin pointer (cast to form_file*): crash, request never
 +	// terminated (ACE_DRY closed the slicer, rev15-rev19).
 +	bool post_body_set = false;
-+	// SnapMultiACE rev21: extra (account/device) headers are
-+	// added at perform time, not in the constructor, so a
-+	// public download can suppress them before anything is sent.
-+	bool suppress_extra_headers = false;
-+	bool extra_headers_added = false;
      std::unique_ptr<form_file> putFile;
  
  	std::thread io_thread;
-@@ -395,11 +408,13 @@ void Http::priv::set_post_body(const fs::path &path)
+@@ -395,11 +403,13 @@ void Http::priv::set_post_body(const fs::path &path)
  	std::ifstream file(path.string());
  	std::string file_content { std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
  	postfields = std::move(file_content);
@@ -9415,23 +6968,11 @@ index 2337017..0a89a47 100644
  }
  
  void Http::priv::set_put_body(const fs::path &path)
-@@ -440,11 +455,36 @@ std::string Http::priv::body_size_error()
+@@ -440,11 +450,24 @@ std::string Http::priv::body_size_error()
  
  void Http::priv::http_perform()
  {
 -	::curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-+	if (!suppress_extra_headers && !extra_headers_added) {
-+		extra_headers_added = true;
-+		std::map<std::string, std::string> headers_copy;
-+		{
-+			std::lock_guard<std::mutex> l(g_mutex);
-+			headers_copy = extra_headers;
-+		}
-+		for (const auto& header : headers_copy)
-+			headerlist = curl_slist_append(
-+				headerlist,
-+				(header.first + ": " + header.second).c_str());
-+	}
 +	::curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, follow_redirects ? 1L : 0L);
  	::curl_easy_setopt(curl, CURLOPT_POSTREDIR, CURL_REDIR_POST_ALL);
  	::curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writecb);
@@ -9454,7 +6995,7 @@ index 2337017..0a89a47 100644
  	//BBS set header functions
  	::curl_easy_setopt(curl, CURLOPT_HEADERDATA, static_cast<void *>(this));
  	::curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, headers_cb);
-@@ -475,9 +515,12 @@ void Http::priv::http_perform()
+@@ -475,9 +498,12 @@ void Http::priv::http_perform()
  		::curl_easy_setopt(curl, CURLOPT_MIMEPOST, mime);
  	}
  
@@ -9469,45 +7010,13 @@ index 2337017..0a89a47 100644
  	}
  
  	CURLcode res = ::curl_easy_perform(curl);
-@@ -525,10 +568,10 @@ void Http::priv::http_perform()
- }
- 
- Http::Http(const std::string &url) : p(new priv(url)) {
--
--    std::lock_guard<std::mutex> l(g_mutex);
--	for (auto it = extra_headers.begin(); it != extra_headers.end(); it++)
--		this->header(it->first, it->second);
-+    // SnapMultiACE rev21: global extra headers are added in
-+    // priv::http_perform() (same headers, same order relative to
-+    // the request) so suppress_extra_headers() can opt a public
-+    // download out of account/device headers before it is sent.
- }
- 
- 
-@@ -545,6 +588,29 @@ Http::~Http()
+@@ -545,6 +571,12 @@ Http::~Http()
  }
  
  
 +Http& Http::follow_redirects(bool follow)
 +{
 +	if (p) { p->follow_redirects = follow; }
-+	return *this;
-+}
-+
-+Http& Http::suppress_extra_headers(bool suppress)
-+{
-+	if (p) { p->suppress_extra_headers = suppress; }
-+	return *this;
-+}
-+
-+Http& Http::ssl_verify(bool verify)
-+{
-+	if (p) {
-+		::curl_easy_setopt(p->curl, CURLOPT_SSL_VERIFYPEER,
-+		                   verify ? 1L : 0L);
-+		::curl_easy_setopt(p->curl, CURLOPT_SSL_VERIFYHOST,
-+		                   verify ? 2L : 0L);
-+	}
 +	return *this;
 +}
 +
@@ -9518,17 +7027,12 @@ diff --git a/src/slic3r/Utils/Http.hpp b/src/slic3r/Utils/Http.hpp
 index 7b2c05b..d50a4d1 100644
 --- a/src/slic3r/Utils/Http.hpp
 +++ b/src/slic3r/Utils/Http.hpp
-@@ -98,6 +98,13 @@ public:
+@@ -98,6 +98,8 @@ public:
  	Http& operator=(const Http &) = delete;
  	Http& operator=(Http &&) = delete;
  
 +	// MultiACE: disable redirect following for LAN-only state reads.
 +	Http& follow_redirects(bool follow);
-+	// SnapMultiACE rev21: public download (MakerWorld) without
-+	// the global account/device extra headers, and with real
-+	// TLS certificate verification (upstream disables it).
-+	Http& suppress_extra_headers(bool suppress = true);
-+	Http& ssl_verify(bool verify = true);
  	// Sets a maximum connection timeout in seconds
  	Http& timeout_connect(long timeout);
      // Sets a maximum total request timeout in seconds

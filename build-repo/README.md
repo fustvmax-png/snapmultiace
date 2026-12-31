@@ -35,8 +35,21 @@ séparée, **artefact seulement, aucune Release, rien publié**.
   Comptes : Normal 4 ; Multi 1/2/3/4 ACE = 4/8/12/16 ;
   Head 1/2/3/4 ACE = 7/10/13/16 feeders inclus ; tête sur ACE
   déconnecté = aucune voie ; voie vide sans couleur inventée.
-- Rev21 (**préparée, rien compilé, rien publié**, en attente du
-  test réel rev20 par Fabrice) : base rev20 complète + **page
+- Rev37 (**préparée, rien compilé, rien publié**) : base rev36
+  complète, **page MakerWorld supprimée du slicer** (barre
+  Snapmaker Cloud / MakerWorld, bouton de récupération, bouton
+  vert, téléchargement et connexion intégrés : tout sort,
+  l'Accueil redevient la page Snapmaker Cloud d'origine seule).
+  **Tout le reste est gardé tel quel**, convertisseur compris :
+  un `.3mf` étranger téléchargé ailleurs (par exemple depuis
+  MakerWorld dans un navigateur) puis ouvert/glissé à la main
+  s'ouvre toujours converti pour la U1 sur Préparer, réglages
+  du créateur gardés, aucune synchronisation proposée. Sync,
+  impression directe, Appareil/séchage, attente Print Hub +
+  imprimante, onglet MultiACE et sa récupération automatique,
+  mise à jour auto : inchangés. Détail dans README-MULTIACE.md.
+- Rev21 (page MakerWorld **supprimée en rev37**, ci-dessous pour
+  l'historique) : base rev20 complète + **page
   MakerWorld dans l'Accueil, sous Snapmaker Cloud** (barre
   Snapmaker Cloud / MakerWorld, même onglet Accueil, page cloud
   d'origine inchangée, indices d'onglets inchangés). Vraie page
