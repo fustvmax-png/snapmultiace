@@ -21,7 +21,7 @@ jobs:
       - name: Recover build-windows.yml from rev21 zip
         run: |
           set -eux
-          git show 2e0d9a0:snapmaker-durable-step3-rev21-build-repo.zip > /tmp/rev21.zip
+          git show c1a6b09:snapmaker-durable-step3-rev21-build-repo.zip > /tmp/rev21.zip
           echo "97e62b1c760daa04feb46b3b3a1aed9bff04a6e278fb598633dc461588982359  /tmp/rev21.zip" | sha256sum -c -
           unzip -l /tmp/rev21.zip | grep -i build || true
           rm -rf /tmp/extracted && mkdir -p /tmp/extracted
