@@ -1,0 +1,36 @@
+name: Recover rev28 build file
+
+on:
+  push:
+    branches: [test-snapmaker-durable-etape3-20261229]
+    paths: ['.github/workflows/recover-rev28-build.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: test-snapmaker-durable-etape3-20261229
+          fetch-depth: 0
+      - name: Restore build-windows-rev28.txt from zip commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          git show a64be69:snapmaker-durable-step3-rev28-build-repo.zip > /tmp/rev28.zip
+          echo "e16aa2a6c03051eb226cfee2811e931ed684d987df0bc8018f58ecc2cb48f22e  /tmp/rev28.zip" | sha256sum -c -
+          tmp=$(mktemp -d)
+          unzip -q /tmp/rev28.zip -d "$tmp"
+          src=$(find "$tmp" -path '*/.github/workflows/build-windows.yml' -print -quit)
+          test -n "$src"
+          cp "$src" build-windows-rev28.txt
+          diff -u .github/workflows/build-windows.yml build-windows-rev28.txt || true
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add build-windows-rev28.txt
+          git commit -m "Restore build-windows-rev28.txt"
+          git push origin HEAD:test-snapmaker-durable-etape3-20261229
