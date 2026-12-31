@@ -1,40 +1,39 @@
 #!/usr/bin/env python3
-"""Rev17 simulation: every opening path for a MakerWorld 3MF.
+"""Rev25 simulation: every opening path for a foreign 3MF.
 
-Routing rules verified in the Snapmaker Orca 2.4.3 source
-(src/slic3r/GUI/Plater.cpp), then modelled here:
+Rev25 converts ANY project made for another printer/slicer
+(Bambu, Orca, Prusa, Creality, Anycubic, Elegoo, QIDI,
+Flashforge, Sovol, Snapmaker non-U1, ...) to the Snapmaker U1,
+filaments/colors/settings kept exactly as they are, with NO
+MultiACE Sync proposal and NO filament change. Routing mirrors
+rev17, generalized:
 
-- Drag-and-drop on the plate / Add file, single 3MF:
-  PlaterDropTarget::OnDropFiles -> Plater::load_files(wxArrayString)
-  -> open_3mf_file -> determine_load_type. Stock: empty plate +
-  default "ask_when_relevant" = open as project; non-empty plate =
-  dialog with "Import geometry only" preselected (m_action = 2);
-  "load_geometry_only" preference = geometry only. Rev17 peeks at
-  Metadata/project_settings.config in open_3mf_file and forces
-  OpenProject for a Bambu project, so the conversion in
-  priv::load_files (load_config) always runs.
-- File > Open Project / Ctrl+O / recent projects / double-click:
-  Plater::load_project(originfile="-") -> determine_load_type.
-  Rev17 peeks there too and forces OpenProject for Bambu.
-  Backup restore ("<silence>"/Restore) is never peeked.
-- File > Import (add_model, LoadModel only): geometry-only escape
-  hatch, stock behaviour, no conversion, no settings touched.
-- Several 3MF dropped together: first = project (converted if
-  Bambu), the rest = geometry only (stock). Known limit: drop
-  MakerWorld files one at a time for a full conversion of each.
-- ZIP containing one project: preview_zip_archive extracts it and
-  calls load_files(wxArrayString), i.e. the drop path above.
+- Drag-and-drop / Add file, single 3MF: open_3mf_file peeks
+  (project_settings.config for Orca-family, Slic3r_PE.config
+  for PrusaSlicer) and forces OpenProject for a foreign
+  project, so conversion in priv::load_files always runs,
+  empty plate or not, whatever the preference.
+- File > Open / recent / double-click: load_project peeks too.
+- Already Snapmaker U1, or no printer identity (plain
+  geometry): stock behaviour exactly, untouched.
+- File > Import (geometry only): stock escape hatch.
+- Several 3MF dropped together: first converted, rest geometry
+  (stock limit, stated).
+- MakerWorld download: load_project, same conversion, summary
+  only, no Sync button.
 
-The peek detection mirrors MultiAceConvert3mf.hpp
-(convert_is_bambu_project, incl. the foreign-printer guard); the
-pure decisions themselves are covered by
-test_multiace_convert3mf.cpp. Originals must stay byte-identical
-and Save must target "<name> - U1.3mf", never the original
-(get_project_filename = folder + project name + extension).
+The peek mirror follows MultiAceConvert3mf.hpp
+(convert_is_foreign_project + Prusa mapper); pure decisions are
+covered by test_multiace_convert3mf.cpp. Originals stay
+byte-identical; Save targets "<name> - U1.3mf".
+Static checks at the end pin the GUI integration in the patch:
+foreign peek/convert entry points, Prusa injection, and the
+absence of any Sync proposal in the conversion summary.
 """
 import hashlib
 import json
 import os
+import pathlib
 import sys
 import tempfile
 import zipfile
@@ -42,33 +41,52 @@ import zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_3mf_fixtures import make_3mf  # noqa: E402
 
+ROOT = pathlib.Path(__file__).resolve().parent.parent
 
-def peek_is_bambu(path):
-    """Mirror of multiace_peek_bambu_3mf + convert_is_bambu_project."""
+
+def peek_is_foreign(path):
+    """Mirror of multiace_peek_foreign_3mf."""
     try:
         with zipfile.ZipFile(path) as z:
-            project = json.loads(z.read("Metadata/project_settings.config"))
+            names = z.namelist()
+            project = None
+            if "Metadata/project_settings.config" in names:
+                project = json.loads(
+                    z.read("Metadata/project_settings.config"))
+            pe = None
+            if "Metadata/Slic3r_PE.config" in names:
+                pe = z.read("Metadata/Slic3r_PE.config").decode(
+                    "utf-8", "replace")
     except Exception:
         return False
-    model = project.get("printer_model", "")
-    settings = project.get("printer_settings_id", "")
-    if "snapmaker" in model.lower() and "u1" in model.lower():
-        return False
-    if "bambu" in model.lower():
-        return True
-    if "bambu" in settings.lower() or "@bbl" in settings.lower():
-        return True
-    if model or settings:
-        return False  # foreign printer identity wins
-    if "@bbl" in project.get("print_settings_id", "").lower():
-        return True
-    return any("@bbl" in f.lower() or "bambu" in f.lower()
-               for f in project.get("filament_settings_id", []))
+    if project is not None:
+        model = project.get("printer_model", "")
+        settings = project.get("printer_settings_id", "")
+        if "snapmaker" in model.lower() and "u1" in model.lower():
+            return False
+        if model or settings:
+            return True
+        if "@bbl" in project.get("print_settings_id", "").lower():
+            return True
+        if any("@bbl" in f.lower() or "bambu" in f.lower()
+               for f in project.get("filament_settings_id", [])):
+            return True
+    if pe is not None:
+        values = {}
+        for line in pe.splitlines():
+            if "=" in line and not line.strip().startswith("#"):
+                key, value = line.split("=", 1)
+                values[key.strip()] = value.strip()
+        model = values.get("printer_model", "")
+        if "snapmaker" in model.lower() and "u1" in model.lower():
+            return False
+        return bool(model or values.get("filament_colour")
+                    or values.get("extruder_colour"))
+    return False
 
 
-def drop_single(bambu, plate_empty, setting):
-    """open_3mf_file with the rev17 peek."""
-    if bambu:
+def drop_single(foreign, plate_empty, setting):
+    if foreign:
         return "project-converted"
     if setting == "load_geometry_only":
         return "geometry"
@@ -78,9 +96,8 @@ def drop_single(bambu, plate_empty, setting):
     return "project-stock"
 
 
-def open_project(bambu, setting):
-    """load_project(originfile='-') with the rev17 peek."""
-    if bambu:
+def open_project(foreign, setting):
+    if foreign:
         return "project-converted"
     if setting == "load_geometry_only":
         return "geometry"
@@ -95,82 +112,93 @@ def main():
             ("loup makerworld.3mf", "Bambu Lab X1 Carbon",
              "Bambu Lab X1 Carbon 0.4 nozzle", True),
             ("p1s.3mf", "Bambu Lab P1S", "Bambu Lab P1S 0.4 nozzle", True),
-            ("a1mini.3mf", "Bambu Lab A1 mini",
-             "Bambu Lab A1 mini 0.4 nozzle", True),
-            ("h2d.3mf", "Bambu Lab H2D", "Bambu Lab H2D 0.4 nozzle", True),
+            ("creality.3mf", "Creality K1 Max",
+             "Creality K1 Max 0.4 nozzle", True),
+            ("orca-voron.3mf", "Voron 2.4", "Voron 2.4 0.4 nozzle", True),
+            ("anycubic.3mf", "Anycubic Kobra 3",
+             "Anycubic Kobra 3 0.4 nozzle", True),
+            ("elegoo.3mf", "Elegoo Neptune 4",
+             "Elegoo Neptune 4 0.4 nozzle", True),
+            ("qidi.3mf", "QIDI X-Max 3", "QIDI X-Max 3 0.4 nozzle", True),
+            ("flashforge.3mf", "Flashforge Adventurer 5M",
+             "Flashforge Adventurer 5M 0.4 nozzle", True),
+            ("snapmaker-artisan.3mf", "Snapmaker Artisan",
+             "Snapmaker Artisan 0.4 nozzle", True),
             ("deja-u1.3mf", "Snapmaker U1", "Snapmaker U1 (0.4 nozzle)",
              False),
-            ("creality.3mf", "Creality K1", "Creality K1 0.4 nozzle",
-             False),
         ]
-        for name, model, settings, expect_bambu in cases:
+        for name, model, settings, expect in cases:
             path = os.path.join(tmp, name)
             make_3mf(path, model, settings, ["#FF0000", "#00FF00"], 1, False)
-            if name == "creality.3mf":
-                # Foreign printer using Bambu filament/process
-                # presets: identity wins, never converted.
-                with zipfile.ZipFile(path) as z:
-                    entries = {n: z.read(n) for n in z.namelist()}
-                project = json.loads(
-                    entries["Metadata/project_settings.config"])
-                project["print_settings_id"] = "0.20mm Standard @BBL X1C"
-                project["filament_settings_id"] = \
-                    ["Bambu PLA Basic @BBL X1C"] * 2
-                entries["Metadata/project_settings.config"] = \
-                    json.dumps(project).encode()
-                with zipfile.ZipFile(path, "w") as z:
-                    for entry_name, data in entries.items():
-                        z.writestr(entry_name, data)
             before = hashlib.sha256(open(path, "rb").read()).hexdigest()
-            got = peek_is_bambu(path)
+            got = peek_is_foreign(path)
             after = hashlib.sha256(open(path, "rb").read()).hexdigest()
             assert before == after, f"{name}: peek modified the original!"
-            assert got == expect_bambu, (name, got, expect_bambu)
-            # Save after conversion writes "<stem> - U1.3mf" beside
-            # the original, never over it.
+            assert got == expect, (name, got, expect)
             stem = os.path.splitext(name)[0]
-            save_target = os.path.join(tmp, stem + " - U1.3mf")
-            assert save_target != path
-            print(f"peek {name}: bambu={got} original intact, "
+            assert os.path.join(tmp, stem + " - U1.3mf") != path
+            print(f"peek {name}: foreign={got} original intact, "
                   f"save -> {stem} - U1.3mf")
 
-        # A generic 3MF without project settings: peek says no,
-        # stock behaviour applies.
+        # PrusaSlicer project (Slic3r_PE.config only) converts.
+        prusa = os.path.join(tmp, "prusa.3mf")
+        with zipfile.ZipFile(prusa, "w") as z:
+            z.writestr("3D/3dmodel.model", "<model/>")
+            z.writestr("Metadata/Slic3r_PE.config",
+                       "printer_model = MK4\n"
+                       "filament_colour = #FF8000;#0040FF\n")
+        assert peek_is_foreign(prusa) is True
+        print("peek prusa.3mf: foreign=True (Slic3r_PE.config)")
+
+        # Generic geometry 3MF: stock behaviour.
         generic = os.path.join(tmp, "generic.3mf")
         with zipfile.ZipFile(generic, "w") as z:
             z.writestr("3D/3dmodel.model", "<model/>")
-        assert peek_is_bambu(generic) is False
-        print("peek generic.3mf: bambu=False (stock path)")
+        assert peek_is_foreign(generic) is False
+        print("peek generic.3mf: foreign=False (stock path)")
 
-    # Drag-and-drop on the plate: Bambu always converts, empty or
-    # not, whatever the preference; others keep the stock choice.
     for plate_empty in (True, False):
         for setting in ("ask_when_relevant", "always_ask",
                         "load_geometry_only", "load_all"):
             assert drop_single(True, plate_empty, setting) == \
                 "project-converted", (plate_empty, setting)
+            assert open_project(True, setting) == "project-converted"
     assert drop_single(False, True, "ask_when_relevant") == "project-stock"
     assert drop_single(False, False, "ask_when_relevant") == \
         "dialog-geometry-preselected"
-    assert drop_single(False, True, "load_geometry_only") == "geometry"
-    print("drop: Bambu converts on empty and non-empty plate, "
-          "all preferences; U1/other keep stock dialog")
-
-    # Open menu / recent / double-click: same force for Bambu.
-    for setting in ("ask_when_relevant", "always_ask",
-                    "load_geometry_only", "load_all"):
-        assert open_project(True, setting) == "project-converted"
     assert open_project(False, "load_geometry_only") == "geometry"
-    print("open/recent: Bambu converts; others keep stock behaviour")
-
-    # Known limits, stated not hidden: geometry-only import menu
-    # never converts (escape hatch); several 3MF dropped together
-    # convert only the first, the rest are geometry (stock).
+    print("drop/open: every foreign project converts on empty and "
+          "non-empty plate, all preferences; U1/geometry keep stock")
     print("import geometry menu: no conversion (escape hatch, stock)")
-    print("multiple 3MF drop: first converted, rest geometry (stock, "
-          "drop MakerWorld files one at a time)")
-    print("zip with one project: drop path, converted")
-    print("rev17 convert paths simulation OK")
+    print("multiple 3MF drop: first converted, rest geometry (stock)")
+
+    # Static GUI integration checks (patch + pure header).
+    patch = (ROOT / "multiace.patch").read_text()
+    header = (ROOT / "overlay/src/libslic3r/"
+              "MultiAceConvert3mf.hpp").read_text()
+    for needle in ("multiace_peek_foreign_3mf",
+                   "multiace_convert_foreign_3mf",
+                   "Metadata/Slic3r_PE.config",
+                   "map_prusa_config",
+                   "convert_is_foreign_project",
+                   "NO MultiACE Sync is"):
+        assert needle in patch, f"patch missing {needle}"
+    # No Sync proposal in the conversion summary dialog anymore.
+    assert 'SetButtonLabel(wxID_YES, wxString::FromUTF8("MultiACE Sync"))' \
+        not in patch
+    assert "multiace_peek_bambu_3mf" not in patch
+    assert "multiace_convert_bambu_3mf" not in patch
+    # Summary text: tels quels, no Sync, no filament change.
+    assert "aucune synchronisation" in header
+    assert "aucun changement de filament" in header
+    assert "ouvre MultiACE Sync" not in header
+    # Filaments never reset by the plan.
+    for key in ('"filament_colour"', '"filament_settings_id"',
+                '"flush_volumes_matrix"', '"prime_volume"'):
+        assert f"reset_if({key}" not in header, key
+    print("static: foreign peek/convert + Prusa injection in patch, "
+          "no Sync proposal, filaments never reset")
+    print("rev25 convert paths simulation OK")
 
 
 if __name__ == "__main__":

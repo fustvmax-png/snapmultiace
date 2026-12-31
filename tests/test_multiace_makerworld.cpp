@@ -1,7 +1,9 @@
-// Rev22 simulation: MakerWorld page under Snapmaker Cloud.
+// Rev23 simulation: MakerWorld page under Snapmaker Cloud.
 // Navigation decisions, download interception, safe file names,
-// response classification (login wall never saved as a .3mf) and
-// clear French errors. No account forced, public download only.
+// response classification (login wall never saved as a .3mf),
+// clear French errors, and the rev23 Retour / Avancer /
+// Recharger / Accueil buttons with SPA history. No account
+// forced, public download only.
 #include "../overlay/src/libslic3r/MultiAceMakerWorld.hpp"
 
 #include <cassert>
@@ -216,6 +218,96 @@ int main()
                MakerWorldDownload::BlockedBySite, 403)
                .find("protection du site") != std::string::npos);
 
-    std::cout << "makerworld rev22 simulation OK\n";
+    // --- Rev23: home detection, SPA history, button states ---
+    assert(makerworld_is_home_url("https://makerworld.com/"));
+    assert(makerworld_is_home_url("https://makerworld.com/fr/"));
+    assert(makerworld_is_home_url("https://makerworld.com/fr"));
+    assert(makerworld_is_home_url("https://www.makerworld.com/en/"));
+    assert(!makerworld_is_home_url(
+        "https://makerworld.com/fr/models/123-loup"));
+    assert(!makerworld_is_home_url(
+        "https://makerworld.com/fr/search/models?keyword=loup"));
+    assert(!makerworld_is_home_url("https://example.com/fr/"));
+    assert(!makerworld_is_home_url("about:blank"));
+
+    // SPA walk: home -> search -> model, all pushState (observed
+    // by polling), then native Retour / Avancer landings.
+    MakerWorldHistory hist;
+    assert(!hist.can_back() && !hist.can_forward());
+    hist.observe("about:blank"); // never an entry
+    hist.observe("https://makerworld.com/fr/");
+    hist.observe("https://makerworld.com/fr/"); // poll, same page
+    assert(hist.size() == 1 && !hist.can_back());
+    hist.observe("https://makerworld.com/fr/search/models"
+                 "?keyword=loup");
+    hist.observe("https://makerworld.com/fr/models/123-loup");
+    assert(hist.size() == 3 && hist.can_back() &&
+           !hist.can_forward());
+    // replaceState on the model page (tab query): no new step.
+    hist.observe("https://makerworld.com/fr/models/123-loup"
+                 "?tab=comments");
+    assert(hist.size() == 3);
+    // Native Retour: observed URL is the previous entry.
+    hist.observe("https://makerworld.com/fr/search/models"
+                 "?keyword=loup");
+    assert(hist.can_back() && hist.can_forward());
+    // Native Avancer: observed URL is the next entry (query kept).
+    hist.observe("https://makerworld.com/fr/models/123-loup"
+                 "?tab=comments");
+    assert(hist.can_back() && !hist.can_forward());
+    // Retour then a new page: forward entries are truncated.
+    hist.observe("https://makerworld.com/fr/search/models"
+                 "?keyword=loup");
+    hist.observe("https://makerworld.com/fr/models/456-ours");
+    assert(hist.can_back() && !hist.can_forward());
+    assert(hist.current().find("456-ours") != std::string::npos);
+    // Downloads / sentinel / external never become entries.
+    hist.observe("https://cdn.example.net/files/Loup.3mf");
+    hist.observe("https://makerworld.com/?snapmultiace_dl_error=403");
+    hist.observe("https://example.com/page");
+    assert(hist.current().find("456-ours") != std::string::npos);
+    // Fallback targets peek only: the index moves when the
+    // loaded page is observed, a failed load changes nothing.
+    assert(hist.back_target().find("keyword=loup") !=
+           std::string::npos);
+    assert(hist.forward_target().empty());
+    hist.observe(hist.back_target()); // fallback load landed
+    assert(hist.can_forward());
+    assert(hist.forward_target().find("456-ours") !=
+           std::string::npos);
+    hist.observe(hist.forward_target());
+    assert(!hist.can_forward());
+
+    // Button states: no view -> all off; awaiting file -> all off.
+    MakerWorldNavButtons btn = makerworld_nav_buttons(
+        false, false, "", false, false, false, false, false);
+    assert(!btn.back && !btn.forward && !btn.reload && !btn.home);
+    btn = makerworld_nav_buttons(
+        true, true, "https://makerworld.com/fr/models/123-loup",
+        true, false, true, false, true);
+    assert(!btn.back && !btn.forward && !btn.reload && !btn.home);
+    // First opening, home still loading from about:blank.
+    btn = makerworld_nav_buttons(true, true, "about:blank",
+                                 false, false, false, false, false);
+    assert(!btn.back && !btn.forward && btn.reload && btn.home);
+    // On the home page: native history points at about:blank,
+    // Retour and Accueil stay off, Recharger on.
+    btn = makerworld_nav_buttons(true, true,
+                                 "https://makerworld.com/fr/",
+                                 true, false, false, false, false);
+    assert(!btn.back && !btn.forward && btn.reload && !btn.home);
+    // On a model page reached by SPA: Retour + Accueil on.
+    btn = makerworld_nav_buttons(
+        true, true, "https://makerworld.com/fr/models/123-loup",
+        false, false, true, false, false);
+    assert(btn.back && !btn.forward && btn.reload && btn.home);
+    // Back on home with a forward page: Avancer on, Accueil off,
+    // Retour on only through our history (previous real page).
+    btn = makerworld_nav_buttons(true, true,
+                                 "https://makerworld.com/fr/",
+                                 true, true, true, true, false);
+    assert(btn.back && btn.forward && btn.reload && !btn.home);
+
+    std::cout << "makerworld rev23 simulation OK\n";
     return 0;
 }

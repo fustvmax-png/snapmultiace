@@ -1,6 +1,9 @@
-// Offline tests rev17: MakerWorld / Bambu 3MF -> Snapmaker U1
-// conversion plan, varied simulated files. Pure logic only: the GUI
-// adapter applies the plan to the stock importer's config/model.
+// Offline tests rev25: any foreign 3MF (Bambu / Orca / Prusa /
+// Creality / ...) -> Snapmaker U1 conversion plan, varied
+// simulated files. Filaments, colors and settings kept exactly
+// as they are, no MultiACE Sync proposed, no filament changed.
+// Pure logic only: the GUI adapter applies the plan to the stock
+// importer's config/model.
 #include "../overlay/src/libslic3r/MultiAceConvert3mf.hpp"
 
 #include <cassert>
@@ -47,8 +50,9 @@ static Convert3mfInput x1c() {
 }
 
 int main() {
-    // Detection: Bambu by model / preset / @BBL suffix; U1 and other
-    // printers never converted.
+    // Detection: Bambu by model / preset / @BBL suffix; rev25
+    // every other printer converts too; only the U1 itself and
+    // identity-less geometry stay untouched.
     assert(convert_is_bambu_project("Bambu Lab P1S", "", "", {}));
     assert(convert_is_bambu_project("", "Bambu Lab A1 mini 0.4 nozzle", "", {}));
     assert(convert_is_bambu_project("", "", "0.16mm Optimal @BBL X1C", {}));
@@ -58,13 +62,38 @@ int main() {
     assert(!convert_is_bambu_project("Creality K1", "Creality K1 0.4 nozzle",
                                      "0.20mm Standard", {"Generic PLA"}));
     assert(!convert_is_bambu_project("", "", "", {}));
-    // Foreign printer merely using Bambu filament / @BBL process
-    // presets: its own printer identity wins, never converted.
-    assert(!convert_is_bambu_project("Creality K1", "Creality K1 0.4 nozzle",
-                                     "0.20mm Standard @BBL X1C",
-                                     {"Bambu PLA Basic @BBL X1C"}));
-    assert(!convert_is_bambu_project("Prusa MK4", "",
-                                     "0.20mm Quality @BBL X1C", {}));
+    // Rev25 foreign detection: any non-U1 printer identity
+    // converts, Bambu filament or not.
+    assert(convert_is_foreign_project("Creality K1",
+                                      "Creality K1 0.4 nozzle",
+                                      "0.20mm Standard", {"Generic PLA"}));
+    assert(convert_is_foreign_project("Creality K1",
+                                      "Creality K1 0.4 nozzle",
+                                      "0.20mm Standard @BBL X1C",
+                                      {"Bambu PLA Basic @BBL X1C"}));
+    assert(convert_is_foreign_project("Prusa MK4", "",
+                                      "0.20mm Quality", {}));
+    assert(convert_is_foreign_project("Anycubic Kobra 3", "", "", {}));
+    assert(convert_is_foreign_project("Elegoo Neptune 4", "", "", {}));
+    assert(convert_is_foreign_project("QIDI X-Max 3", "", "", {}));
+    assert(convert_is_foreign_project("Flashforge Adventurer 5M", "", "", {}));
+    assert(convert_is_foreign_project("Sovol SV08", "", "", {}));
+    assert(convert_is_foreign_project("Voron 2.4", "", "", {}));
+    assert(convert_is_foreign_project("Snapmaker Artisan", "", "", {}));
+    assert(convert_is_foreign_project("", "0.20mm Standard @BBL X1C",
+                                      "", {})); // MakerWorld, no identity
+    assert(!convert_is_foreign_project("Snapmaker U1",
+                                       "Snapmaker U1 (0.4 nozzle)", "", {}));
+    assert(!convert_is_foreign_project("", "", "", {}));
+    assert(!convert_is_foreign_project("", "", "0.20mm Standard",
+                                       {"Generic PLA"}));
+    // Source family wording only.
+    assert(convert_source_kind("Bambu Lab P1S", "", "", {}) == "Bambu Lab");
+    assert(convert_source_kind("Prusa MK4", "", "", {}) == "Prusa");
+    assert(convert_source_kind("Creality K1 Max", "", "", {}) == "Creality");
+    assert(convert_source_kind("Snapmaker Artisan", "", "", {}) ==
+           "Snapmaker");
+    assert(convert_source_kind("Voron 2.4", "", "", {}) == "Voron");
     // No printer identity at all: @BBL clues still detect MakerWorld.
     assert(convert_is_bambu_project("", "", "0.20mm Standard @BBL P1S",
                                     {"Generic PLA"}));
@@ -80,17 +109,29 @@ int main() {
         assert(near(plan.plate_shifts[0].second, 7.0));
         assert(near(plan.wipe_tower_shift.first, 7.0));
         assert(near(plan.wipe_tower_shift.second, 7.0));
-        assert(resets(plan, "filament_map") && resets(plan, "flush_volumes_matrix"));
-        assert(resets(plan, "prime_volume"));
+        // Routing removed; purge settings and filaments kept
+        // exactly as they are (rev25 tels quels).
+        assert(resets(plan, "filament_map"));
+        assert(!resets(plan, "flush_volumes_matrix"));
+        assert(!resets(plan, "flush_volumes_vector"));
+        assert(!resets(plan, "prime_volume"));
         assert(!resets(plan, "layer_height") && !resets(plan, "filament_colour"));
+        assert(!resets(plan, "filament_settings_id"));
         assert(plan.mapped_bed_type.empty());
-        assert(has_warning(plan, "G-code machine Bambu"));
-        assert(has_warning(plan, "AMS"));
+        assert(plan.source_kind == "Bambu Lab");
+        assert(has_warning(plan, "G-code machine d'origine"));
+        assert(has_warning(plan, "Mapping multi-matériau"));
         assert(!plan.drop_sliced_gcode && !plan.clear_filament_gcode);
         const std::string summary = convert_summary_fr(plan, "loup.3mf");
-        assert(summary.find("4 couleur(s)") != std::string::npos);
+        assert(summary.find("4 filament(s) gardé(s) tels quels") !=
+               std::string::npos);
         assert(summary.find("fichier d'origine n'est pas modifié") != std::string::npos);
-        assert(summary.find("MultiACE Sync") != std::string::npos);
+        // Rev25: no Sync proposed, no filament change, said plainly.
+        assert(summary.find("MultiACE Sync") == std::string::npos);
+        assert(summary.find("aucun changement de filament") !=
+               std::string::npos);
+        assert(summary.find("aucune synchronisation proposée") !=
+               std::string::npos);
     }
 
     // Multi-plate P1S, 4 plates (2x2 grid): each plate recenters on
@@ -209,14 +250,16 @@ int main() {
         assert(plan.mapped_bed_type == "High Temp Plate");
         assert(has_warning(plan, "post-traitement"));
         assert(has_warning(plan, "G-code filament"));
-        assert(has_warning(plan, "Découpage Bambu"));
+        assert(has_warning(plan, "Découpage pour l'autre imprimante"));
         assert(has_warning(plan, "personnalisé"));
         assert(has_warning(plan, "Cool Plate"));
         assert(has_warning(plan, "chambre"));
         assert(has_warning(plan, "Timelapse"));
         assert(has_warning(plan, "buse"));
         assert(has_warning(plan, "dépasse le plateau U1"));
-        assert(has_warning(plan, "20 couleurs"));
+        // 20 filaments: all kept tels quels, no lane warning.
+        assert(!has_warning(plan, "20 couleurs"));
+        assert(!has_warning(plan, "bobines maximum"));
     }
 
     // Bed type mapping table.
@@ -241,22 +284,79 @@ int main() {
     // "ams" as a substring of an ordinary word is not the AMS.
     assert(!convert_gcode_is_bambu_only("; params: 12 grams\nM900 K0.02"));
     assert(!convert_gcode_is_bambu_only("M104 S200 ; programs end"));
+    // Rev25 foreign classifier: Prusa MMU / printer checks and
+    // CFS word are foreign-only; generic change code is kept.
+    assert(convert_gcode_is_foreign_only("M701 P0\nM702"));
+    assert(convert_gcode_is_foreign_only("M862.3 P \"MK4\""));
+    assert(convert_gcode_is_foreign_only("; load CFS slot 2"));
+    assert(convert_gcode_is_foreign_only("; MMU2 unload"));
+    assert(!convert_gcode_is_foreign_only("M600\nM104 S210\nM900 K0.04"));
+    assert(!convert_gcode_is_foreign_only("M7010")); // different code
 
-    // Already U1 / not Bambu / empty: untouched, reason given.
+    // Already U1 / empty: untouched, reason given. Prusa and
+    // Creality projects convert (rev25), filaments tels quels.
     {
         Convert3mfInput in = x1c();
         in.printer_model = "Snapmaker U1";
         in.printer_settings_id = "Snapmaker U1 (0.4 nozzle)";
         Convert3mfPlan plan = plan_convert_3mf(in);
         assert(!plan.convert && plan.reason == "already_u1");
-        in.printer_model = "Prusa MK4";
-        in.printer_settings_id = "Prusa MK4 0.4 nozzle";
-        in.print_settings_id = "0.20mm Quality";
-        in.filament_settings_ids = {"Generic PLA"};
-        plan = plan_convert_3mf(in);
-        assert(!plan.convert && plan.reason == "not_bambu");
         plan = plan_convert_3mf(Convert3mfInput{});
-        assert(!plan.convert);
+        assert(!plan.convert && plan.reason == "not_foreign");
+    }
+    {
+        // Prusa MK4 250x210 -> 270: recentered (+10, +30), kind
+        // Prusa, filaments/settings untouched by the plan.
+        Convert3mfInput in = x1c();
+        in.printer_model = "Prusa MK4";
+        in.printer_settings_id = "Original Prusa MK4 0.4 nozzle";
+        in.print_settings_id = "0.20mm Quality @MK4";
+        in.filament_settings_ids = {"Prusament PLA", "Generic PETG"};
+        in.filament_colors = {"#FF8000", "#0040FF"};
+        in.filament_types = {"PLA", "PETG"};
+        in.source_bed_w = 250; in.source_bed_d = 210;
+        in.source_bed_h = 220;
+        Convert3mfPlan plan = plan_convert_3mf(in);
+        assert(plan.convert && plan.source_kind == "Prusa");
+        assert(near(plan.plate_shifts[0].first, 10.0));
+        assert(near(plan.plate_shifts[0].second, 30.0));
+        assert(!resets(plan, "filament_colour"));
+        const std::string summary = convert_summary_fr(plan, "mk4.3mf");
+        assert(summary.find("Fichier Prusa converti") !=
+               std::string::npos);
+        assert(summary.find("MultiACE Sync") == std::string::npos);
+    }
+    {
+        // Creality K1 Max 300 -> 270 and Orca generic Voron:
+        // converted, bigger bed warned, known-bed fallback used.
+        Convert3mfInput in = x1c();
+        in.printer_model = "Creality K1 Max";
+        in.printer_settings_id = "Creality K1 Max 0.4 nozzle";
+        in.source_bed_w = in.source_bed_d = in.source_bed_h = 0;
+        Convert3mfPlan plan = plan_convert_3mf(in);
+        assert(plan.convert && plan.source_kind == "Creality");
+        assert(near(plan.plate_shifts[0].first, -15.0));
+        assert(has_warning(plan, "plus grand que celui de la U1"));
+        in.printer_model = "Voron 2.4 350";
+        in.printer_settings_id = "Voron 2.4 350 0.4 nozzle";
+        in.source_bed_w = in.source_bed_d = 350;
+        plan = plan_convert_3mf(in);
+        assert(plan.convert && plan.source_kind == "Voron");
+        assert(near(plan.plate_shifts[0].first, -40.0));
+    }
+    {
+        // Known-bed fallback table (only without printable_area).
+        double w = 0, d = 0, h = 0;
+        convert_known_bed("Prusa MINI+", w, d, h);
+        assert(w == 180 && d == 180);
+        convert_known_bed("Original Prusa XL", w, d, h);
+        assert(w == 360 && d == 360);
+        convert_known_bed("Creality K1", w, d, h);
+        assert(w == 220 && d == 220);
+        convert_known_bed("Anycubic Kobra 3", w, d, h);
+        assert(w == 250 && d == 250);
+        convert_known_bed("Unknown Printer Z9", w, d, h);
+        assert(w == 0 && d == 0); // never guessed
     }
 
     // Generic filament G-code only: kept entirely, no warning.
@@ -281,6 +381,80 @@ int main() {
             assert(near(shift.first, 0.0) && near(shift.second, 0.0));
     }
 
-    std::printf("rev17 convert3mf tests OK\n");
+    // PrusaSlicer Slic3r_PE.config: parsed and mapped with the
+    // creator values unchanged (filaments, colors, settings).
+    {
+        const std::string text =
+            "# generated by PrusaSlicer 2.9\n"
+            "printer_model = MK4\n"
+            "printer_settings_id = Original Prusa MK4 0.4 nozzle\n"
+            "print_settings_id = 0.20mm Quality @MK4\n"
+            "filament_settings_id = \"Prusament PLA Orange\";\"Generic PETG\"\n"
+            "filament_colour = #FF8000;#0040FF\n"
+            "filament_type = PLA;PETG\n"
+            "temperature = 215;240\n"
+            "first_layer_temperature = 215;240\n"
+            "bed_temperature = 60;80\n"
+            "extrusion_multiplier = 1;0.95\n"
+            "layer_height = 0.2\n"
+            "first_layer_height = 0.2\n"
+            "perimeters = 3\n"
+            "fill_density = 15%\n"
+            "fill_pattern = gyroid\n"
+            "support_material = 1\n"
+            "external_perimeter_speed = 45\n"
+            "bed_shape = 0x0,250x0,250x210,0x210\n"
+            "max_print_height = 220\n"
+            "nozzle_diameter = 0.4\n"
+            "start_gcode = M862.3 P \"MK4\"\n";
+        const PrusaMappedConfig mapped =
+            map_prusa_config(parse_slic3r_pe_config(text));
+        assert(mapped.printer_model == "Prusa MK4");
+        assert(mapped.filament_colors.size() == 2);
+        assert(mapped.filament_colors[0] == "#FF8000");
+        assert(mapped.filament_names.size() == 2);
+        assert(mapped.filament_names[0] == "Prusament PLA Orange");
+        assert(near(mapped.bed_w, 250) && near(mapped.bed_d, 210));
+        assert(near(mapped.bed_h, 220) && near(mapped.nozzle, 0.4));
+        auto entry = [&mapped](const std::string& key) {
+            for (const auto& e : mapped.entries)
+                if (e.first == key) return e.second;
+            return std::string("<absent>");
+        };
+        // Values tels quels; only key names / list separator adapt.
+        assert(entry("filament_colour") == "#FF8000;#0040FF");
+        assert(entry("nozzle_temperature") == "215,240");
+        assert(entry("hot_plate_temp") == "60,80");
+        assert(entry("filament_flow_ratio") == "1,0.95");
+        assert(entry("wall_loops") == "3");
+        assert(entry("sparse_infill_density") == "15%");
+        assert(entry("sparse_infill_pattern") == "gyroid");
+        assert(entry("enable_support") == "1");
+        assert(entry("outer_wall_speed") == "45");
+        // Machine keys never injected: U1 profile replaces them.
+        assert(entry("bed_shape") == "<absent>");
+        assert(entry("start_gcode") == "<absent>");
+        assert(entry("printer_model") == "<absent>");
+    }
+    {
+        // Unknown enum value skipped and counted, never guessed;
+        // extruder_colour fallback; quoted filament G-code kept.
+        const std::string text =
+            "printer_model = MINI\n"
+            "extruder_colour = #00FF00\n"
+            "fill_pattern = 3dhoneycomb\n"
+            "start_filament_gcode = \"M104 S210\";\"M701 P1\"\n"
+            "filament_colour = #00FF00;#0000FF\n";
+        const PrusaMappedConfig mapped =
+            map_prusa_config(parse_slic3r_pe_config(text));
+        assert(mapped.printer_model == "Prusa MINI");
+        assert(mapped.skipped_keys == 1);
+        bool has_gcode = false;
+        for (const auto& e : mapped.entries)
+            has_gcode = has_gcode || e.first == "filament_start_gcode";
+        assert(has_gcode);
+    }
+
+    std::printf("rev25 convert3mf tests OK\n");
     return 0;
 }

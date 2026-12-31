@@ -1,5 +1,5 @@
 #pragma once
-// SnapMultiACE rev22: MakerWorld page on the Home tab, under
+// SnapMultiACE rev23: MakerWorld page on the Home tab, under
 // Snapmaker Cloud. Pure logic only (no GUI, no network, no file
 // access): the GUI layer shows the real makerworld.com page in a
 // web view, asks here what to do with each navigation, and only
@@ -27,7 +27,13 @@
 // that a login is required, we say so clearly and stop: the user
 // may sign in on the real page if they want to, or download the
 // file themselves and drag it in. Nothing is retried behind their
-// back.
+// back. Rev23: the Retour / Avancer / Recharger / Accueil
+// MakerWorld buttons get a real enabled/disabled state and a
+// history that follows the site's SPA routing (pushState /
+// replaceState fire no wxWebView navigation event, so the GUI
+// polls the current URL lightly while the page is shown and
+// feeds MakerWorldHistory below; native GoBack/GoForward stays
+// first choice, our history is the fallback and the state).
 #include <algorithm>
 #include <cctype>
 #include <string>
@@ -619,6 +625,206 @@ inline bool makerworld_download_stalled(long long now_seconds,
 {
     return now_seconds - last_byte_seconds >=
            kMakerWorldStallSeconds;
+}
+
+// --- Rev23: navigation buttons + SPA history --------------------
+
+// The site home, in any language variant the site itself uses
+// ("/", "/fr", "/fr/", "/en", ...): Accueil is disabled there
+// (Recharger refreshes it) and Retour must never fall back to
+// the initial about:blank entry the web view starts on.
+inline bool makerworld_is_home_url(const std::string& url)
+{
+    const MakerWorldUrl parsed = makerworld_parse_url(url);
+    if (parsed.scheme != "https" || parsed.has_userinfo ||
+        !makerworld_host_is(parsed.host, "makerworld.com"))
+        return false;
+    std::string path = makerworld_lower(parsed.path);
+    while (path.size() > 1 && path.back() == '/')
+        path.pop_back();
+    if (path.empty() || path == "/")
+        return true;
+    // One short language segment only ("/fr", "/en", "/zh-cn").
+    if (path.size() < 3 || path.size() > 6 || path[0] != '/')
+        return false;
+    for (std::size_t i = 1; i < path.size(); ++i) {
+        const char c = path[i];
+        if (!((c >= 'a' && c <= 'z') || c == '-'))
+            return false;
+    }
+    return true;
+}
+
+// Comparison key for history entries: fragment dropped, one
+// trailing slash dropped, scheme/host lower-cased by the parser.
+// The query stays: a different search is a different page.
+inline std::string makerworld_history_key(const std::string& url)
+{
+    std::string key = url;
+    const std::size_t hash = key.find('#');
+    if (hash != std::string::npos)
+        key = key.substr(0, hash);
+    const MakerWorldUrl parsed = makerworld_parse_url(key);
+    if (!parsed.host.empty()) {
+        const std::size_t query = key.find('?');
+        std::string head = query == std::string::npos
+                               ? key
+                               : key.substr(0, query);
+        while (head.size() > 3 && head.back() == '/' &&
+               head.compare(head.size() - 3, 3, "://") != 0)
+            head.pop_back();
+        key = head + (query == std::string::npos
+                          ? std::string()
+                          : key.substr(query));
+    }
+    return key;
+}
+
+// Our own back/forward stack, fed with the URLs the GUI observes
+// (navigation events + light polling of the current URL while
+// the MakerWorld page is shown). MakerWorld is a SPA: most
+// in-site moves are history.pushState, which fire no wxWebView
+// navigation event, so without this the buttons could neither
+// show a truthful state nor fall back when the backend does not
+// expose the SPA entries through CanGoBack. Native
+// GoBack/GoForward remains the first choice in the GUI (it
+// preserves the page state through popstate); this stack only
+// decides the enabled state and provides the fallback target.
+class MakerWorldHistory {
+public:
+    // Observe the URL now shown. Only real pages are kept:
+    // about:blank, downloads, the rev22 error sentinel and
+    // refused/external URLs never become history entries.
+    void observe(const std::string& url)
+    {
+        if (url.empty() || url == "about:blank")
+            return;
+        std::string detail;
+        if (makerworld_is_page_fetch_error(url, detail))
+            return;
+        if (makerworld_navigation(url) != MakerWorldNav::AllowPage)
+            return;
+        const std::string key = makerworld_history_key(url);
+        if (m_index >= 0 &&
+            makerworld_history_key(m_entries[m_index]) == key)
+            return; // still on the same page (polling, reload)
+        if (m_index > 0 &&
+            makerworld_history_key(m_entries[m_index - 1]) == key) {
+            --m_index; // native Retour landed on the previous page
+            return;
+        }
+        if (m_index >= 0 &&
+            m_index + 1 < static_cast<int>(m_entries.size()) &&
+            makerworld_history_key(m_entries[m_index + 1]) == key) {
+            ++m_index; // native Avancer landed on the next page
+            return;
+        }
+        if (m_index >= 0 && same_page_other_query(
+                                m_entries[m_index], url)) {
+            // replaceState (search filters, sort, ...): same page,
+            // new query -- update the entry, no phantom Retour step.
+            m_entries[m_index] = url;
+            return;
+        }
+        // New page: any forward entries are gone, as in a browser.
+        m_entries.resize(static_cast<std::size_t>(m_index + 1));
+        m_entries.push_back(url);
+        m_index = static_cast<int>(m_entries.size()) - 1;
+        if (m_entries.size() > kMaxEntries) {
+            const std::size_t drop = m_entries.size() - kMaxEntries;
+            m_entries.erase(m_entries.begin(),
+                            m_entries.begin() +
+                                static_cast<std::ptrdiff_t>(drop));
+            m_index -= static_cast<int>(drop);
+        }
+    }
+
+    bool can_back() const { return m_index > 0; }
+    bool can_forward() const
+    {
+        return m_index >= 0 &&
+               m_index + 1 < static_cast<int>(m_entries.size());
+    }
+    std::string current() const
+    {
+        return m_index >= 0 ? m_entries[m_index] : std::string();
+    }
+    // Fallback targets (native history unavailable): peek only,
+    // the index moves when observe() sees the loaded page, so a
+    // failed load leaves the stack exactly as it was.
+    std::string back_target() const
+    {
+        return can_back() ? m_entries[m_index - 1] : std::string();
+    }
+    std::string forward_target() const
+    {
+        return can_forward() ? m_entries[m_index + 1]
+                             : std::string();
+    }
+    std::size_t size() const { return m_entries.size(); }
+
+private:
+    static constexpr std::size_t kMaxEntries = 100;
+    static bool same_page_other_query(const std::string& a,
+                                      const std::string& b)
+    {
+        const MakerWorldUrl pa = makerworld_parse_url(a);
+        const MakerWorldUrl pb = makerworld_parse_url(b);
+        if (pa.host.empty() || pa.host != pb.host)
+            return false;
+        std::string path_a = pa.path;
+        std::string path_b = pb.path;
+        while (path_a.size() > 1 && path_a.back() == '/')
+            path_a.pop_back();
+        while (path_b.size() > 1 && path_b.back() == '/')
+            path_b.pop_back();
+        return path_a == path_b;
+    }
+    std::vector<std::string> m_entries;
+    int                      m_index = -1;
+};
+
+struct MakerWorldNavButtons {
+    bool back    = false;
+    bool forward = false;
+    bool reload  = false;
+    bool home    = false;
+};
+
+// Enabled state of the four buttons. Rules:
+// - no web view (unsupported computer): everything disabled;
+// - while the page itself is fetching a profile file
+//   (awaiting_file), navigation would kill that fetch: all four
+//   disabled for those few seconds, the cancel button stays;
+// - Retour: our history has a previous page, or the native
+//   history does and we are not on the home page (at home the
+//   only native entry behind is the initial about:blank, which
+//   must never be shown);
+// - Avancer: our history or the native history has a next page;
+// - Recharger: always with a view (before the first load or
+//   after an error it loads the home page instead of reloading
+//   about:blank);
+// - Accueil MakerWorld: disabled on the home page itself.
+inline MakerWorldNavButtons makerworld_nav_buttons(
+    bool has_view, bool loaded, const std::string& current_url,
+    bool native_can_back, bool native_can_forward,
+    bool history_can_back, bool history_can_forward,
+    bool awaiting_file)
+{
+    MakerWorldNavButtons out;
+    if (!has_view || awaiting_file)
+        return out;
+    const bool on_page = loaded && !current_url.empty() &&
+                         current_url != "about:blank";
+    out.back = on_page &&
+               (history_can_back ||
+                (native_can_back &&
+                 !makerworld_is_home_url(current_url)));
+    out.forward = on_page &&
+                  (history_can_forward || native_can_forward);
+    out.reload  = true;
+    out.home    = !makerworld_is_home_url(current_url);
+    return out;
 }
 
 } // namespace multiace

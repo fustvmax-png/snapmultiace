@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rev22 MakerWorld home page: static integration checks.
+"""Rev25 (base rev19 publiee, reprise propre) MakerWorld home page: static integration checks.
 
 Home tab keeps its index and the stock Snapmaker Cloud page;
 MakerWorld is a plain web view under it (no Snapmaker script
@@ -24,7 +24,7 @@ def check(cond, msg):
 
 
 # --- Identity / base rev20 kept ---
-check("kCurrentRev = 22" in update, "kCurrentRev 22")
+check("kCurrentRev = 25" in update, "kCurrentRev 25")
 check("post_body_set" in patch, "rev20 dryer transport fix kept")
 check((ROOT / "overlay/src/libslic3r/MultiAceConvert3mf.hpp").exists(),
       "rev20 converter kept")
@@ -116,4 +116,40 @@ for needle in ["BlockedBySite", "Cancelled", "Stalled"]:
 for needle in ["Cancelled", "Stalled"]:
     check(needle in patch, f"rev22 GUI kind missing {needle}")
 
-print("makerworld home rev22 static checks OK")
+# --- Rev23: Retour / Avancer / Recharger / Accueil, SPA history ---
+# Buttons kept as members, enabled state from the pure core,
+# native history first, our SPA history as fallback, light poll
+# while shown (pushState fires no navigation event).
+for needle in ["m_makerworld_back_button", "m_makerworld_forward_button",
+               "m_makerworld_reload_button", "m_makerworld_home_button",
+               "multiace_makerworld_refresh_nav",
+               "multiace_makerworld_go_back",
+               "multiace_makerworld_go_forward",
+               "multiace_makerworld_reload",
+               "multiace_makerworld_go_home",
+               "makerworld_nav_buttons", "MakerWorldHistory",
+               "m_makerworld_history.observe",
+               "back_target()", "forward_target()",
+               "makerworld_is_home_url",
+               "wxEVT_WEBVIEW_NAVIGATED", "wxEVT_WEBVIEW_LOADED",
+               "wxEVT_WEBVIEW_TITLE_CHANGED",
+               "IsShownOnScreen", "nav_timer->Start(500)",
+               "GetCurrentURL"]:
+    check(needle in patch, f"rev23 navigation missing {needle}")
+for needle in ["MakerWorldHistory", "makerworld_nav_buttons",
+               "makerworld_is_home_url", "back_target",
+               "forward_target"]:
+    check(needle in header, f"rev23 pure core missing {needle}")
+# Old always-enabled handlers and the loaded-flag home hack are gone.
+check("m_makerworld_loaded = false;\n+                multiace_show_home_page(true)" not in patch,
+      "rev22 home hack gone")
+check("back_button->Disable()" in patch
+      and "forward_button->Disable()" in patch,
+      "back/forward start disabled")
+# Poll is local only: no network call in the refresh function.
+refresh = patch.split("multiace_makerworld_refresh_nav()")[1].split(
+    "multiace_makerworld_go_back()")[0]
+for forbidden in ["LoadURL", "Http", "RunScript"]:
+    check(forbidden not in refresh, f"refresh must stay local: {forbidden}")
+
+print("makerworld home rev23 static checks OK")

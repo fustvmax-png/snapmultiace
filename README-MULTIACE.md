@@ -1185,3 +1185,234 @@ Retour réel rev21 : modèle A400M, clic Télécharger → message
   clair ; retour Snapmaker Cloud intact ; points rev20/rev21
   restants. Tant que ce test n'est pas fait : piste étayée par
   l'audit, pas « réglé ».
+
+## Rev23 — Boutons MakerWorld Retour / Avancer / Recharger / Accueil (2026-12-31)
+
+Base **rev22 complète** (téléchargement MakerWorld A400M inclus),
+**rien compilé (slicer), rien publié** : compilation seulement
+après feu vert de Fabrice, la rev22 étant en cours de build.
+`kCurrentRev = 23`.
+
+- **Audit rev21/rev22** : les quatre boutons existaient mais
+  toujours actifs, sans état : Retour à l'accueil pouvait
+  retomber sur la page blanche initiale (`about:blank`),
+  Recharger sur une page jamais chargée rechargeait le blanc,
+  Accueil passait par un drapeau `loaded` remis à faux. Surtout,
+  MakerWorld est une SPA : la plupart des déplacements dans le
+  site sont des `history.pushState`, qui ne déclenchent aucun
+  événement de navigation wxWebView — un état de boutons basé
+  sur les seuls événements serait resté faux.
+- **Historique SPA propre** (`MakerWorldHistory`, logique pure
+  dans `MultiAceMakerWorld.hpp`) : alimenté par les événements
+  de navigation pleine page (`NAVIGATED` / `LOADED` /
+  `TITLE_CHANGED`) et par un sondage léger de l'URL courante
+  toutes les 500 ms **seulement quand la page MakerWorld est à
+  l'écran** (appels locaux, aucun réseau). Seules les vraies
+  pages deviennent des entrées (jamais `about:blank`, un
+  téléchargement, la sentinelle d'erreur rev22 ou un site
+  externe) ; un `replaceState` (filtres de recherche, tri…)
+  met à jour l'entrée sans créer de faux pas Retour ; une
+  nouvelle page efface les entrées Avancer, comme un navigateur ;
+  100 entrées maximum.
+- **Boutons fonctionnels** : Retour / Avancer utilisent d'abord
+  l'historique natif de la vue (`GoBack` / `GoForward`, état de
+  la page préservé par `popstate`), avec notre historique en
+  repli si le moteur n'expose pas les entrées SPA. Recharger
+  recharge la page courante, ou charge l'accueil si rien n'est
+  encore chargé / page blanche après erreur. Accueil MakerWorld
+  charge directement l'accueil officiel (langue de l'interface),
+  sans toucher au drapeau de chargement paresseux.
+- **État activé / désactivé** (`makerworld_nav_buttons`, pur et
+  testé) : pas de vue web = tout désactivé ; pendant que la page
+  demande le fichier profil (rev22), les quatre boutons sont
+  désactivés quelques secondes pour ne pas tuer cette demande
+  (Annuler reste actif) ; à l'accueil, Retour et Accueil sont
+  désactivés (jamais de retour à la page blanche), Recharger
+  actif ; sur une page modèle atteinte en SPA, Retour et Accueil
+  actifs ; Avancer actif seulement s'il existe une page suivante
+  (historique natif ou le nôtre). Infobulles en français.
+- **Inchangé** : page officielle sous Snapmaker Cloud, aucun
+  compte forcé, aucun cookie lu, téléchargement rev22 complet
+  (progression, annulation, chien de garde, conversion rev20,
+  bascule Préparer), tout le reste de la rev22.
+- **Tests** : `test_multiace_makerworld.cpp` étendu (accueil
+  toutes variantes de langue, marche SPA accueil → recherche →
+  modèle, Retour/Avancer natifs observés, `replaceState` sans
+  faux pas, troncature Avancer, téléchargement/sentinelle/externe
+  jamais en historique, cibles de repli, matrice d'état des
+  boutons) + `test_makerworld_home.py` rev23 (boutons membres,
+  sondage local seulement, anciens handlers toujours actifs
+  absents) + `test_multiace_update.cpp` rev23. Suite complète
+  verte hors ligne, `git apply --check` OK sur Snapmaker Orca
+  2.4.3 propre.
+- **À prouver en vrai, après feu vert de compilation** :
+  accueil MakerWorld (Retour/Accueil grisés) → recherche →
+  modèle (Retour actif) → Retour revient à la recherche →
+  Avancer revient au modèle → Accueil → Recharger ; téléchargement
+  A400M toujours OK ; retour Snapmaker Cloud intact. Tant que ce
+  test n'est pas fait : préparé et testé hors ligne, pas « réglé ».
+
+## Rev24 — Convertisseur tous 3MF étrangers vers U1, filaments tels quels (2026-12-31)
+
+Base **rev23 complète**, **rien compilé (slicer), rien publié** :
+compilation seulement après feu vert de Fabrice.
+`kCurrentRev = 24`. Demande : convertisseur comme any2orca
+(principes publics, aucun code copié), tous les 3MF
+Bambu/Prusa/Orca/Creality etc. vers la U1, filaments, couleurs
+et réglages tels quels, **aucune proposition MultiACE Sync,
+aucun changement de filament**.
+
+- **Tout projet d'une autre imprimante convertit** : Bambu
+  Studio/MakerWorld, OrcaSlicer (Voron, Sovol…), PrusaSlicer,
+  Creality Print, Anycubic, Elegoo, QIDI, Flashforge,
+  Snapmaker non-U1 (Artisan, J1…), toute identité imprimante
+  non-U1 dans `project_settings.config`, indices MakerWorld
+  sans identité, et projets PrusaSlicer via
+  `Metadata/Slic3r_PE.config`. Déjà Snapmaker U1 ou géométrie
+  sans identité : parcours d'origine exact, rien touché.
+  Mêmes parcours qu'en rev17 : glisser sur le plateau (vide ou
+  non), Ajouter, Fichier > Ouvrir, récents, double-clic, ZIP,
+  téléchargement MakerWorld rev22/rev23 ; Import géométrie
+  seule reste la porte de sortie ; plusieurs 3MF glissés
+  ensemble = premier converti, suivants en géométrie (origine).
+- **Filaments, couleurs, réglages tels quels** : objets,
+  plateaux, peinture, chaque filament (nom, ordre, couleur,
+  type, températures, débit, ventilateur, G-code filament
+  générique) et les réglages du créateur (couches, murs,
+  remplissage, supports, vitesses, volumes de purge et prime
+  volume compris, désormais gardés) sont inchangés, quel que
+  soit leur nombre. Seule l'identité imprimante vient du
+  profil Snapmaker U1 de l'utilisateur (sinon profil système
+  0.4) : G-code machine, plateau, limites, têtes. Recentrage
+  de chaque plateau sur le 270×270 (taille d'origine lue dans
+  le fichier, repli modèles connus Bambu/Prusa/Creality/
+  Anycubic/Elegoo/QIDI/Flashforge/Sovol, inconnue = positions
+  gardées et signalées, jamais devinées), tour de purge
+  recentrée. Retirés et dits dans le résumé, seulement ce qui
+  ne peut pas exister sur la U1 : mapping multi-matériau
+  AMS/MMU/CFS, macros G-code filament/plateau étrangères
+  (AMS Bambu, MMU et contrôles imprimante Prusa M862…),
+  script de post-traitement (jamais exécuté), identifiants
+  d'hôte, découpage fait pour l'autre imprimante, plateau
+  hors U1 adapté et signalé, compatibilités étrangères.
+- **PrusaSlicer** : l'importeur d'origine charge la géométrie
+  mais pas `Slic3r_PE.config` ; rev24 le lit en lecture seule
+  et injecte les clés connues traduites en clés Orca avec les
+  valeurs du créateur inchangées (filaments/couleurs/types,
+  températures, débit, couches, murs, remplissage, supports,
+  vitesses, accélérations, tour de purge), sans jamais écraser
+  une valeur déjà chargée par l'origine. Clé sans équivalent
+  direct ou valeur inconnue : sautée, comptée et dite dans le
+  résumé, jamais devinée. Clés machine Prusa jamais injectées.
+- **Aucune proposition Sync** : le résumé de conversion n'a
+  plus qu'un bouton OK (avant : « MultiACE Sync » / « Plus
+  tard »), et dit « filaments, couleurs et réglages tels
+  quels : aucun changement de filament, aucune
+  synchronisation proposée ». Le bouton MultiACE Sync de
+  Préparer et la fenêtre Sync existent toujours si Fabrice les
+  ouvre lui-même ; la conversion ne les propose plus et ne
+  lit jamais l'imprimante. Fichier d'origine jamais modifié,
+  projet renommé « nom - U1 », enregistrer écrit un nouveau
+  fichier.
+- **Tests** : `test_multiace_convert3mf.cpp` rev24 (détection
+  Bambu/Creality/Prusa/Anycubic/Elegoo/QIDI/Flashforge/Sovol/
+  Voron/Artisan, U1 et géométrie intacts, X1C/P1S/A1 mini/H2D,
+  MK4 250×210 recentré, K1 Max et Voron plus grands que la U1,
+  repli plateaux connus, purges gardées, résumé sans Sync,
+  G-code étranger AMS/MMU/CFS contre générique gardé, parser
+  et mapper Prusa valeurs inchangées) +
+  `test_3mf_fixtures.py` (vrais .3mf Bambu/Creality/U1/Prusa,
+  original byte-identique) + `test_convert_paths.py` (peek
+  étranger tous parcours, Prusa, géométrie, contrôles statiques
+  patch : entrée étrangère, injection Prusa, aucun bouton Sync
+  dans le résumé, filaments jamais réinitialisés) + suite
+  complète. Principes publics any2orca seulement (tout filament
+  gardé dans l'ordre, réglages du créateur gardés, identité
+  imprimante remplacée par la U1, fichier « - U1 », local sans
+  envoi), aucun code copié, et plus strict : aucun remappage
+  de filament, aucune Sync proposée.
+- **À prouver en vrai, après feu vert de compilation** : un
+  3MF de chaque famille (MakerWorld Bambu multicolore, Prusa
+  MK4, Creality, Orca Voron) glissé sur le plateau → profil U1,
+  filaments/couleurs/réglages identiques à l'origine, résumé
+  juste sans proposition Sync, découpage puis petite pièce
+  surveillée ; rouvrir un projet U1 = aucun résumé ; enregistrer
+  = nouveau fichier « - U1 », original inchangé. Tant que ce
+  test n'est pas fait : préparé et testé hors ligne, pas
+  « réglé ».
+
+## Rev25 — Reprise propre depuis la rev19 publiée (2026-12-31)
+
+Base **rev19 publiée** (Latest v1.1.0-rev19), reprise proprement :
+chaque bloc ajouté depuis a été ré-audité fichier par fichier
+contre la rev19, rien d'autre n'a été repris. **Rien compilé
+(slicer), rien publié** : zip de test seulement, compilation
+après feu vert de Fabrice. `kCurrentRev = 25`. Les rev20 à rev24
+sont des étapes de test dépassées par cette rev25 ; le build
+rev22 en cours doit être arrêté et ne pas être utilisé/testé.
+
+Blocs repris, un par un, sur la rev19 :
+
+- **Renommage SnapMultiACE + logo n°2 « S filaments »** :
+  titre/splash/À propos, `SnapMultiACE.exe`, raccourcis bureau et
+  menu Démarrer (ancien retiré), dossier d'installation et
+  registre `SnapMultiACE`, config `%APPDATA%\SnapMultiACE` avec
+  migration par copie depuis l'ancien dossier de test (ancien
+  intact, jamais d'écrasement), famille d'icônes logo 2 partout.
+- **Séchage transport** : corps POST vide explicite envoyé en
+  `Content-Length: 0` (`post_body_set`), callback de lecture
+  libcurl installé seulement là où un vrai `form_file` le
+  soutient ; même transport réparé pour Charger/Décharger/
+  Enregistrer. Envoi après fermeture du dialogue, compte rendu
+  parenté au panneau, journal avec statut HTTP, hôte re-validé
+  LAN/Tailscale à l'envoi. Piste étayée, pas « réglé » avant le
+  test réel.
+- **Attente Print Hub + imprimante** : « Envoyer sans imprimer »
+  dépose le même fichier aux deux endroits (copie racine fichiers
+  imprimante + copie `multiace_queue/` Print Hub, les deux
+  `print=false`, échec net = deux copies retirées).
+- **MakerWorld page + boutons + téléchargement** : vraie page
+  officielle dans l'Accueil sous Snapmaker Cloud (cloud intact,
+  aucun compte forcé, aucun cookie lu), boutons Retour/Avancer/
+  Recharger/Accueil fonctionnels avec historique SPA et état
+  activé/désactivé, téléchargement profil par la page elle-même
+  puis fichier signé récupéré sans cookies (TLS vérifié,
+  200 Mo max), progression visible, annulation, chien de garde
+  45 s sans octet, messages distincts, ouverture convertie avec
+  bascule sur Préparer.
+- **Convertisseur any2orca, filaments tels quels, sans synchro
+  forcée** : tout 3MF d'une autre imprimante/slicer (Bambu/
+  MakerWorld, Prusa, Orca, Creality, Anycubic, Elegoo, QIDI,
+  Flashforge, Snapmaker non-U1…) converti vers la U1 selon les
+  principes publics any2orca, aucun code copié : objets,
+  plateaux, peinture, chaque filament (nom, ordre, couleur,
+  type, températures, débit) et réglages du créateur gardés
+  tels quels ; seule l'identité imprimante vient du profil U1.
+  Retirés et dits : mapping AMS/MMU/CFS, macros étrangères,
+  post-traitement, identifiants d'hôte, découpage étranger.
+  **Aucune proposition MultiACE Sync** après conversion (résumé
+  bouton OK seul), aucun filament changé/remappé. Prusa :
+  `Slic3r_PE.config` lu en lecture seule, clés connues injectées
+  valeurs inchangées. Original jamais modifié, projet
+  « nom - U1 ».
+
+- **Audit rev19 → rev25** : seuls les fichiers de ces blocs
+  diffèrent de la rev19 publiée (patch, workflow identité/logo,
+  overlay logo 2 + migration + convertisseur + MakerWorld,
+  runner d'envoi deux endroits, en-tête Appareil séchage,
+  identité de rev, tests et notes). Aucune adresse personnelle
+  (exemples génériques seulement, déjà en rev19). Patch vérifié
+  `git apply --check` sur Snapmaker Orca 2.4.3 propre.
+- **Tests** : suite complète hors ligne verte (14 C++ + 5
+  Python) : identité/renommage, migration config, séchage/
+  transport, attente deux endroits, MakerWorld page/boutons/
+  téléchargement, convertisseur toutes familles filaments tels
+  quels sans Sync, mise à jour rev25.
+- **À prouver en vrai, après feu vert de compilation** :
+  titre/logo/raccourci/migration ; Sécher ACE 1 puis ACE 2,
+  Arrêter, Charger/Décharger ; Envoyer sans imprimer visible
+  Print Hub ET fichiers imprimante ; MakerWorld navigation
+  complète + A400M téléchargé converti dans Préparer ; un 3MF
+  de chaque famille converti filaments identiques sans
+  proposition Sync. Tant que ce test n'est pas fait : préparé
+  et testé hors ligne, pas « réglé ».

@@ -1,19 +1,32 @@
 #pragma once
-// Rev17 (Fabrice 2026-12-30): open a MakerWorld / Bambu Lab 3MF and
-// convert it automatically to the Snapmaker U1, like the existing
-// Bambu -> U1 converters, but inside the slicer and in memory only.
-// Pure logic, no GUI / network / file access: the GUI layer reads the
-// archive with the stock importer, asks here for a plan, then applies
-// it to the loaded config / plates before anything is selected.
-// Rules (Fabrice): objects, plates, paint colors and compatible
-// project settings are kept; the printer profile becomes the user's
-// Snapmaker U1 profile; ACE filaments then come from the existing
-// MultiACE Sync window (installation lanes, cancel = colors kept);
-// incompatible settings are reset and reported, never silently kept
-// when they could break the print; the original file is never
-// written (conversion in memory, project renamed "<name> - U1" so a
-// later Save writes a new file). A file already for the U1, or not
-// Bambu at all, is left completely untouched.
+// Rev25 (Fabrice 2026-12-31): open a 3MF project from ANY other
+// printer / slicer (Bambu Studio, OrcaSlicer, PrusaSlicer,
+// Creality Print, Anycubic, Elegoo, QIDI, Flashforge, Sovol,
+// Snapmaker non-U1, ...) and convert it automatically to the
+// Snapmaker U1, inside the slicer and in memory only. Public
+// principles of the existing any2orca-style converters, no code
+// copied: geometry, plates, paint, every filament with its name,
+// color, type, order and settings, and the creator's print
+// settings are kept exactly as they are ("tels quels"); only the
+// printer identity / machine keys come from the user's Snapmaker
+// U1 profile. Rev25 is stricter than rev17: NO MultiACE Sync is
+// proposed after conversion and NO filament is changed, matched,
+// reordered or dropped, however many there are. Only what cannot
+// exist on the U1 is removed and reported: foreign multi-material
+// routing (AMS/MMU/CFS mapping), foreign-only filament / plate
+// G-code macros, post-process scripts, host credentials, sliced
+// G-code made for the other printer, and a bed type the U1 does
+// not have (mapped, reported). The original file is never
+// written (conversion in memory, project renamed "<name> - U1").
+// A file already for the U1, or with no printer identity at all
+// (plain geometry 3MF), is left completely untouched.
+// Pure logic, no GUI / network / file access: the GUI layer reads
+// the archive with the stock importer, asks here for a plan, then
+// applies it before anything is selected. PrusaSlicer projects
+// carry their settings in Metadata/Slic3r_PE.config, which the
+// stock importer does not load into the project config: the pure
+// parser/mapper below turns the known keys into Orca keys so the
+// GUI can inject exactly those values, filaments included.
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -28,6 +41,12 @@ inline std::string convert_lower(std::string s) {
     for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return s;
 }
+inline std::string convert_trim(const std::string& s) {
+    const size_t b = s.find_first_not_of(" \t\r\n");
+    if (b == std::string::npos) return std::string();
+    return s.substr(b, s.find_last_not_of(" \t\r\n") - b + 1);
+}
+
 inline bool convert_contains_ci(const std::string& hay, const std::string& needle) {
     return convert_lower(hay).find(convert_lower(needle)) != std::string::npos;
 }
@@ -66,10 +85,64 @@ inline bool convert_is_bambu_project(const std::string& printer_model,
     return false;
 }
 
-// Known Bambu bed sizes, used only when the file carries no usable
-// printable_area. Unknown model = 0: positions are then kept as-is
-// and the user is warned, rather than guessing a translation.
-inline void convert_known_bambu_bed(const std::string& printer_model,
+// Rev25: any project made for another printer converts to the
+// U1, whatever the brand or slicer. A printer identity (model or
+// printer preset) that is not the Snapmaker U1 is enough; with no
+// identity at all, the Bambu clues above still catch MakerWorld
+// files. No identity and no clue = plain geometry, untouched.
+inline bool convert_is_foreign_project(
+        const std::string& printer_model,
+        const std::string& printer_settings_id,
+        const std::string& print_settings_id,
+        const std::vector<std::string>& filament_settings_ids) {
+    if (convert_is_u1_printer(printer_model, printer_settings_id))
+        return false;
+    if (!printer_model.empty() || !printer_settings_id.empty())
+        return true;
+    return convert_is_bambu_project(printer_model, printer_settings_id,
+                                    print_settings_id,
+                                    filament_settings_ids);
+}
+
+// Coarse source family, for honest summary wording only. It never
+// changes what is kept: filaments and settings stay as they are
+// for every family.
+inline std::string convert_source_kind(
+        const std::string& printer_model,
+        const std::string& printer_settings_id,
+        const std::string& print_settings_id,
+        const std::vector<std::string>& filament_settings_ids) {
+    // Printer identity wins over filament/process clues: a
+    // Creality project using a "Bambu PLA" preset stays Creality.
+    std::string all = printer_model + " " + printer_settings_id;
+    if (convert_trim(all).empty()) {
+        all = print_settings_id;
+        for (const std::string& id : filament_settings_ids) all += " " + id;
+    }
+    if (convert_contains_ci(all, "bambu") || convert_contains_ci(all, "@bbl"))
+        return "Bambu Lab";
+    if (convert_contains_ci(all, "prusa")) return "Prusa";
+    if (convert_contains_ci(all, "creality")) return "Creality";
+    if (convert_contains_ci(all, "anycubic")) return "Anycubic";
+    if (convert_contains_ci(all, "elegoo")) return "Elegoo";
+    if (convert_contains_ci(all, "qidi")) return "QIDI";
+    if (convert_contains_ci(all, "flashforge") ||
+        convert_contains_ci(all, "flash studio"))
+        return "Flashforge";
+    if (convert_contains_ci(all, "sovol")) return "Sovol";
+    if (convert_contains_ci(all, "snapmaker")) return "Snapmaker";
+    if (convert_contains_ci(all, "voron")) return "Voron";
+    if (convert_contains_ci(all, "ratrig") ||
+        convert_contains_ci(all, "rat rig"))
+        return "Rat Rig";
+    return "Autre imprimante";
+}
+
+// Known bed sizes, used only when the file carries no usable
+// printable_area / bed_shape. Unknown model = 0: positions are
+// then kept as-is and the user is warned, rather than guessing a
+// translation. Only well-known stock beds are listed.
+inline void convert_known_bed(const std::string& printer_model,
                                     double& width, double& depth, double& height) {
     width = depth = height = 0;
     if (convert_contains_ci(printer_model, "a1 mini")) {
@@ -87,7 +160,45 @@ inline void convert_known_bambu_bed(const std::string& printer_model,
                convert_contains_ci(printer_model, "p2") ||
                convert_contains_ci(printer_model, "a1")) {
         width = depth = height = 256;
+    } else if (convert_contains_ci(printer_model, "prusa") &&
+               convert_contains_ci(printer_model, "mini")) {
+        width = depth = height = 180;
+    } else if (convert_contains_ci(printer_model, "prusa xl") ||
+               convert_contains_ci(printer_model, "prusa core one")) {
+        if (convert_contains_ci(printer_model, "xl")) {
+            width = depth = height = 360;
+        } else {
+            width = 250; depth = 220; height = 270;
+        }
+    } else if (convert_contains_ci(printer_model, "prusa mk") ||
+               convert_contains_ci(printer_model, "prusa i3")) {
+        width = 250; depth = 210; height = 220;
+    } else if (convert_contains_ci(printer_model, "k1 max") ||
+               convert_contains_ci(printer_model, "k2 plus")) {
+        width = depth = height = 300;
+    } else if (convert_contains_ci(printer_model, "creality k1") ||
+               convert_contains_ci(printer_model, "ender-3 v3 ke") ||
+               convert_contains_ci(printer_model, "ender 3 v3 ke")) {
+        width = depth = height = 220;
+    } else if (convert_contains_ci(printer_model, "kobra 3")) {
+        width = depth = height = 250;
+    } else if (convert_contains_ci(printer_model, "neptune 4")) {
+        width = depth = 225; height = 265;
+    } else if (convert_contains_ci(printer_model, "x-max 3") ||
+               convert_contains_ci(printer_model, "x-max3")) {
+        width = depth = 325; height = 315;
+    } else if (convert_contains_ci(printer_model, "adventurer 5m")) {
+        width = depth = height = 220;
+    } else if (convert_contains_ci(printer_model, "sv08")) {
+        width = depth = height = 350;
     }
+}
+
+// Rev17 name kept as a wrapper.
+inline void convert_known_bambu_bed(const std::string& printer_model,
+                                    double& width, double& depth,
+                                    double& height) {
+    convert_known_bed(printer_model, width, depth, height);
 }
 
 // Plate grid columns, same rule as the stock PartPlateList
@@ -137,7 +248,7 @@ inline int convert_plate_index_for_center(double cx, double cy, int plate_count,
 }
 
 // U1 bed types are Textured PEI / High Temp (Smooth PEI) / Graphic
-// Effect. A Bambu plate type outside that set is mapped to the
+// Effect. A foreign plate type outside that set is mapped to the
 // closest U1 plate and reported; filament bed temperatures for the
 // mapped plate then apply, which is exactly why it is reported.
 inline std::pair<std::string, bool> convert_map_bed_type(const std::string& bed_type) {
@@ -149,16 +260,21 @@ inline std::pair<std::string, bool> convert_map_bed_type(const std::string& bed_
     return {"High Temp Plate", true};
 }
 
-// Bambu-only G-code macros (AMS M62x, claim/scan M1002/M97x, sounds
-// M1006, chamber fan M142, virtual tools T1000/T1100/T255). Such
-// code must never reach the U1: filament / custom G-code carrying it
-// is dropped and reported. Generic G-code is kept.
-inline bool convert_gcode_is_bambu_only(const std::string& gcode) {
+// Foreign-only G-code macros: Bambu AMS (M62x, claim/scan
+// M1002/M97x, sounds M1006, chamber fan M142, virtual tools
+// T1000/T1100/T255) and Prusa MMU / printer checks (M403, M701,
+// M702, M704, M705, M707, M708, M709, M862). Such code must never
+// reach the U1: filament / custom G-code carrying it is dropped
+// and reported. Generic G-code (M600, M104, M900, ...) is kept
+// exactly as written, like every other filament setting.
+inline bool convert_gcode_is_foreign_only(const std::string& gcode) {
     static const char* tokens[] = {
         "M620", "M621", "M622", "M623", "M628", "M629",
         "M1002", "M1006", "M970", "M971", "M972", "M973", "M974",
         "M975", "M976", "M977", "M991", "M142",
         "T1000", "T1100", "T255",
+        "M403", "M701", "M702", "M704", "M705", "M707", "M708",
+        "M709", "M862",
     };
     for (const char* token : tokens) {
         size_t pos = 0;
@@ -172,20 +288,28 @@ inline bool convert_gcode_is_bambu_only(const std::string& gcode) {
             ++pos;
         }
     }
-    // The word AMS (AMS2 included), not a substring: "params" or
-    // "grams" in a comment must not condemn generic G-code.
+    // The words AMS (AMS2 included), MMU and CFS, not substrings:
+    // "params" or "grams" in a comment must not condemn generic
+    // G-code.
     const std::string lower = convert_lower(gcode);
-    size_t pos = 0;
-    while ((pos = lower.find("ams", pos)) != std::string::npos) {
-        const bool left_ok = pos == 0 ||
-            !(std::isalnum(static_cast<unsigned char>(lower[pos - 1])));
-        const size_t after = pos + 3;
-        const bool right_ok = after >= lower.size() ||
-            !(std::isalpha(static_cast<unsigned char>(lower[after])));
-        if (left_ok && right_ok) return true;
-        ++pos;
+    for (const char* word : {"ams", "mmu", "cfs"}) {
+        size_t pos = 0;
+        while ((pos = lower.find(word, pos)) != std::string::npos) {
+            const bool left_ok = pos == 0 ||
+                !(std::isalnum(static_cast<unsigned char>(lower[pos - 1])));
+            const size_t after = pos + 3;
+            const bool right_ok = after >= lower.size() ||
+                !(std::isalpha(static_cast<unsigned char>(lower[after])));
+            if (left_ok && right_ok) return true;
+            ++pos;
+        }
     }
     return false;
+}
+
+// Rev17 name kept as a wrapper.
+inline bool convert_gcode_is_bambu_only(const std::string& gcode) {
+    return convert_gcode_is_foreign_only(gcode);
 }
 
 struct Convert3mfInput {
@@ -214,12 +338,14 @@ struct Convert3mfInput {
     bool has_sliced_gcode = false;       // Bambu-sliced plate in file
     int foreign_custom_gcode_count = 0;  // plate custom G-code entries
     bool object_exceeds_target = false;  // bbox wider/taller than U1
+    int source_config_skipped = 0; // Prusa keys with no equivalent
 };
 
 struct Convert3mfPlan {
     bool convert = false;
     std::string reason; // why not, when convert == false
     std::string source_label;
+    std::string source_kind; // Bambu Lab / Prusa / Creality / ...
     std::vector<std::pair<double, double>> plate_shifts; // per plate
     // Wipe/prime tower positions are plate-relative in Orca (the
     // plate origin is added when slicing), so they only take the
@@ -228,8 +354,8 @@ struct Convert3mfPlan {
     // Config keys to erase so U1 / default values take over.
     std::vector<std::string> reset_keys;
     std::string mapped_bed_type; // empty = keep the file's bed type
-    // Only Bambu-only filament G-code entries are cleared; generic
-    // entries (pressure advance, temperatures...) are kept.
+    // Only foreign-only filament G-code entries are cleared;
+    // generic entries and every filament setting are kept.
     bool clear_filament_gcode = false;
     bool filament_gcode_kept_generic = false;
     bool drop_sliced_gcode = false;
@@ -252,21 +378,26 @@ inline Convert3mfPlan plan_convert_3mf(const Convert3mfInput& in) {
         plan.reason = "already_u1";
         return plan;
     }
-    if (!convert_is_bambu_project(in.printer_model, in.printer_settings_id,
-                                  in.print_settings_id, in.filament_settings_ids)) {
-        plan.reason = "not_bambu";
+    if (!convert_is_foreign_project(in.printer_model, in.printer_settings_id,
+                                    in.print_settings_id,
+                                    in.filament_settings_ids)) {
+        plan.reason = "not_foreign";
         return plan;
     }
     plan.convert = true;
+    plan.source_kind = convert_source_kind(in.printer_model,
+                                           in.printer_settings_id,
+                                           in.print_settings_id,
+                                           in.filament_settings_ids);
     plan.source_label = !in.printer_model.empty() ? in.printer_model
                         : !in.printer_settings_id.empty() ? in.printer_settings_id
-                                                          : std::string("Bambu Lab");
+                                                          : plan.source_kind;
 
     // --- Plates: recenter every plate on the U1 bed, layout kept.
     double src_w = in.source_bed_w, src_d = in.source_bed_d;
     if (src_w <= 0 || src_d <= 0) {
         double h = 0;
-        convert_known_bambu_bed(in.printer_model, src_w, src_d, h);
+        convert_known_bed(in.printer_model, src_w, src_d, h);
     }
     const int plates = std::max(in.plate_count, 1);
     for (int i = 0; i < plates; ++i)
@@ -294,51 +425,49 @@ inline Convert3mfPlan plan_convert_3mf(const Convert3mfInput& in) {
     // Foreign post-process scripts must never run from a downloaded file.
     reset_if("post_process", !convert_scalar(in, "post_process").empty(),
              "Script de post-traitement du fichier retiré (jamais exécuté).");
-    // AMS filament mapping / purge volumes: meaningless on the U1,
-    // MultiACE attribution replaces them.
-    bool ams_reset = false;
-    for (const char* key : {"filament_map", "filament_map_mode",
-                            "flush_volumes_matrix", "flush_volumes_vector"}) {
+    // Foreign multi-material routing (AMS/MMU/CFS filament map)
+    // points at hardware the U1 does not have: removed, reported.
+    // Purge settings (flush volumes, prime volume) are creator
+    // print settings: kept exactly as they are, like the rest.
+    bool routing_reset = false;
+    for (const char* key : {"filament_map", "filament_map_mode"}) {
         if (convert_key_present(in, key)) {
             plan.reset_keys.emplace_back(key);
-            ams_reset = true;
+            routing_reset = true;
         }
     }
-    if (ams_reset)
+    if (routing_reset)
         plan.warnings_fr.push_back(
-            "Réglages AMS Bambu retirés (mapping et volumes de purge) : "
-            "l'attribution MultiACE les remplace.");
-    // AMS prime volume would purge like a Bambu on every change.
-    reset_if("prime_volume", true,
-             "Volume de purge Bambu retiré, valeur par défaut reprise : "
-             "à vérifier avant découpage.");
+            "Mapping multi-matériau d'origine retiré (AMS/MMU/CFS, "
+            "matériel absent sur la U1) : filaments, couleurs et "
+            "volumes de purge gardés tels quels.");
     reset_if("physical_printer_settings_id", true, "");
     reset_if("print_compatible_printers", true, "");
-    // Bambu compatibility lists / defaults would hide the kept
+    // Foreign compatibility lists / defaults would hide the kept
     // process and filament presets on the U1 or point at Bambu
     // filament profiles that do not exist here.
     reset_if("compatible_printers", true, "");
     reset_if("compatible_process_expression_group", true, "");
     reset_if("default_filament_profile", true, "");
 
-    // Filament start/end G-code: only the Bambu-only entries (AMS
-    // macros) are cleared; generic entries and the filament
-    // temperatures / flow / fan are kept.
+    // Filament start/end G-code: only the foreign-only entries
+    // (AMS/MMU/CFS macros) are cleared; generic entries and every
+    // filament temperature / flow / fan setting are kept as-is.
     int filament_gcode_count = 0;
     for (const std::string& g : in.filament_start_gcodes) {
         if (g.empty()) continue;
-        if (convert_gcode_is_bambu_only(g)) ++filament_gcode_count;
+        if (convert_gcode_is_foreign_only(g)) ++filament_gcode_count;
         else plan.filament_gcode_kept_generic = true;
     }
     for (const std::string& g : in.filament_end_gcodes) {
         if (g.empty()) continue;
-        if (convert_gcode_is_bambu_only(g)) ++filament_gcode_count;
+        if (convert_gcode_is_foreign_only(g)) ++filament_gcode_count;
         else plan.filament_gcode_kept_generic = true;
     }
     if (filament_gcode_count > 0) {
         plan.clear_filament_gcode = true;
         plan.warnings_fr.push_back(
-            "G-code filament Bambu retiré (" +
+            "G-code filament d'origine retiré (" +
             std::to_string(filament_gcode_count) +
             " entrée(s)) : températures et débit des filaments gardés" +
             (plan.filament_gcode_kept_generic
@@ -349,7 +478,7 @@ inline Convert3mfPlan plan_convert_3mf(const Convert3mfInput& in) {
         convert_key_present(in, "machine_end_gcode") ||
         convert_key_present(in, "change_filament_gcode"))
         plan.warnings_fr.push_back(
-            "G-code machine Bambu remplacé par celui du profil "
+            "G-code machine d'origine remplacé par celui du profil "
             "Snapmaker U1.");
 
     // Bed type outside the U1 set.
@@ -362,18 +491,18 @@ inline Convert3mfPlan plan_convert_3mf(const Convert3mfInput& in) {
             " » (plateaux U1) : vérifie la température du plateau.");
     }
 
-    // Bambu-sliced G-code inside the file can never print on the U1.
+    // G-code sliced for the other printer can never print on the U1.
     if (in.has_sliced_gcode) {
         plan.drop_sliced_gcode = true;
         plan.warnings_fr.push_back(
-            "Découpage Bambu contenu dans le fichier retiré : "
-            "re-découpe sur la U1 avant d'imprimer.");
+            "Découpage pour l'autre imprimante contenu dans le "
+            "fichier retiré : re-découpe sur la U1 avant d'imprimer.");
     }
     if (in.foreign_custom_gcode_count > 0)
         plan.warnings_fr.push_back(
             std::to_string(in.foreign_custom_gcode_count) +
-            " G-code personnalisé(s) Bambu retiré(s) des plateaux "
-            "(pauses et changements de couleur gardés).");
+            " G-code personnalisé(s) d'origine retiré(s) des "
+            "plateaux (pauses et changements de couleur gardés).");
 
     // Nozzle mismatch: process settings were tuned for another nozzle.
     if (in.source_nozzle > 0 && in.target_nozzle > 0 &&
@@ -385,14 +514,8 @@ inline Convert3mfPlan plan_convert_3mf(const Convert3mfInput& in) {
             std::to_string(in.target_nozzle).substr(0, 4) +
             " mm : vérifie hauteurs de couche et largeurs de ligne.");
 
-    // More colors than any installation has lanes (16 max): kept,
-    // same spool can serve several colors at print time (rev13).
-    if (in.filament_colors.size() > 16)
-        plan.warnings_fr.push_back(
-            std::to_string(in.filament_colors.size()) +
-            " couleurs dans le projet, plus que les 16 bobines maximum : "
-            "couleurs gardées, une même bobine pourra servir pour "
-            "plusieurs couleurs à l'impression.");
+    // However many filaments/colors the project has, all of them
+    // are kept in order, exactly as they are (rev25).
     if (in.object_exceeds_target)
         plan.warnings_fr.push_back(
             "Un objet dépasse le plateau U1 (270 x 270 x 270) : "
@@ -402,28 +525,38 @@ inline Convert3mfPlan plan_convert_3mf(const Convert3mfInput& in) {
     const std::string chamber = convert_scalar(in, "chamber_temperature");
     if (!chamber.empty() && chamber != "0")
         plan.warnings_fr.push_back(
-            "Température de chambre Bambu ignorée sur la U1 "
+            "Température de chambre d'origine ignorée sur la U1 "
             "(pas de chambre chauffée).");
     const std::string timelapse = convert_scalar(in, "timelapse_type");
     if (!timelapse.empty() && timelapse != "0" &&
         convert_lower(timelapse) != "none")
         plan.warnings_fr.push_back(
-            "Timelapse Bambu gardé dans les réglages : vérifie le "
-            "résultat sur la U1, ou désactive-le.");
+            "Timelapse d'origine gardé dans les réglages : vérifie "
+            "le résultat sur la U1, ou désactive-le.");
+
+    if (in.source_config_skipped > 0)
+        plan.warnings_fr.push_back(
+            std::to_string(in.source_config_skipped) +
+            " réglage(s) d'origine sans équivalent direct sur la "
+            "U1 non repris : filaments, couleurs et autres "
+            "réglages gardés tels quels.");
 
     // --- What is kept, said plainly in the summary.
     plan.kept_fr.push_back(
         std::to_string(in.object_count) + " objet(s) sur " +
         std::to_string(plates) + " plateau(x), positions recentrées "
         "sur le plateau U1.");
-    if (!in.filament_colors.empty())
+    if (!in.filament_colors.empty() || !in.filament_settings_ids.empty())
         plan.kept_fr.push_back(
-            std::to_string(in.filament_colors.size()) +
-            " couleur(s) du projet gardée(s), peinture comprise.");
+            std::to_string(std::max(in.filament_colors.size(),
+                                    in.filament_settings_ids.size())) +
+            " filament(s) gardé(s) tels quels : noms, ordre, "
+            "couleurs, peinture, types et réglages inchangés, "
+            "aucun filament ajouté, retiré ou remplacé.");
     plan.kept_fr.push_back(
-        "Réglages du projet compatibles gardés tels quels (couches, "
-        "murs, remplissage, supports, vitesses) : vérifie vitesses "
-        "et températures pour la U1 avant de découper.");
+        "Réglages du projet gardés tels quels (couches, murs, "
+        "remplissage, supports, vitesses, purges) : vérifie "
+        "vitesses et températures pour la U1 avant de découper.");
     plan.kept_fr.push_back(
         "Profil imprimante : " +
         (in.target_printer_preset.empty() ? std::string("Snapmaker U1")
@@ -431,11 +564,257 @@ inline Convert3mfPlan plan_convert_3mf(const Convert3mfInput& in) {
     return plan;
 }
 
+// ---------------------------------------------------------------------------
+// PrusaSlicer projects (rev25): settings live in
+// Metadata/Slic3r_PE.config ("key = value" lines, ";" lists),
+// which the stock importer does not load into the project config.
+// This pure parser/mapper turns the known keys into Orca keys
+// with deserialize-ready values, so the GUI can inject exactly the
+// creator's filaments, colors and settings, unchanged. A key with
+// no direct Orca equivalent, or an enum value Orca does not know,
+// is skipped and counted, never guessed. Machine keys (bed shape,
+// start/end G-code, limits) are not injected: the U1 profile
+// replaces them, as for every other source.
+// ---------------------------------------------------------------------------
+
+inline std::map<std::string, std::string> parse_slic3r_pe_config(
+        const std::string& text) {
+    std::map<std::string, std::string> values;
+    size_t pos = 0;
+    while (pos <= text.size()) {
+        const size_t eol = text.find('\n', pos);
+        const std::string line = convert_trim(text.substr(
+            pos, eol == std::string::npos ? std::string::npos : eol - pos));
+        pos = eol == std::string::npos ? text.size() + 1 : eol + 1;
+        if (line.empty() || line[0] == '#' || line[0] == '[') continue;
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string key = convert_trim(line.substr(0, eq));
+        if (!key.empty()) values[key] = convert_trim(line.substr(eq + 1));
+    }
+    return values;
+}
+
+// C-style string list as Prusa/Orca store preset names:
+// "Name A";"Name B" with \" and \\ escapes. Unquoted single
+// values come back as one entry.
+inline std::vector<std::string> convert_parse_string_list(
+        const std::string& value) {
+    std::vector<std::string> out;
+    std::string current;
+    bool in_quotes = false, escaped = false, any = false;
+    for (char c : value) {
+        if (escaped) {
+            current += c == 'n' ? '\n' : c;
+            escaped = false;
+            any = true;
+        } else if (c == '\\' && in_quotes) {
+            escaped = true;
+        } else if (c == '"') {
+            in_quotes = !in_quotes;
+            any = true;
+        } else if (c == ';' && !in_quotes) {
+            out.push_back(convert_trim(current));
+            current.clear();
+            any = false;
+        } else {
+            current += c;
+            any = true;
+        }
+    }
+    if (any || !current.empty()) out.push_back(convert_trim(current));
+    return out;
+}
+
+inline std::vector<std::string> convert_split_semicolon(
+        const std::string& value) {
+    std::vector<std::string> out;
+    size_t pos = 0;
+    while (pos <= value.size()) {
+        const size_t sep = value.find(';', pos);
+        out.push_back(convert_trim(value.substr(
+            pos, sep == std::string::npos ? std::string::npos : sep - pos)));
+        if (sep == std::string::npos) break;
+        pos = sep + 1;
+    }
+    while (!out.empty() && out.back().empty()) out.pop_back();
+    return out;
+}
+
+struct PrusaMappedConfig {
+    std::string printer_model;
+    std::string printer_settings_id;
+    std::vector<std::string> filament_colors;
+    std::vector<std::string> filament_names;
+    double bed_w = 0, bed_d = 0, bed_h = 0, nozzle = 0;
+    // Orca key -> deserialize-ready value, creator values unchanged.
+    std::vector<std::pair<std::string, std::string>> entries;
+    int skipped_keys = 0; // known source keys with no safe equivalent
+};
+
+inline PrusaMappedConfig map_prusa_config(
+        const std::map<std::string, std::string>& src) {
+    PrusaMappedConfig out;
+    auto get = [&src](const char* key) -> std::string {
+        const auto it = src.find(key);
+        return it == src.end() ? std::string() : it->second;
+    };
+    out.printer_model = get("printer_model");
+    if (!out.printer_model.empty() &&
+        !convert_contains_ci(out.printer_model, "prusa") &&
+        !convert_is_u1_printer(out.printer_model, ""))
+        out.printer_model = "Prusa " + out.printer_model;
+    out.printer_settings_id = get("printer_settings_id");
+    if (out.printer_settings_id.empty())
+        out.printer_settings_id = get("printer_preset");
+    out.filament_colors = convert_split_semicolon(get("filament_colour"));
+    if (out.filament_colors.empty())
+        out.filament_colors = convert_split_semicolon(get("extruder_colour"));
+    out.filament_names = convert_parse_string_list(get("filament_settings_id"));
+    // bed_shape = 0x0,250x0,250x210,0x210
+    {
+        double min_x = 1e9, min_y = 1e9, max_x = -1e9, max_y = -1e9;
+        const std::string shape = get("bed_shape");
+        size_t pos = 0;
+        while (pos < shape.size()) {
+            const size_t comma = shape.find(',', pos);
+            const std::string point = shape.substr(
+                pos, comma == std::string::npos ? std::string::npos
+                                                : comma - pos);
+            const size_t x = point.find('x');
+            if (x != std::string::npos) {
+                try {
+                    const double px = std::stod(point.substr(0, x));
+                    const double py = std::stod(point.substr(x + 1));
+                    min_x = std::min(min_x, px); max_x = std::max(max_x, px);
+                    min_y = std::min(min_y, py); max_y = std::max(max_y, py);
+                } catch (...) {}
+            }
+            if (comma == std::string::npos) break;
+            pos = comma + 1;
+        }
+        if (max_x > min_x) out.bed_w = max_x - min_x;
+        if (max_y > min_y) out.bed_d = max_y - min_y;
+    }
+    try {
+        if (!get("max_print_height").empty())
+            out.bed_h = std::stod(get("max_print_height"));
+        const auto nozzles = convert_split_semicolon(get("nozzle_diameter"));
+        if (!nozzles.empty()) out.nozzle = std::stod(nozzles.front());
+    } catch (...) {}
+
+    enum class Kind { Scalar, NumList, StrList, Bool, Enum };
+    struct Mapping { const char* from; const char* to; Kind kind; };
+    static const Mapping mappings[] = {
+        // Filaments: names, colors, types and every setting kept.
+        {"filament_settings_id", "filament_settings_id", Kind::StrList},
+        {"filament_colour", "filament_colour", Kind::StrList},
+        {"extruder_colour", "filament_colour", Kind::StrList},
+        {"filament_type", "filament_type", Kind::StrList},
+        {"temperature", "nozzle_temperature", Kind::NumList},
+        {"first_layer_temperature", "nozzle_temperature_initial_layer",
+         Kind::NumList},
+        {"bed_temperature", "hot_plate_temp", Kind::NumList},
+        {"first_layer_bed_temperature", "hot_plate_temp_initial_layer",
+         Kind::NumList},
+        {"extrusion_multiplier", "filament_flow_ratio", Kind::NumList},
+        {"filament_max_volumetric_speed", "filament_max_volumetric_speed",
+         Kind::NumList},
+        {"filament_density", "filament_density", Kind::NumList},
+        {"filament_diameter", "filament_diameter", Kind::NumList},
+        {"fan_min_speed", "fan_min_speed", Kind::NumList},
+        {"fan_max_speed", "fan_max_speed", Kind::NumList},
+        {"bridge_fan_speed", "bridge_fan_speed", Kind::NumList},
+        {"slowdown_below_layer_time", "slowdown_below_layer_time",
+         Kind::NumList},
+        {"min_print_speed", "min_print_speed", Kind::NumList},
+        {"disable_fan_first_layers", "close_fan_the_first_x_layers",
+         Kind::NumList},
+        // Process settings, creator values unchanged.
+        {"print_settings_id", "print_settings_id", Kind::Scalar},
+        {"layer_height", "layer_height", Kind::Scalar},
+        {"first_layer_height", "initial_layer_print_height", Kind::Scalar},
+        {"perimeters", "wall_loops", Kind::Scalar},
+        {"top_solid_layers", "top_shell_layers", Kind::Scalar},
+        {"bottom_solid_layers", "bottom_shell_layers", Kind::Scalar},
+        {"fill_density", "sparse_infill_density", Kind::Scalar},
+        {"fill_pattern", "sparse_infill_pattern", Kind::Enum},
+        {"support_material", "enable_support", Kind::Bool},
+        {"support_threshold_angle", "support_threshold_angle", Kind::Scalar},
+        {"brim_width", "brim_width", Kind::Scalar},
+        {"skirt_loops", "skirt_loops", Kind::Scalar},
+        {"seam_position", "seam_position", Kind::Enum},
+        {"external_perimeter_speed", "outer_wall_speed", Kind::Scalar},
+        {"perimeter_speed", "inner_wall_speed", Kind::Scalar},
+        {"infill_speed", "sparse_infill_speed", Kind::Scalar},
+        {"top_solid_infill_speed", "top_surface_speed", Kind::Scalar},
+        {"travel_speed", "travel_speed", Kind::Scalar},
+        {"first_layer_speed", "initial_layer_speed", Kind::Scalar},
+        {"bridge_speed", "bridge_speed", Kind::Scalar},
+        {"gap_fill_speed", "gap_infill_speed", Kind::Scalar},
+        {"support_material_speed", "support_speed", Kind::Scalar},
+        {"default_acceleration", "default_acceleration", Kind::Scalar},
+        {"external_perimeter_acceleration", "outer_wall_acceleration",
+         Kind::Scalar},
+        {"perimeter_acceleration", "inner_wall_acceleration", Kind::Scalar},
+        {"travel_acceleration", "travel_acceleration", Kind::Scalar},
+        {"first_layer_acceleration", "initial_layer_acceleration",
+         Kind::Scalar},
+        {"wipe_tower_width", "wipe_tower_width", Kind::Scalar},
+        {"wipe_tower_x", "wipe_tower_x", Kind::NumList},
+        {"wipe_tower_y", "wipe_tower_y", Kind::NumList},
+    };
+    static const char* enum_values[] = {
+        "gyroid", "grid", "concentric", "rectilinear", "honeycomb",
+        "lightning", "nearest", "aligned", "random", "back",
+    };
+    std::vector<std::string> done;
+    for (const Mapping& m : mappings) {
+        const std::string value = get(m.from);
+        if (value.empty()) continue;
+        if (std::find(done.begin(), done.end(), m.to) != done.end())
+            continue; // filament_colour wins over extruder_colour
+        std::string ready = value;
+        if (m.kind == Kind::NumList) {
+            // Orca numeric vectors deserialize comma-separated;
+            // Prusa writes ";" lists. Values themselves unchanged.
+            std::replace(ready.begin(), ready.end(), ';', ',');
+        } else if (m.kind == Kind::Bool) {
+            if (ready != "0" && ready != "1") { ++out.skipped_keys; continue; }
+        } else if (m.kind == Kind::Enum) {
+            bool known = false;
+            for (const char* v : enum_values) known = known || ready == v;
+            if (!known) { ++out.skipped_keys; continue; }
+        }
+        done.emplace_back(m.to);
+        out.entries.emplace_back(m.to, ready);
+    }
+    // Filament G-code: only a quoted C-style list can be split
+    // safely per filament; an unquoted value mixes ";" comments
+    // with separators, so it is skipped and counted rather than
+    // mangled. Foreign-only entries are then cleared by the plan.
+    for (const auto& pair : {std::pair<const char*, const char*>{
+             "start_filament_gcode", "filament_start_gcode"},
+         {"end_filament_gcode", "filament_end_gcode"}}) {
+        const std::string value = get(pair.first);
+        if (value.empty()) continue;
+        if (value.find('"') == std::string::npos &&
+            convert_split_semicolon(value).size() > 1 &&
+            out.filament_colors.size() > 1) {
+            ++out.skipped_keys;
+            continue;
+        }
+        out.entries.emplace_back(pair.second, value);
+    }
+    return out;
+}
+
 // Summary shown once after the converted project is on the plate.
 // The original file is untouched; saving writes "<name> - U1".
 inline std::string convert_summary_fr(const Convert3mfPlan& plan,
                                       const std::string& file_name) {
-    std::string out = "Fichier Bambu converti pour la Snapmaker U1 : « " +
+    std::string out = "Fichier " + plan.source_kind +
+                      " converti pour la Snapmaker U1 : « " +
                       file_name + " » (" + plan.source_label + ").\n\nGardé :\n";
     for (const std::string& line : plan.kept_fr) out += "• " + line + "\n";
     if (!plan.warnings_fr.empty()) {
@@ -444,9 +823,9 @@ inline std::string convert_summary_fr(const Convert3mfPlan& plan,
     }
     out += "\nLe fichier d'origine n'est pas modifié : enregistrer "
            "écrira un nouveau fichier « - U1 ».\n"
-           "Bobines ACE : ouvre MultiACE Sync pour attribuer les "
-           "couleurs aux bobines de ton installation (annuler garde "
-           "les couleurs du projet).";
+           "Filaments, couleurs et réglages sont tels quels : "
+           "aucun changement de filament, aucune synchronisation "
+           "proposée.";
     return out;
 }
 
