@@ -28,38 +28,25 @@ jobs:
           test -f "$ZIP"
           ACTUAL="$(sha256sum "$ZIP" | awk '{print $1}')"
           echo "ZIP_SHA256=$ACTUAL"
-          echo "EXPECTED_SHA256=$EXPECTED"
           test "$ACTUAL" = "$EXPECTED"
           rm -rf /tmp/rev34 && mkdir -p /tmp/rev34
           unzip -q "$ZIP" -d /tmp/rev34
           find /tmp/rev34 -maxdepth 3 -print | sort | head -n 200
           SRC="/tmp/rev34"
-          if [ -d /tmp/rev34/build-repo ]; then
-            SRC="/tmp/rev34/build-repo"
-          elif [ ! -f /tmp/rev34/pyproject.toml ] && [ ! -d /tmp/rev34/src ]; then
-            CANDIDATE="$(find /tmp/rev34 -mindepth 2 -maxdepth 3 -name pyproject.toml -print -quit)"
-            if [ -n "$CANDIDATE" ]; then SRC="$(dirname "$CANDIDATE")"; fi
-          fi
+          if [ -d /tmp/rev34/build-repo ]; then SRC="/tmp/rev34/build-repo"; fi
           echo "SOURCE_ROOT=$SRC"
-          test -f "$SRC/pyproject.toml"
-          test -d "$SRC/src"
-          if [ -f "$SRC/.github/workflows/build-windows.yml" ]; then
-            cp "$SRC/.github/workflows/build-windows.yml" /tmp/build-windows-rev34.txt
-          fi
-          echo "MakerWorld and 3MF markers in extracted sources:"
-          grep -RInE "MakerWorld|makerworld|3MF|3mf" "$SRC/src" "$SRC/tests" 2>/dev/null | head -n 100 || true
+          ls -la "$SRC"
+          test -d "$SRC/.github/workflows"
+          if [ -f "$SRC/.github/workflows/build-windows.yml" ]; then cp "$SRC/.github/workflows/build-windows.yml" /tmp/build-windows-rev34.txt; fi
+          echo "MakerWorld and 3MF markers:"
+          grep -RInE "MakerWorld|makerworld" "$SRC" --exclude-dir=.git 2>/dev/null | head -n 100 || true
           rsync -a --delete --exclude ".git" --exclude "build-repo" --exclude "$ZIP" --exclude ".github/workflows/extract-*.yml" --exclude ".github/workflows/recover-*.yml" --exclude ".github/workflows/build-windows.yml" "$SRC"/ ./
           rm -f "$ZIP" build-windows-rev33.txt
-          if [ -f /tmp/build-windows-rev34.txt ]; then
-            cp /tmp/build-windows-rev34.txt build-windows-rev34.txt
-          fi
+          if [ -f /tmp/build-windows-rev34.txt ]; then cp /tmp/build-windows-rev34.txt build-windows-rev34.txt; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           git status --short
-          if git diff --cached --quiet; then
-            echo "No changes to commit."
-            exit 0
-          fi
+          if git diff --cached --quiet; then echo "No changes."; exit 0; fi
           git commit -m "Test: extraction rev34 (SHA256 verifie)"
           git push origin HEAD:${{ github.ref_name }}
