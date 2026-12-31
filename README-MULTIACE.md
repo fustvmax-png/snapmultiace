@@ -2249,59 +2249,58 @@ gardés tels quels.
   toujours affiché après. Tant que ce test n'est pas
   fait : préparé et testé hors ligne, pas « réglé ».
 
-## Rev37 — MakerWorld supprimé du slicer, reste gardé (2027-01-01)
+## Rev38 — MakerWorld : liens « Ouvrir dans Bambu Studio » récupérés (2027-01-01)
 
-Base **rev36 complète**, **rien compilé (slicer), rien publié** :
-zip de test seulement, compilation après feu vert de Fabrice.
-`kCurrentRev = 37`. Décision : la page MakerWorld intégrée
-(rev21-rev36) sort du slicer ; tout le reste est gardé tel quel.
+Base **rev36 complète + correctif liens du zip fourni par
+Fabrice** (`SnapMultiACE-rev36-correctif-liens`), renommée
+**rev38** : la rev37 n'est pas incluse, MakerWorld reste
+dans le slicer. **Rien compilé (slicer), rien publié** :
+zip de test seulement, compilation après feu vert de
+Fabrice. `kCurrentRev = 38`. Convertisseur rev32,
+bouton vert rev35, connexion rev36 et tout le reste
+strictement inchangés.
 
-- **Supprimé** : barre Snapmaker Cloud / MakerWorld et page
-  MakerWorld de l'Accueil (l'Accueil redevient la page
-  Snapmaker Cloud d'origine exacte, le patch ne la touche plus
-  du tout), bouton « Récupérer ce modèle sur le plateau »,
-  garde du bouton vert, téléchargement intercepté/natif
-  WebView2, fenêtre de connexion, barre de progression et
-  annulation de téléchargement, historique de navigation,
-  `MultiAceMakerWorld.hpp` (2295 lignes) et ses tests, options
-  Http `suppress_extra_headers`/`ssl_verify` qui ne servaient
-  qu'à ce téléchargement (constructeur Http d'origine restauré ;
-  le correctif séchage rev20 `post_body_set` est gardé).
-  Patch : 9552 → 7056 lignes. Seule mention MakerWorld restante
-  dans le patch : un commentaire historique du convertisseur.
-- **Gardé, inchangé** : convertisseur tout 3MF étranger → U1
-  (`MultiAceConvert3mf.hpp` identique à la rev36, filaments /
-  couleurs / réglages tels quels, aucune synchronisation
-  proposée) — un `.3mf` téléchargé ailleurs, par exemple depuis
-  MakerWorld dans un navigateur, puis ouvert/glissé à la main,
-  s'ouvre toujours converti sur Préparer. Aussi inchangés :
-  MultiACE Sync, impression directe sans Preflight, Appareil et
-  séchage, attente Print Hub + fichiers imprimante, renommage
-  SnapMultiACE/logo, mise à jour automatique, workflow Windows.
-- **Onglet MultiACE** : sa récupération automatique rev30
-  (page blanche → rechargement borné) vivait dans l'en-tête
-  MakerWorld ; elle est déplacée telle quelle dans
-  `MultiAceTab.hpp` (seul le drapeau `makerworld_downloading`,
-  devenu sans objet, est retiré). Le minuteur de santé de
-  l'onglet installe toujours la récupération WebView2
-  ProcessFailed, qui ne concerne plus que cet onglet.
-- **Tests** : `test_multiace_makerworld.cpp` et
-  `test_makerworld_home.py` remplacés par `test_multiace_tab.cpp`
-  (récupération onglet) et `test_no_makerworld.py` (absence
-  MakerWorld + Accueil d'origine + fonctions gardées) ;
-  `test_convert_paths.py` adapté (fichier ouvert à la main) ;
-  mise à jour rev37. Suite hors ligne : 5 Python verts,
-  14 C++ verts, `git apply --check` OK sur source propre
-  v2.4.3, patch appliqué et contrôlé dans une copie temporaire
-  (Accueil d'origine au caractère près, aucun symbole
-  MakerWorld). Compteurs/offsets de hunks recalculés par script
-  validé à 0 changement sur la rev36.
+- **Problème** : quand le site répond au bouton vert par
+  un lien `bambustudio://open?file=<adresse https du
+  fichier>` (« Ouvrir dans Bambu Studio »), ce schéma
+  inconnu était refusé par sécurité : « Lien refusé »,
+  rien récupéré, Bambu Studio jamais ouvert (voulu), mais
+  le modèle non plus.
+- **Correctif** : ce lien est déballé avant chaque
+  décision de navigation (page principale, nouvelle
+  fenêtre, fenêtre de connexion et sa popup imbriquée).
+  L'adresse du fichier contenue dedans — en clair avec
+  ses paramètres signés, ou encodée une fois, formes
+  `bambustudio://open?file=…` et `bambustudioopen://…` —
+  part dans le chemin de téléchargement normal seulement
+  si elle passe déjà les règles de téléchargement
+  existantes (https, fichier .3mf/.stl ou endpoint du
+  site, sans identifiants dans l'adresse) : modèle
+  récupéré, **ouvert converti pour la U1 sur le plateau
+  Préparer**, réglages du créateur gardés. Tout le reste
+  (fichier local, http, page ordinaire, identifiants,
+  javascript…) reste refusé comme avant, Bambu Studio
+  n'est jamais ouvert.
+- **Lien refusé dit lequel** : le message devient
+  « Lien refusé (schéma:hôte) : rien n'a été ouvert. » —
+  schéma et hôte seulement, jamais le chemin ni un jeton.
+- **Tests** : `test_multiace_makerworld.cpp` rev38
+  (déballage clair/encodé/signé, autres orthographes,
+  refus fichier local/http/page/identifiants/javascript/
+  vide, adresses ordinaires jamais réécrites, étiquette
+  refusée sans chemin ni jeton) + `test_makerworld_home.py`
+  rev38 (déballage branché sur les 3 handlers, étiquette
+  dans les 2 messages, sites extérieurs toujours au
+  navigateur par défaut) + mise à jour rev38. Suite hors
+  ligne : voir rapport. Patch : aucun compteur de hunk
+  touché (remplacements à nombre de lignes égal).
 - **À prouver en vrai, après feu vert de compilation** :
-  Accueil = Snapmaker Cloud d'origine seule, sans barre ni
-  bouton MakerWorld ; ouvrir/glisser un 3MF étranger (dont un
-  fichier MakerWorld téléchargé dans le navigateur) → converti
-  sur Préparer, réglages du créateur gardés ; onglet MultiACE
-  affiché et récupéré tout seul après page blanche ; séchage
-  Appareil sans fermeture ; Sync et impression directe comme
-  en rev36. Tant que ce test n'est pas fait : préparé et testé
-  hors ligne, pas « réglé ».
+  modèle MakerWorld → bouton vert (connecté et
+  déconnecté) → si le site répond par le lien Bambu
+  Studio, le modèle est récupéré et ouvert converti sur
+  Préparer sans message « Lien refusé » et sans ouvrir
+  Bambu Studio ; un lien vraiment refusé affiche
+  « Lien refusé (schéma:hôte) ». Touche secours toujours
+  fonctionnelle ; onglet MultiACE toujours affiché après.
+  Tant que ce test n'est pas fait : préparé et testé hors
+  ligne, pas « réglé ».
