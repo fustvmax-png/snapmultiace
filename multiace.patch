@@ -1,8 +1,8 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 9640c9a..6cda58f 100644
+index 9640c9a..9ce041d 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -1028,13 +1028,13 @@ endif ()
+@@ -1028,14 +1028,14 @@ endif ()
  install(FILES ${CMAKE_SOURCE_DIR}/LICENSE.txt DESTINATION ".")
  configure_file(${LIBDIR}/dev-utils/platform/unix/fhs.hpp.in ${LIBDIR_BIN}/dev-utils/platform/unix/fhs.hpp)
  
@@ -15,12 +15,13 @@ index 9640c9a..6cda58f 100644
  set (CPACK_PACKAGE_VERSION_PATCH "${ORCA_VERSION_PATCH}")
 -set (CPACK_PACKAGE_FILE_NAME "Snapmaker_Orca_Windows_Installer_V${Snapmaker_VERSION}")
 -set (CPACK_PACKAGE_DESCRIPTION_SUMMARY "Snapmaker Orca is an open source slicer for FDM printers")
+-set (CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/Snapmaker/OrcaSlicer")
 +set (CPACK_PACKAGE_FILE_NAME "SnapMultiACE_Windows_Installer_V${Snapmaker_VERSION}")
 +set (CPACK_PACKAGE_DESCRIPTION_SUMMARY "SnapMultiACE: unofficial MultiACE slicer for Snapmaker U1, based on Snapmaker Orca 2.4.3, not affiliated with Snapmaker")
--set (CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/Snapmaker/OrcaSlicer")
 +set (CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/fustvmax-png/snapmultiace")
  set (CPACK_PACKAGE_INSTALL_DIRECTORY ${CPACK_PACKAGE_NAME})
  set (CPACK_PACKAGE_ICON "${CMAKE_SOURCE_DIR}/resources/images\\\\Snapmaker_Orca.ico")
+ set (CPACK_NSIS_MUI_ICON "${CPACK_PACKAGE_ICON}")
 @@ -1050,58 +1050,49 @@ set (CPACK_NSIS_PACKAGE_NAME "${CPACK_PACKAGE_NAME} V${Snapmaker_VERSION}")
  # Pre-fill the directory page with the existing install path on overwrite
  # (logic lives in cmake/nsis/SnapmakerDirPre.nsh, pulled in via MUI hook).
@@ -129,7 +130,7 @@ index 9640c9a..6cda58f 100644
      file(WRITE "${_snapmaker_nsis_tpl_dir}/NSIS.template.in" "${_snapmaker_nsis_tpl}")
      list(PREPEND CMAKE_MODULE_PATH "${_snapmaker_nsis_tpl_dir}")
 diff --git a/build_release_vs2022.bat b/build_release_vs2022.bat
-index 97da5ef..d44106c 100644
+index 97da5ef..7b454ec 100644
 --- a/build_release_vs2022.bat
 +++ b/build_release_vs2022.bat
 @@ -74,7 +74,7 @@ python ..\scripts\packaging\stage_connect_bundle.py --lock ..\.github\connect-bu
@@ -142,7 +143,7 @@ index 97da5ef..d44106c 100644
  @echo off
  cd ..
 diff --git a/src/common_func/common_func.hpp b/src/common_func/common_func.hpp
-index c05e434..1a00b15 100644
+index c05e434..2048688 100644
 --- a/src/common_func/common_func.hpp
 +++ b/src/common_func/common_func.hpp
 @@ -3,8 +3,12 @@
@@ -161,10 +162,10 @@ index c05e434..1a00b15 100644
  #define Snapmaker_VERSION "2.4.3"
  #define MIN_FIRM_VER "2.0.0"
 diff --git a/src/libslic3r/CMakeLists.txt b/src/libslic3r/CMakeLists.txt
-index d6b6822..fa7321a 100644
+index d6b6822..fe2cc3e 100644
 --- a/src/libslic3r/CMakeLists.txt
 +++ b/src/libslic3r/CMakeLists.txt
-@@ -295,6 +295,15 @@ set(lisbslic3r_sources
+@@ -295,6 +295,16 @@ set(lisbslic3r_sources
      MinimumSpanningTree.hpp
      MixedFilament.cpp
      MixedFilament.hpp
@@ -176,6 +177,7 @@ index d6b6822..fa7321a 100644
 +    MultiAceDevice.hpp
 +    MultiAceUpdate.hpp
 +    MultiAceConvert3mf.hpp
++    MultiAceMakerWorld.hpp
 +    MultiAceConfigMigration.hpp
      filament_mixer.cpp
      filament_mixer.h
@@ -201,7 +203,7 @@ index 32f6da7..b069b27 100644
      def->label    = L("small thumb");
      def->tooltip  = L("first small thumb");
 diff --git a/src/slic3r/GUI/GUI_App.cpp b/src/slic3r/GUI/GUI_App.cpp
-index 829ef41..d7dd905 100644
+index 829ef41..0db9d67 100644
 --- a/src/slic3r/GUI/GUI_App.cpp
 +++ b/src/slic3r/GUI/GUI_App.cpp
 @@ -4992,6 +4992,10 @@ struct VersionCheckCbScope {
@@ -257,16 +259,20 @@ index 829ef41..d7dd905 100644
  
      //FIXME This is a temporary workaround, the correct solution is to switch to "C" locale during file import / export only.
 diff --git a/src/slic3r/GUI/MainFrame.cpp b/src/slic3r/GUI/MainFrame.cpp
-index d8d4bd4..c6c0894 100644
+index d8d4bd4..1f4e499 100644
 --- a/src/slic3r/GUI/MainFrame.cpp
 +++ b/src/slic3r/GUI/MainFrame.cpp
-@@ -72,6 +72,30 @@
+@@ -72,6 +72,34 @@
  #include "ConfigWizard.hpp"
  #include "Widgets/WebView.hpp"
  #include "DailyTips.hpp"
 +#include "libslic3r/MultiAceSync.hpp" // MultiACE rev5 tab address guard
 +#include "libslic3r/MultiAceDevice.hpp" // MultiACE rev8 Device panel
 +#include "libslic3r/MultiAceUpdate.hpp" // SnapMultiACE rev15 auto-update
++#include "libslic3r/MultiAceMakerWorld.hpp" // SnapMultiACE rev21 MakerWorld home page
++#include <wx/weakref.h> // SnapMultiACE rev21 download lifetime
++#include <wx/webview.h> // SnapMultiACE rev21 plain MakerWorld view
++#include "GUI.hpp" // SnapMultiACE rev21 into_path/from_path
 +#include <wx/dialog.h>
 +#include <wx/stdpaths.h>
 +#include <wx/textctrl.h>
@@ -291,7 +297,7 @@ index d8d4bd4..c6c0894 100644
  
  #ifdef _WIN32
  #include <dbt.h>
-@@ -91,6 +115,1470 @@
+@@ -91,6 +119,1470 @@
  namespace Slic3r {
  namespace GUI {
  
@@ -1762,7 +1768,7 @@ index d8d4bd4..c6c0894 100644
  wxDEFINE_EVENT(EVT_SELECT_TAB, wxCommandEvent);
  wxDEFINE_EVENT(EVT_HTTP_ERROR, wxCommandEvent);
  wxDEFINE_EVENT(EVT_SHOW_IP_DIALOG, wxCommandEvent);
-@@ -461,8 +1949,57 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
+@@ -461,8 +1953,57 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
  #endif // __WINDOWS__
  
  
@@ -1820,7 +1826,7 @@ index d8d4bd4..c6c0894 100644
      // initialize layout from config
      update_layout();
      sizer->SetSizeHints(this);
-@@ -536,6 +2073,23 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
+@@ -536,6 +2077,23 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
              event.Veto();
              return;
          }
@@ -1844,7 +1850,7 @@ index d8d4bd4..c6c0894 100644
  
      #if 0 // BBS
          //if (m_plater != nullptr) {
-@@ -1245,6 +2799,12 @@ void MainFrame::init_tabpanel() {
+@@ -1245,6 +2803,12 @@ void MainFrame::init_tabpanel() {
              }
          }
  
@@ -1857,7 +1863,189 @@ index d8d4bd4..c6c0894 100644
          if (panel)
              panel->SetFocus();
  
-@@ -1291,14 +2851,24 @@ void MainFrame::init_tabpanel() {
+@@ -1268,13 +2832,179 @@ void MainFrame::init_tabpanel() {
+     });
+ 
+     if (wxGetApp().is_editor()) {
+-        m_webview         = new WebViewPanel(m_tabpanel);
++        // SnapMultiACE rev21: Home tab = Snapmaker Cloud page
++        // (stock, untouched) with the MakerWorld page under it in
++        // a small switch bar. Same tab index as before, so
++        // Prepare/Preview/Device/... positions never move. The
++        // MakerWorld page is the real makerworld.com site, loaded
++        // lazily on first opening (no network at startup), with
++        // back/forward/reload navigation. No Bambu account is
++        // forced and no credential is handled by us: browsing is
++        // public, and only a public .3mf/.stl download started by
++        // the page itself is intercepted (see
++        // multiace_makerworld_download), then opened through the
++        // rev20 conversion to the Snapmaker U1.
++        m_home_page = new wxPanel(m_tabpanel, wxID_ANY);
++        m_home_page->SetBackgroundColour(*wxWHITE);
++        auto* home_sizer = new wxBoxSizer(wxVERTICAL);
++        auto* home_bar = new wxBoxSizer(wxHORIZONTAL);
++        auto* cloud_button = new wxButton(m_home_page, wxID_ANY,
++            wxString::FromUTF8("Snapmaker Cloud"));
++        auto* makerworld_button = new wxButton(m_home_page, wxID_ANY,
++            wxString::FromUTF8("MakerWorld"));
++        m_home_cloud_button = cloud_button;
++        m_home_makerworld_button = makerworld_button;
++        home_bar->Add(cloud_button, 0, wxALL, FromDIP(6));
++        home_bar->Add(makerworld_button, 0, wxALL, FromDIP(6));
++        auto* home_hint = new wxStaticText(m_home_page, wxID_ANY,
++            wxString::FromUTF8(
++                "Page officielle · aucun compte forcé · "
++                ".3mf public converti pour la U1"));
++        home_hint->SetForegroundColour(wxColour(105, 115, 128));
++        home_bar->Add(home_hint, 1,
++                      wxALIGN_CENTER_VERTICAL | wxLEFT | wxRIGHT,
++                      FromDIP(6));
++        home_sizer->Add(home_bar, 0, wxEXPAND);
++        m_webview = new WebViewPanel(m_home_page);
++        home_sizer->Add(m_webview, 1, wxEXPAND);
++        {
++            m_makerworld_page = new wxPanel(m_home_page, wxID_ANY);
++            m_makerworld_page->SetBackgroundColour(*wxWHITE);
++            auto* maker_sizer = new wxBoxSizer(wxVERTICAL);
++            auto* maker_bar = new wxBoxSizer(wxHORIZONTAL);
++            auto* back_button = new wxButton(m_makerworld_page, wxID_ANY,
++                wxString::FromUTF8("Retour"));
++            auto* forward_button = new wxButton(m_makerworld_page, wxID_ANY,
++                wxString::FromUTF8("Avancer"));
++            auto* reload_button = new wxButton(m_makerworld_page, wxID_ANY,
++                wxString::FromUTF8("Recharger"));
++            auto* maker_home_button = new wxButton(m_makerworld_page,
++                wxID_ANY, wxString::FromUTF8("Accueil MakerWorld"));
++            maker_bar->Add(back_button, 0, wxALL, FromDIP(6));
++            maker_bar->Add(forward_button, 0, wxALL, FromDIP(6));
++            maker_bar->Add(reload_button, 0, wxALL, FromDIP(6));
++            maker_bar->Add(maker_home_button, 0, wxALL, FromDIP(6));
++            auto* maker_status = new wxStaticText(m_makerworld_page,
++                wxID_ANY, wxEmptyString);
++            maker_status->SetForegroundColour(wxColour(105, 115, 128));
++            m_makerworld_status = maker_status;
++            maker_sizer->Add(maker_bar, 0, wxEXPAND);
++            maker_sizer->Add(maker_status, 0,
++                             wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM,
++                             FromDIP(6));
++            m_makerworld_view = wxWebView::New();
++            if (m_makerworld_view != nullptr) {
++                m_makerworld_view->Create(m_makerworld_page, wxID_ANY,
++                    "about:blank", wxDefaultPosition, wxDefaultSize,
++                    wxBORDER_NONE);
++                maker_sizer->Add(m_makerworld_view, 1, wxEXPAND);
++            } else {
++                maker_status->SetLabel(wxString::FromUTF8(
++                    "Page MakerWorld indisponible sur cet ordinateur : "
++                    "télécharge le .3mf toi-même puis glisse-le dans "
++                    "SnapMultiACE."));
++            }
++            m_makerworld_page->SetSizer(maker_sizer);
++            m_makerworld_page->Hide();
++            back_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
++                if (m_makerworld_view && m_makerworld_view->CanGoBack())
++                    m_makerworld_view->GoBack();
++            });
++            forward_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
++                if (m_makerworld_view && m_makerworld_view->CanGoForward())
++                    m_makerworld_view->GoForward();
++            });
++            reload_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
++                if (m_makerworld_view)
++                    m_makerworld_view->Reload();
++            });
++            maker_home_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
++                m_makerworld_loaded = false;
++                multiace_show_home_page(true);
++            });
++            // Navigation of the real page: MakerWorld/Bambu pages
++            // stay in the view, a public model download is
++            // intercepted, other sites open in the default
++            // browser, anything else is refused with a message.
++            auto makerworld_navigate = [this](wxWebViewEvent& evt,
++                                              bool new_window) {
++                const std::string url = evt.GetURL().ToUTF8().data();
++                switch (multiace::makerworld_navigation(url)) {
++                case multiace::MakerWorldNav::AllowPage:
++                    if (new_window && m_makerworld_view) {
++                        evt.Veto();
++                        m_makerworld_view->LoadURL(evt.GetURL());
++                    }
++                    break;
++                case multiace::MakerWorldNav::InterceptDownload:
++                    evt.Veto();
++                    multiace_makerworld_download(url);
++                    break;
++                case multiace::MakerWorldNav::UpgradeHttps: {
++                    evt.Veto();
++                    if (m_makerworld_view)
++                        m_makerworld_view->LoadURL(wxString::FromUTF8(
++                            "https://" + url.substr(7)));
++                    break;
++                }
++                case multiace::MakerWorldNav::OpenExternal:
++                    evt.Veto();
++                    wxLaunchDefaultBrowser(evt.GetURL(),
++                                           wxBROWSER_NEW_WINDOW);
++                    break;
++                case multiace::MakerWorldNav::Unsupported:
++                    evt.Veto();
++                    multiace_makerworld_set_status(
++                        "Ce téléchargement MakerWorld n'est pas public "
++                        "dans la page : rien n'a été ouvert. "
++                        "Télécharge le fichier toi-même puis glisse le "
++                        ".3mf dans SnapMultiACE.");
++                    break;
++                case multiace::MakerWorldNav::Block:
++                default:
++                    evt.Veto();
++                    multiace_makerworld_set_status(
++                        "Lien refusé par sécurité : rien n'a été "
++                        "ouvert.");
++                    break;
++                }
++            };
++            if (m_makerworld_view != nullptr) {
++                m_makerworld_view->Bind(
++                    wxEVT_WEBVIEW_NAVIGATING,
++                    [makerworld_navigate](wxWebViewEvent& evt) {
++                        makerworld_navigate(evt, false);
++                    });
++                m_makerworld_view->Bind(
++                    wxEVT_WEBVIEW_NEWWINDOW,
++                    [makerworld_navigate](wxWebViewEvent& evt) {
++                        makerworld_navigate(evt, true);
++                    });
++            }
++            m_makerworld_page->Bind(wxEVT_WEBVIEW_ERROR,
++                [this](wxWebViewEvent& evt) {
++                    multiace_makerworld_set_status(
++                        "Page MakerWorld injoignable : vérifie ta "
++                        "connexion, puis Recharger.");
++                    evt.Skip();
++                });
++        }
++        home_sizer->Add(m_makerworld_page, 1, wxEXPAND);
++        m_home_page->SetSizer(home_sizer);
++        cloud_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
++            multiace_show_home_page(false);
++        });
++        makerworld_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
++            multiace_show_home_page(true);
++        });
++        multiace_show_home_page(false);
+         Bind(EVT_LOAD_URL, [this](wxCommandEvent &evt) {
+             wxString url = evt.GetString();
+             select_tab(MainFrame::tpHome);
++            multiace_show_home_page(false);
+             m_webview->load_url(url);
+         });
+-        m_tabpanel->AddPage(m_webview, "", "tab_home_active", "tab_home_active", false);
++        m_tabpanel->AddPage(m_home_page, "", "tab_home_active", "tab_home_active", false);
+         m_param_panel = new ParamsPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBK_LEFT | wxTAB_TRAVERSAL);
+       
+     }
+@@ -1291,14 +3021,24 @@ void MainFrame::init_tabpanel() {
      m_monitor->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_monitor, _L("Device"), std::string("tab_monitor_active"), std::string("tab_monitor_active"), false);
  
@@ -1884,7 +2072,7 @@ index d8d4bd4..c6c0894 100644
  
      if (wxGetApp().is_enable_multi_machine()) {
          m_multi_machine = new MultiMachinePage(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
-@@ -1311,6 +2881,55 @@ void MainFrame::init_tabpanel() {
+@@ -1311,6 +3051,55 @@ void MainFrame::init_tabpanel() {
      m_project->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_project, _L("Project"), std::string("tab_auxiliary_active"), std::string("tab_auxiliary_active"), false);
  
@@ -1940,7 +2128,7 @@ index d8d4bd4..c6c0894 100644
      m_calibration = new CalibrationPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
      m_calibration->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_calibration, _L("Calibration"), std::string("tab_calibration_active"), std::string("tab_calibration_active"), false);
-@@ -1329,15 +2948,79 @@ void MainFrame::init_tabpanel() {
+@@ -1329,15 +3118,313 @@ void MainFrame::init_tabpanel() {
      }
  }
  
@@ -1968,6 +2156,240 @@ index d8d4bd4..c6c0894 100644
 +    wxGetApp().app_config->set("multiace", "printer_host", host);
 +    m_multiace_loaded_url.clear();
 +    multiace_tab_activated(true);
++}
++
++// SnapMultiACE rev21: Home switch bar (Snapmaker Cloud above,
++// MakerWorld under it). The cloud page keeps its exact stock
++// behaviour; MakerWorld loads lazily, once, on first opening.
++void MainFrame::multiace_show_home_page(bool makerworld)
++{
++    if (m_webview == nullptr || m_makerworld_page == nullptr)
++        return;
++    m_webview->Show(!makerworld);
++    m_makerworld_page->Show(makerworld);
++    if (auto* button = dynamic_cast<wxButton*>(m_home_cloud_button))
++        button->SetBackgroundColour(
++            makerworld ? wxNullColour : wxColour(16, 185, 129));
++    if (auto* button = dynamic_cast<wxButton*>(m_home_makerworld_button))
++        button->SetBackgroundColour(
++            makerworld ? wxColour(16, 185, 129) : wxNullColour);
++    if (m_home_page)
++        m_home_page->Layout();
++    if (makerworld && !m_makerworld_loaded && m_makerworld_view) {
++        m_makerworld_loaded = true;
++        multiace_makerworld_set_status(
++            "Chargement de la page officielle MakerWorld…");
++        m_makerworld_view->LoadURL(wxString::FromUTF8(
++            multiace::makerworld_home_url(
++                wxGetApp().current_language_code_safe().ToUTF8().data())));
++    }
++}
++
++void MainFrame::multiace_makerworld_set_status(const std::string& text)
++{
++    if (auto* status = dynamic_cast<wxStaticText*>(m_makerworld_status)) {
++        status->SetLabel(wxString::FromUTF8(text));
++        if (m_makerworld_page)
++            m_makerworld_page->Layout();
++    }
++}
++
++// SnapMultiACE rev21: a public model download started by the real
++// MakerWorld page. Fetched without cookies and without the global
++// account/device headers, TLS verified, size bounded; the answer
++// is classified before anything is saved, so a login wall is
++// reported clearly and never written as a broken .3mf. A real
++// 3MF is saved in the download folder (never overwriting) and
++// opened with Plater::load_project: the rev20 converter turns a
++// Bambu/MakerWorld project into a Snapmaker U1 project, summary
++// and MultiACE Sync included. An STL opens as geometry.
++void MainFrame::multiace_makerworld_download(const std::string& url)
++{
++    if (m_makerworld_downloading) {
++        multiace_makerworld_set_status(
++            "Un téléchargement MakerWorld est déjà en cours : "
++            "attends sa fin avant d'en lancer un autre.");
++        return;
++    }
++    m_makerworld_downloading = true;
++    multiace_makerworld_set_status("Téléchargement du modèle MakerWorld…");
++    const std::string user_agent = m_makerworld_view
++        ? std::string(m_makerworld_view->GetUserAgent().ToUTF8().data())
++        : std::string();
++    wxWeakRef<MainFrame> weak(this);
++    std::thread([weak, url, user_agent]() {
++        std::string body;
++        std::string headers;
++        std::string error;
++        unsigned status = 0;
++        try {
++            Http request = Http::get(url);
++            request.timeout_connect(15)
++                .timeout_max(300)
++                .size_limit(multiace::kMakerWorldMaxBytes + 1)
++                .follow_redirects(true)
++                .suppress_extra_headers(true)
++                .ssl_verify(true)
++                .header("Accept",
++                        "application/octet-stream, model/3mf, */*");
++            if (!user_agent.empty())
++                request.header("User-Agent", user_agent);
++            request.on_header_callback(
++                    [&headers](std::string h) { headers = std::move(h); })
++                .on_complete(
++                    [&body, &status](std::string b, unsigned s) {
++                        body = std::move(b);
++                        status = s;
++                    })
++                .on_error([&body, &error, &status](
++                              std::string b, std::string e, unsigned s) {
++                    body = std::move(b);
++                    error = std::move(e);
++                    status = s;
++                })
++                .perform_sync();
++        } catch (const std::exception& e) {
++            error = e.what();
++        } catch (...) {
++            error = "unknown";
++        }
++        // Content-Disposition / Content-Type of the last response.
++        std::string disposition;
++        std::string content_type;
++        {
++            std::size_t pos = 0;
++            while (pos < headers.size()) {
++                const std::size_t eol = headers.find('\n', pos);
++                std::string line = headers.substr(
++                    pos, eol == std::string::npos ? std::string::npos
++                                                  : eol - pos);
++                pos = eol == std::string::npos ? headers.size() : eol + 1;
++                if (!line.empty() && line.back() == '\r')
++                    line.pop_back();
++                const std::string lower =
++                    multiace::makerworld_lower(line);
++                if (lower.rfind("content-disposition:", 0) == 0)
++                    disposition = line.substr(20);
++                else if (lower.rfind("content-type:", 0) == 0)
++                    content_type = line.substr(13);
++                else if (lower.rfind("http/", 0) == 0) {
++                    disposition.clear();
++                    content_type.clear();
++                }
++            }
++        }
++        const std::string filename =
++            multiace::makerworld_download_filename(url, disposition);
++        const bool want_stl =
++            multiace::makerworld_path_ends_with_ci(filename, ".stl");
++        const multiace::MakerWorldDownload kind =
++            filename.empty()
++                ? multiace::MakerWorldDownload::NotModel
++                : multiace::makerworld_classify_download(
++                      status, content_type, body.substr(0, 512),
++                      body.size(), want_stl);
++        wxTheApp->CallAfter([weak, kind, status, filename,
++                             body = std::move(body)]() mutable {
++            MainFrame* frame = weak.get();
++            if (frame == nullptr)
++                return;
++            frame->m_makerworld_downloading = false;
++            if (kind != multiace::MakerWorldDownload::Ok3mf &&
++                kind != multiace::MakerWorldDownload::OkStl) {
++                const std::string message =
++                    multiace::makerworld_download_message(kind, status);
++                frame->multiace_makerworld_set_status(message);
++                wxMessageBox(wxString::FromUTF8(message),
++                             wxString::FromUTF8("MakerWorld"),
++                             wxOK | wxICON_INFORMATION, frame);
++                return;
++            }
++            // Save in the user's download folder, unique name,
++            // via a .part file renamed only once complete.
++            boost::filesystem::path dir = into_path(wxString::FromUTF8(
++                wxGetApp().app_config->get("download_path")));
++            if (dir.empty())
++                dir = into_path(
++                    wxStandardPaths::Get().GetUserDir(
++                        wxStandardPaths::Dir_Downloads));
++            boost::system::error_code ec;
++            boost::filesystem::create_directories(dir, ec);
++            std::vector<std::string> existing;
++            for (boost::filesystem::directory_iterator it(dir, ec), end;
++                 !ec && it != end; it.increment(ec))
++                existing.push_back(into_u8(from_path(it->path().filename())));
++            const std::string unique =
++                multiace::makerworld_unique_filename(filename, existing);
++            const boost::filesystem::path target =
++                dir / into_path(wxString::FromUTF8(unique));
++            const boost::filesystem::path part =
++                dir / into_path(wxString::FromUTF8(unique + ".part"));
++            bool saved = false;
++            try {
++                boost::filesystem::ofstream out(
++                    part, std::ios::out | std::ios::binary | std::ios::trunc);
++                out.write(body.data(),
++                          static_cast<std::streamsize>(body.size()));
++                out.flush();
++                saved = out.good();
++                out.close();
++                if (saved) {
++                    boost::filesystem::rename(part, target, ec);
++                    saved = !ec;
++                }
++            } catch (...) {
++                saved = false;
++            }
++            body.clear();
++            body.shrink_to_fit();
++            if (!saved) {
++                boost::filesystem::remove(part, ec);
++                const std::string message =
++                    "Le modèle MakerWorld n'a pas pu être enregistré "
++                    "dans le dossier de téléchargement : rien n'a été "
++                    "ouvert.";
++                frame->multiace_makerworld_set_status(message);
++                wxMessageBox(wxString::FromUTF8(message),
++                             wxString::FromUTF8("MakerWorld"),
++                             wxOK | wxICON_ERROR, frame);
++                return;
++            }
++            frame->multiace_makerworld_set_status(
++                "Modèle enregistré : " + unique +
++                " — ouverture convertie pour la U1…");
++            BOOST_LOG_TRIVIAL(info)
++                << "SnapMultiACE rev21: MakerWorld public download "
++                   "saved as "
++                << unique;
++            if (frame->m_plater == nullptr) {
++                frame->multiace_makerworld_set_status(
++                    "Modèle enregistré : " + unique +
++                    " (dossier de téléchargement).");
++                return;
++            }
++            if (kind == multiace::MakerWorldDownload::Ok3mf) {
++                // Rev20 path: Bambu/MakerWorld project converted
++                // to the U1, summary + MultiACE Sync, Prepare tab.
++                if (wxGetApp().can_load_project()) {
++                    frame->m_plater->load_project(from_path(target));
++                } else {
++                    frame->multiace_makerworld_set_status(
++                        "Modèle enregistré : " + unique +
++                        ", mais un projet est en cours : ouvre-le "
++                        "depuis le dossier de téléchargement quand tu "
++                        "es prêt, il sera converti pour la U1.");
++                }
++            } else {
++                wxString wx_target = from_path(target);
++                if (frame->m_plater->load_files(wxArrayString(1, &wx_target)))
++                    frame->select_tab(MainFrame::tp3DEditor);
++                else
++                    frame->multiace_makerworld_set_status(
++                        "Modèle enregistré : " + unique +
++                        ", mais il n'a pas pu être ouvert.");
++            }
++        });
++    }).detach();
 +}
 +
 +void MainFrame::multiace_tab_activated(bool force_reload)
@@ -2023,7 +2445,7 @@ index d8d4bd4..c6c0894 100644
              m_tabpanel->RemovePage(idx);
          }
  
-@@ -1374,7 +3057,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1374,7 +3461,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
  #endif // _MSW_DARK_MODE
  
      } else {
@@ -2032,7 +2454,7 @@ index d8d4bd4..c6c0894 100644
              return;
  
          if ((idx = m_tabpanel->FindPage(m_calibration)) != wxNOT_FOUND) {
-@@ -1389,16 +3072,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1389,16 +3476,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
              m_monitor->Show(false);
              m_tabpanel->RemovePage(idx);
          }
@@ -2059,7 +2481,7 @@ index d8d4bd4..c6c0894 100644
                                 std::string("tab_monitor_active"));
      }
  }
-@@ -2397,6 +4086,444 @@ static const wxString sep = " - ";
+@@ -2397,6 +4490,444 @@ static const wxString sep = " - ";
  static const wxString sep = "\t";
  #endif
  
@@ -2504,7 +2926,7 @@ index d8d4bd4..c6c0894 100644
  static wxMenu* generate_help_menu()
  {
      wxMenu* helpMenu = new wxMenu();
-@@ -2431,7 +4558,10 @@ static wxMenu* generate_help_menu()
+@@ -2431,7 +4962,10 @@ static wxMenu* generate_help_menu()
      append_menu_item(
          helpMenu, wxID_ANY, _L("Check for Update"), _L("Check for Update"),
          [](wxCommandEvent&) {
@@ -2517,10 +2939,10 @@ index d8d4bd4..c6c0894 100644
              return true;
          });
 diff --git a/src/slic3r/GUI/MainFrame.hpp b/src/slic3r/GUI/MainFrame.hpp
-index b56d19e..44b50ff 100644
+index b56d19e..30029e6 100644
 --- a/src/slic3r/GUI/MainFrame.hpp
 +++ b/src/slic3r/GUI/MainFrame.hpp
-@@ -389,10 +389,41 @@ public:
+@@ -389,10 +389,61 @@ public:
      //AuxiliaryPanel*       m_auxiliary{ nullptr };
      MultiMachinePage*     m_multi_machine{ nullptr };
      ProjectPanel*         m_project{ nullptr };
@@ -2531,6 +2953,26 @@ index b56d19e..44b50ff 100644
 +    std::string           m_multiace_loaded_url;
 +    void multiace_tab_activated(bool force_reload = false);
 +    void multiace_prompt_address();
++    // SnapMultiACE rev21: MakerWorld page on the Home tab, under
++    // Snapmaker Cloud (same tab, cloud page untouched above it in
++    // the switch bar). Real makerworld.com page, lazy-loaded on
++    // first opening; a public .3mf download started by the page
++    // is intercepted and opened through the rev20 U1 conversion.
++    // No Bambu account forced, no credential handled by us.
++    wxPanel*              m_home_page{ nullptr };
++    wxPanel*              m_makerworld_page{ nullptr };
++    // Plain wxWebView, deliberately not PrinterWebView: the
++    // external MakerWorld page gets no Snapmaker script bridge,
++    // no API key injection and no dev tools.
++    wxWebView*            m_makerworld_view{ nullptr };
++    wxWindow*             m_makerworld_status{ nullptr };
++    wxWindow*             m_home_cloud_button{ nullptr };
++    wxWindow*             m_home_makerworld_button{ nullptr };
++    bool                  m_makerworld_loaded{ false };
++    bool                  m_makerworld_downloading{ false };
++    void multiace_show_home_page(bool makerworld);
++    void multiace_makerworld_download(const std::string& url);
++    void multiace_makerworld_set_status(const std::string& text);
 +    // SnapMultiACE rev15: automatic update from our GitHub Releases
 +    // only (fustvmax-png/snapmultiace), never upstream Orca/Snapmaker.
 +    void multiace_check_update(bool manual);
@@ -2563,7 +3005,7 @@ index b56d19e..44b50ff 100644
      // BBS
      //wxBookCtrlBase*       m_tabpanel { nullptr };
 diff --git a/src/slic3r/GUI/Plater.cpp b/src/slic3r/GUI/Plater.cpp
-index e8894df..8cd2e63 100644
+index e8894df..e6b8d07 100644
 --- a/src/slic3r/GUI/Plater.cpp
 +++ b/src/slic3r/GUI/Plater.cpp
 @@ -10,6 +10,11 @@
@@ -6128,7 +6570,7 @@ index 68d72ec..2cd4a45 100644
      // Orca
      void show_SEMM_buttons(bool bshow);
 diff --git a/src/slic3r/GUI/Preferences.cpp b/src/slic3r/GUI/Preferences.cpp
-index fcb188f..d17ba04 100644
+index fcb188f..8b4758c 100644
 --- a/src/slic3r/GUI/Preferences.cpp
 +++ b/src/slic3r/GUI/Preferences.cpp
 @@ -1192,7 +1192,7 @@ wxWindow* PreferencesDialog::create_general_page()
@@ -6141,10 +6583,10 @@ index fcb188f..d17ba04 100644
      language_infos.emplace_back(wxLocale::GetLanguageInfo(wxLANGUAGE_ENGLISH));
      for (size_t i = 0; i < translations.GetCount(); ++i) {
 diff --git a/src/slic3r/Utils/Http.cpp b/src/slic3r/Utils/Http.cpp
-index 2337017..6b0d991 100644
+index 2337017..0a89a47 100644
 --- a/src/slic3r/Utils/Http.cpp
 +++ b/src/slic3r/Utils/Http.cpp
-@@ -121,6 +121,14 @@ struct Http::priv
+@@ -121,6 +121,19 @@ struct Http::priv
      std::string headers;
  	size_t limit;
  	bool cancel;
@@ -6156,11 +6598,15 @@ index 2337017..6b0d991 100644
 +	// stdin pointer (cast to form_file*): crash, request never
 +	// terminated (ACE_DRY closed the slicer, rev15-rev19).
 +	bool post_body_set = false;
++	// SnapMultiACE rev21: extra (account/device) headers are
++	// added at perform time, not in the constructor, so a
++	// public download can suppress them before anything is sent.
++	bool suppress_extra_headers = false;
++	bool extra_headers_added = false;
      std::unique_ptr<form_file> putFile;
  
  	std::thread io_thread;
-@@ -394,12 +402,14 @@ void Http::priv::set_post_body(const fs::path &path)
- {
+@@ -395,11 +408,13 @@ void Http::priv::set_post_body(const fs::path &path)
  	std::ifstream file(path.string());
  	std::string file_content { std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
  	postfields = std::move(file_content);
@@ -6174,11 +6620,23 @@ index 2337017..6b0d991 100644
  }
  
  void Http::priv::set_put_body(const fs::path &path)
-@@ -440,8 +450,21 @@ std::string Http::priv::body_size_error()
+@@ -440,11 +455,36 @@ std::string Http::priv::body_size_error()
  
  void Http::priv::http_perform()
  {
 -	::curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
++	if (!suppress_extra_headers && !extra_headers_added) {
++		extra_headers_added = true;
++		std::map<std::string, std::string> headers_copy;
++		{
++			std::lock_guard<std::mutex> l(g_mutex);
++			headers_copy = extra_headers;
++		}
++		for (const auto& header : headers_copy)
++			headerlist = curl_slist_append(
++				headerlist,
++				(header.first + ": " + header.second).c_str());
++	}
 +	::curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, follow_redirects ? 1L : 0L);
  	::curl_easy_setopt(curl, CURLOPT_POSTREDIR, CURL_REDIR_POST_ALL);
  	::curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writecb);
@@ -6198,8 +6656,10 @@ index 2337017..6b0d991 100644
 +		::curl_easy_setopt(curl, CURLOPT_READFUNCTION, static_cast<curl_read_callback>(nullptr));
 +		::curl_easy_setopt(curl, CURLOPT_READDATA, static_cast<void*>(nullptr));
 +	}
-@@ -474,10 +497,13 @@ void Http::priv::http_perform()
- 	if (mime != nullptr) {
+ 	//BBS set header functions
+ 	::curl_easy_setopt(curl, CURLOPT_HEADERDATA, static_cast<void *>(this));
+ 	::curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, headers_cb);
+@@ -475,9 +515,12 @@ void Http::priv::http_perform()
  		::curl_easy_setopt(curl, CURLOPT_MIMEPOST, mime);
  	}
  
@@ -6214,7 +6674,22 @@ index 2337017..6b0d991 100644
  	}
  
  	CURLcode res = ::curl_easy_perform(curl);
-@@ -545,6 +571,12 @@ Http::~Http()
+@@ -525,10 +568,10 @@ void Http::priv::http_perform()
+ }
+ 
+ Http::Http(const std::string &url) : p(new priv(url)) {
+-
+-    std::lock_guard<std::mutex> l(g_mutex);
+-	for (auto it = extra_headers.begin(); it != extra_headers.end(); it++)
+-		this->header(it->first, it->second);
++    // SnapMultiACE rev21: global extra headers are added in
++    // priv::http_perform() (same headers, same order relative to
++    // the request) so suppress_extra_headers() can opt a public
++    // download out of account/device headers before it is sent.
+ }
+ 
+ 
+@@ -545,6 +588,29 @@ Http::~Http()
  }
  
  
@@ -6224,24 +6699,46 @@ index 2337017..6b0d991 100644
 +	return *this;
 +}
 +
++Http& Http::suppress_extra_headers(bool suppress)
++{
++	if (p) { p->suppress_extra_headers = suppress; }
++	return *this;
++}
++
++Http& Http::ssl_verify(bool verify)
++{
++	if (p) {
++		::curl_easy_setopt(p->curl, CURLOPT_SSL_VERIFYPEER,
++		                   verify ? 1L : 0L);
++		::curl_easy_setopt(p->curl, CURLOPT_SSL_VERIFYHOST,
++		                   verify ? 2L : 0L);
++	}
++	return *this;
++}
++
  Http& Http::timeout_connect(long timeout)
  {
  	if (timeout < 1) { timeout = priv::DEFAULT_TIMEOUT_CONNECT; }
 diff --git a/src/slic3r/Utils/Http.hpp b/src/slic3r/Utils/Http.hpp
-index 7b2c05b..5bdfa37 100644
+index 7b2c05b..d50a4d1 100644
 --- a/src/slic3r/Utils/Http.hpp
 +++ b/src/slic3r/Utils/Http.hpp
-@@ -98,6 +98,8 @@ public:
+@@ -98,6 +98,13 @@ public:
  	Http& operator=(const Http &) = delete;
  	Http& operator=(Http &&) = delete;
  
 +	// MultiACE: disable redirect following for LAN-only state reads.
 +	Http& follow_redirects(bool follow);
++	// SnapMultiACE rev21: public download (MakerWorld) without
++	// the global account/device extra headers, and with real
++	// TLS certificate verification (upstream disables it).
++	Http& suppress_extra_headers(bool suppress = true);
++	Http& ssl_verify(bool verify = true);
  	// Sets a maximum connection timeout in seconds
  	Http& timeout_connect(long timeout);
      // Sets a maximum total request timeout in seconds
 diff --git a/version.inc b/version.inc
-index d550eb4..d1d7850 100644
+index d550eb4..d6806f5 100644
 --- a/version.inc
 +++ b/version.inc
 @@ -1,8 +1,11 @@

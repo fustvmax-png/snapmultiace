@@ -1044,3 +1044,81 @@ retour de publication rev19. `kCurrentRev = 20`.
   Sync) ; Envoyer sans imprimer visible Print Hub ET fichiers
   imprimante. Tant que ce test n'est pas fait : piste étayée
   par la reproduction libcurl, pas « réglé ».
+
+## Rev21 — Page MakerWorld dans l'Accueil, sous Snapmaker Cloud (2026-12-31)
+
+Préparée sur **base rev20 complète**, **rien compilé, rien
+publié** : compilation seulement après le test réel rev20 par
+Fabrice et son feu vert. `kCurrentRev = 21`.
+
+- **Où** : onglet Accueil inchangé (même indice, Préparer /
+  Aperçu / Appareil / Projet / MultiACE / Calibration ne bougent
+  pas), petite barre en haut de l'Accueil : **Snapmaker Cloud**
+  puis **MakerWorld** en dessous dans l'ordre de lecture. La page
+  Snapmaker Cloud d'origine est intacte (même `WebViewPanel`,
+  même URL, mêmes messages récents/connexion) ; les liens
+  `EVT_LOAD_URL` reviennent toujours sur Snapmaker Cloud.
+- **Vraie page** : `https://makerworld.com/fr/` si l'interface
+  est en français, sinon `https://makerworld.com/`, chargée
+  seulement à la première ouverture de MakerWorld (aucun réseau
+  MakerWorld au démarrage). Navigation Retour / Avancer /
+  Recharger / Accueil MakerWorld, état de la page conservé quand
+  on repasse par Snapmaker Cloud. Vue web simple
+  (`wxWebView::New`), pas `PrinterWebView` : la page externe ne
+  reçoit ni pont script Snapmaker, ni clé API, ni outils de
+  développement. Pages MakerWorld/Bambu Lab (redirections de
+  connexion comprises) et fournisseurs d'identité Google/Apple
+  restent dans la vue ; tout autre site s'ouvre dans le
+  navigateur par défaut ; `http://` MakerWorld est remonté en
+  `https://` ; `javascript:`, `file:` et URL avec identifiants
+  intégrés sont refusées avec message.
+- **Aucun compte forcé** : aucun identifiant demandé, lu, gardé
+  ou envoyé par SnapMultiACE, aucune API non officielle, aucun
+  contournement de connexion. Si l'utilisateur veut se connecter,
+  il le fait librement sur la vraie page. Le téléchargement
+  intercepté est récupéré **sans cookies et sans les en-têtes
+  globaux de compte/appareil** (`Http::suppress_extra_headers`,
+  en-têtes globaux désormais ajoutés à l'envoi pour pouvoir être
+  supprimés avant tout envoi ; les autres requêtes gardent les
+  mêmes en-têtes), **TLS vérifié** (`Http::ssl_verify`, l'amont
+  le désactive), redirections suivies, délai borné, **200 Mo
+  maximum**.
+- **Téléchargement intercepté → projet converti** : une
+  navigation `.3mf`/`.stl` (CDN compris) ou l'endpoint profil du
+  site (`/instance/…/f3mf`, `…/download`) est interceptée au lieu
+  de quitter la page. La réponse est classée avant tout
+  enregistrement : un vrai 3MF est un zip (`PK`), une page de
+  connexion servie en 200 ou un 401/403 donne le message clair
+  « MakerWorld demande une connexion… Aucun compte n'est forcé »
+  et rien n'est enregistré ni ouvert ; HTML/JSON, erreur HTTP et
+  fichier trop gros ont chacun leur message. Un vrai fichier est
+  enregistré dans le dossier de téléchargement configuré, nom
+  sûr (nom du site, aucun chemin, caractères Windows réservés
+  retirés, jamais d'écrasement : `nom (1).3mf`), via un `.part`
+  renommé seulement une fois complet, puis ouvert
+  automatiquement : **3MF par `Plater::load_project`, donc le
+  convertisseur rev20** (projet Bambu/MakerWorld converti U1,
+  résumé, proposition MultiACE Sync, onglet Préparer ; projet en
+  cours protégé par la confirmation d'origine, fichier gardé dans
+  Téléchargements si l'ouverture est reportée), STL en géométrie.
+  Un seul téléchargement à la fois, second clic = message.
+  Téléchargement `blob:`/`data:` non public dans la page :
+  message clair, fichier à télécharger soi-même puis glisser.
+- **Logique pure** `overlay/src/libslic3r/MultiAceMakerWorld.hpp`
+  (décisions de navigation, nom sûr/unique, classification,
+  messages), tests `tests/test_multiace_makerworld.cpp` +
+  `tests/test_makerworld_home.py` (intégration statique : onglet
+  Accueil et indices inchangés, page cloud intacte, aucun pont
+  script, ouverture par `load_project`, rev21). Suite complète
+  verte hors ligne, patch régénéré proprement et vérifié par
+  `git apply --check` sur Snapmaker Orca 2.4.3 propre (le hunk
+  Http.cpp rev20 refusé par `git apply` local est régénéré avec
+  contexte complet, contenu identique).
+- **À prouver en vrai, après test rev20 et feu vert de
+  compilation** : Accueil Snapmaker Cloud inchangé, bascule
+  MakerWorld, vraie page affichée et navigation, modèle public
+  → Télécharger 3MF → fichier dans Téléchargements → projet
+  converti U1 ouvert dans Préparer (résumé + Sync), modèle
+  demandant une connexion → message clair sans fichier cassé,
+  retour Snapmaker Cloud intact. Tant que ce test n'est pas
+  fait : piste préparée, pas « réglé ».

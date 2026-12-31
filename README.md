@@ -35,6 +35,23 @@ séparée, **artefact seulement, aucune Release, rien publié**.
   Comptes : Normal 4 ; Multi 1/2/3/4 ACE = 4/8/12/16 ;
   Head 1/2/3/4 ACE = 7/10/13/16 feeders inclus ; tête sur ACE
   déconnecté = aucune voie ; voie vide sans couleur inventée.
+- Rev21 (**préparée, rien compilé, rien publié**, en attente du
+  test réel rev20 par Fabrice) : base rev20 complète + **page
+  MakerWorld dans l'Accueil, sous Snapmaker Cloud** (barre
+  Snapmaker Cloud / MakerWorld, même onglet Accueil, page cloud
+  d'origine inchangée, indices d'onglets inchangés). Vraie page
+  officielle makerworld.com chargée à la première ouverture
+  seulement, navigation Retour/Avancer/Recharger/Accueil,
+  **aucun compte Bambu forcé**, aucun identifiant demandé ni
+  gardé par nous, aucune API non officielle. Un téléchargement
+  public .3mf/.stl démarré par la page est intercepté, récupéré
+  sans cookies ni en-têtes de compte (TLS vérifié, 200 Mo max),
+  enregistré sans écraser dans le dossier de téléchargement,
+  puis ouvert automatiquement : 3MF par le convertisseur rev20
+  (projet converti U1, résumé, MultiACE Sync), STL en géométrie.
+  Si MakerWorld demande une connexion, message clair et arrêt :
+  connexion libre sur la vraie page ou fichier glissé à la main,
+  aucun contournement. Détail dans README-MULTIACE.md.
 - Rev20 (**préparée, non compilée, non publiée**, en attente du
   retour de publication rev19) : **base rev18 complète**
   (convertisseur 3MF MakerWorld/Bambu rev17 + « Envoyer sans
