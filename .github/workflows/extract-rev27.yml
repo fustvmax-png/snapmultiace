@@ -1,0 +1,48 @@
+name: Extract rev27
+on:
+  push:
+    branches: [test-snapmaker-durable-etape3-20261229]
+    paths:
+      - 'snapmaker-durable-step3-rev27-build-repo.zip'
+      - '.github/workflows/extract-rev27.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: test-snapmaker-durable-etape3-20261229
+          fetch-depth: 0
+      - name: Extract rev27 zip over repository root
+        shell: bash
+        run: |
+          set -euxo pipefail
+          ZIP=snapmaker-durable-step3-rev27-build-repo.zip
+          test -f "$ZIP"
+          echo "8bb6ef3139c124813ed3f70b9ef55783d23bf22143f4a22b44980d158936a112  $ZIP" | sha256sum -c -
+          rm -rf /tmp/rev27
+          mkdir -p /tmp/rev27
+          unzip -q "$ZIP" -d /tmp/rev27
+          find /tmp/rev27 -maxdepth 3 -type f | sort | head -200
+          SRC=$(find /tmp/rev27 -maxdepth 2 -type d -name overlay -print -quit)
+          test -n "$SRC"
+          SRC=$(dirname "$SRC")
+          echo "Source root: $SRC"
+          mkdir -p /tmp/workflows-backup
+          cp -a .github/workflows/. /tmp/workflows-backup/
+          if [ -f "$SRC/.github/workflows/build-windows.yml" ]; then cp "$SRC/.github/workflows/build-windows.yml" /tmp/build-windows-rev27.txt; fi
+          rsync -a --exclude='.git/' --exclude="$ZIP" "$SRC"/ ./
+          mkdir -p .github/workflows
+          cp -a /tmp/workflows-backup/. .github/workflows/
+          if [ -f /tmp/build-windows-rev27.txt ]; then cp /tmp/build-windows-rev27.txt build-windows-rev27.txt; fi
+          rm -f "$ZIP"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git commit -m "Extract rev27 build repo (MakerWorld download converter reliability)"
+          git push origin HEAD:test-snapmaker-durable-etape3-20261229
