@@ -1878,7 +1878,7 @@ index d8d4bd4..cf6d3de 100644
          if (panel)
              panel->SetFocus();
  
-@@ -1268,13 +2847,416 @@ void MainFrame::init_tabpanel() {
+@@ -1268,13 +2847,362 @@ void MainFrame::init_tabpanel() {
      });
  
      if (wxGetApp().is_editor()) {
@@ -1923,35 +1923,26 @@ index d8d4bd4..cf6d3de 100644
 +            m_makerworld_page->SetBackgroundColour(*wxWHITE);
 +            auto* maker_sizer = new wxBoxSizer(wxVERTICAL);
 +            auto* maker_bar = new wxBoxSizer(wxHORIZONTAL);
-+            auto* back_button = new wxButton(m_makerworld_page, wxID_ANY,
-+                wxString::FromUTF8("Retour"));
-+            auto* forward_button = new wxButton(m_makerworld_page, wxID_ANY,
-+                wxString::FromUTF8("Avancer"));
-+            auto* reload_button = new wxButton(m_makerworld_page, wxID_ANY,
-+                wxString::FromUTF8("Recharger"));
-+            auto* maker_home_button = new wxButton(m_makerworld_page,
-+                wxID_ANY, wxString::FromUTF8("Accueil MakerWorld"));
-+            // Rev23: kept as members so their enabled state can
-+            // follow the real (SPA) history; see refresh_nav.
-+            m_makerworld_back_button = back_button;
-+            m_makerworld_forward_button = forward_button;
-+            m_makerworld_reload_button = reload_button;
-+            m_makerworld_home_button = maker_home_button;
-+            back_button->SetToolTip(wxString::FromUTF8(
-+                "Page MakerWorld précédente"));
-+            forward_button->SetToolTip(wxString::FromUTF8(
-+                "Page MakerWorld suivante"));
-+            reload_button->SetToolTip(wxString::FromUTF8(
-+                "Recharger la page MakerWorld"));
-+            maker_home_button->SetToolTip(wxString::FromUTF8(
-+                "Retour à l'accueil MakerWorld"));
-+            // Rev27: all four buttons stay active; a click
-+            // with nowhere to go says so in the status line
-+            // instead of looking dead greyed out.
-+            maker_bar->Add(back_button, 0, wxALL, FromDIP(6));
-+            maker_bar->Add(forward_button, 0, wxALL, FromDIP(6));
-+            maker_bar->Add(reload_button, 0, wxALL, FromDIP(6));
-+            maker_bar->Add(maker_home_button, 0, wxALL, FromDIP(6));
++            // Rev33: the Retour / Avancer / Recharger /
++            // Accueil MakerWorld buttons are removed
++            // (useless, navigation is the site's own) and
++            // so is the rev31 browser route. One native
++            // button stays above the page: it asks the
++            // model page to start its own download, the
++            // file is retrieved by the native handler and
++            // opened converted on the plate, creator
++            // settings kept (rev32 converter).
++            auto* retrieve_button = new wxButton(
++                m_makerworld_page, wxID_ANY,
++                wxString::FromUTF8(
++                    "Récupérer ce modèle sur le plateau"));
++            m_makerworld_retrieve_button = retrieve_button;
++            retrieve_button->SetToolTip(wxString::FromUTF8(
++                "Récupère le fichier de ce modèle MakerWorld "
++                "et l'ouvre converti pour la U1 sur le "
++                "plateau, réglages du créateur gardés"));
++            maker_bar->Add(retrieve_button, 0, wxALL,
++                           FromDIP(6));
 +            auto* maker_cancel_button = new wxButton(
 +                m_makerworld_page, wxID_ANY,
 +                wxString::FromUTF8("Annuler le téléchargement"));
@@ -1982,32 +1973,7 @@ index d8d4bd4..cf6d3de 100644
 +                wxGA_HORIZONTAL | wxGA_SMOOTH);
 +            maker_progress->Hide();
 +            m_makerworld_progress = maker_progress;
-+            // Rev31: reliable route when the site button does
-+            // nothing (login wall / site down / blocked view:
-+            // no navigation, no native download to intercept).
-+            // Open the model in the user's real browser and
-+            // watch Downloads, or open the latest download.
-+            auto* maker_bar2 = new wxBoxSizer(wxHORIZONTAL);
-+            auto* browser_button = new wxButton(m_makerworld_page,
-+                wxID_ANY,
-+                wxString::FromUTF8("Ouvrir dans mon navigateur"));
-+            auto* latest_button = new wxButton(m_makerworld_page,
-+                wxID_ANY,
-+                wxString::FromUTF8(
-+                    "Ouvrir le dernier téléchargé"));
-+            m_makerworld_browser_button = browser_button;
-+            m_makerworld_latest_button = latest_button;
-+            browser_button->SetToolTip(wxString::FromUTF8(
-+                "Ouvre cette page MakerWorld dans ton navigateur "
-+                "habituel : télécharge là-bas, SnapMultiACE "
-+                "ouvrira le modèle converti tout seul"));
-+            latest_button->SetToolTip(wxString::FromUTF8(
-+                "Ouvre le .3mf/.stl le plus récent du dossier "
-+                "Téléchargements, converti pour la U1"));
-+            maker_bar2->Add(browser_button, 0, wxALL, FromDIP(6));
-+            maker_bar2->Add(latest_button, 0, wxALL, FromDIP(6));
 +            maker_sizer->Add(maker_bar, 0, wxEXPAND);
-+            maker_sizer->Add(maker_bar2, 0, wxEXPAND);
 +            maker_sizer->Add(maker_progress, 0,
 +                             wxEXPAND | wxLEFT | wxRIGHT | wxTOP,
 +                             FromDIP(6));
@@ -2028,29 +1994,13 @@ index d8d4bd4..cf6d3de 100644
 +            }
 +            m_makerworld_page->SetSizer(maker_sizer);
 +            m_makerworld_page->Hide();
-+            back_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-+                multiace_makerworld_go_back();
-+            });
-+            forward_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-+                multiace_makerworld_go_forward();
-+            });
-+            reload_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-+                multiace_makerworld_reload();
-+            });
-+            maker_home_button->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-+                multiace_makerworld_go_home();
-+            });
++            retrieve_button->Bind(wxEVT_BUTTON,
++                [this](wxCommandEvent&) {
++                    multiace_makerworld_retrieve();
++                });
 +            maker_cancel_button->Bind(wxEVT_BUTTON,
 +                [this](wxCommandEvent&) {
 +                    multiace_makerworld_cancel();
-+                });
-+            browser_button->Bind(wxEVT_BUTTON,
-+                [this](wxCommandEvent&) {
-+                    multiace_makerworld_open_external();
-+                });
-+            latest_button->Bind(wxEVT_BUTTON,
-+                [this](wxCommandEvent&) {
-+                    multiace_makerworld_import_latest();
 +                });
 +            // Navigation of the real page: MakerWorld/Bambu pages
 +            // stay in the view, a public model download is
@@ -2201,9 +2151,9 @@ index d8d4bd4..cf6d3de 100644
 +                                        multiace::
 +                                            makerworld_page_health_script()));
 +                        }
-+                        // Rev31: first page up = show the
-+                        // reliable route once, instead of
-+                        // clearing to silence.
++                        // Rev33: first page up = show the
++                        // native retrieve button hint once,
++                        // instead of clearing to silence.
 +                        if (m_makerworld_nav_status &&
 +                            !m_makerworld_downloading &&
 +                            !m_makerworld_hint_shown) {
@@ -2211,7 +2161,7 @@ index d8d4bd4..cf6d3de 100644
 +                            m_makerworld_nav_status = false;
 +                            multiace_makerworld_set_status(
 +                                multiace::
-+                                    makerworld_browser_route_hint());
++                                    makerworld_retrieve_hint());
 +                        }
 +                        // Clear only our own navigation status;
 +                        // download messages are never touched.
@@ -2268,10 +2218,6 @@ index d8d4bd4..cf6d3de 100644
 +                    // own tab (retried until backends exist).
 +                    multiace_install_recovery_handlers();
 +                    multiace_makerworld_refresh_nav();
-+                    // Rev31: watch Downloads for the model
-+                    // fetched in the real browser (throttled
-+                    // inside, local listing only).
-+                    multiace_makerworld_watch_poll();
 +                }
 +            }, nav_timer->GetId());
 +            nav_timer->Start(500);
@@ -2297,7 +2243,7 @@ index d8d4bd4..cf6d3de 100644
          m_param_panel = new ParamsPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBK_LEFT | wxTAB_TRAVERSAL);
        
      }
-@@ -1291,14 +3273,24 @@ void MainFrame::init_tabpanel() {
+@@ -1291,14 +3219,24 @@ void MainFrame::init_tabpanel() {
      m_monitor->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_monitor, _L("Device"), std::string("tab_monitor_active"), std::string("tab_monitor_active"), false);
  
@@ -2324,7 +2270,7 @@ index d8d4bd4..cf6d3de 100644
  
      if (wxGetApp().is_enable_multi_machine()) {
          m_multi_machine = new MultiMachinePage(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
-@@ -1311,6 +3303,127 @@ void MainFrame::init_tabpanel() {
+@@ -1311,6 +3249,127 @@ void MainFrame::init_tabpanel() {
      m_project->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_project, _L("Project"), std::string("tab_auxiliary_active"), std::string("tab_auxiliary_active"), false);
  
@@ -2452,7 +2398,7 @@ index d8d4bd4..cf6d3de 100644
      m_calibration = new CalibrationPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
      m_calibration->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_calibration, _L("Calibration"), std::string("tab_calibration_active"), std::string("tab_calibration_active"), false);
-@@ -1329,15 +3442,1820 @@ void MainFrame::init_tabpanel() {
+@@ -1329,15 +3388,1494 @@ void MainFrame::init_tabpanel() {
      }
  }
  
@@ -2533,10 +2479,6 @@ index d8d4bd4..cf6d3de 100644
 +                          .ToUTF8().data())
 +                : target));
 +    }
-+    // Rev31: baseline of Downloads at first opening, so only
-+    // files arriving from now on are opened automatically.
-+    if (makerworld && !m_makerworld_watch_armed)
-+        multiace_makerworld_watch_arm();
 +    if (makerworld)
 +        multiace_makerworld_refresh_nav();
 +}
@@ -2550,132 +2492,89 @@ index d8d4bd4..cf6d3de 100644
 +    }
 +}
 +
-+// SnapMultiACE rev27: Retour / Avancer / Recharger / Accueil
-+// MakerWorld, really functional. Audit of rev23-rev26: the
-+// buttons existed, but Retour/Avancer tried the native
-+// web-view history first, which can land on the initial
-+// about:blank, a sign-in redirect or a same-page query
-+// variant -- "Retour does nothing" -- and then desynced our
-+// SPA history; greyed buttons on the home page read as dead;
-+// clicks gave no visible feedback; the URL poll only ran
-+// while the page was physically shown. Rev27: our history
-+// (pure core, MakerWorldHistory) is authoritative, every
-+// click navigates explicitly to its target with LoadURL,
-+// the four buttons stay active and a click with nowhere to
-+// go says so, every action writes the status line, and the
-+// poll runs whenever MakerWorld was opened once. The site
-+// is a SPA: pushState moves fire no wxWebView navigation
-+// event, so refresh_nav (navigation events + 500 ms
-+// current-URL poll, local calls only) feeds the history.
-+// Download (rev22/rev26), converter and the rest unchanged.
++// SnapMultiACE rev33: no navigation buttons above the
++// MakerWorld page anymore (Retour / Avancer / Recharger /
++// Accueil removed, navigation is the site's own). The light
++// current-URL poll (navigation events + 500 ms timer, local
++// calls only) still feeds our SPA history, so recovery
++// after a WebView2 process failure reloads the page the
++// user was on, and the retrieve button below acts on the
++// URL actually shown, never a stale one.
 +void MainFrame::multiace_makerworld_refresh_nav(bool final_load)
 +{
-+    std::string current;
 +    if (m_makerworld_view) {
-+        current = m_makerworld_view->GetCurrentURL().ToUTF8().data();
++        const std::string current =
++            m_makerworld_view->GetCurrentURL().ToUTF8().data();
 +        if (final_load)
 +            m_makerworld_history.observe_loaded(current);
 +        else
 +            m_makerworld_history.observe(current);
 +    }
-+    const multiace::MakerWorldNavButtons buttons =
-+        multiace::makerworld_nav_buttons(
-+            m_makerworld_view != nullptr, m_makerworld_loaded,
-+            current, false, false,
-+            m_makerworld_history.can_back(),
-+            m_makerworld_history.can_forward(),
-+            m_makerworld_awaiting_file);
-+    if (m_makerworld_back_button)
-+        m_makerworld_back_button->Enable(buttons.back);
-+    if (m_makerworld_forward_button)
-+        m_makerworld_forward_button->Enable(buttons.forward);
-+    if (m_makerworld_reload_button)
-+        m_makerworld_reload_button->Enable(buttons.reload);
-+    if (m_makerworld_home_button)
-+        m_makerworld_home_button->Enable(buttons.home);
 +}
 +
-+// Every handler first observes the URL actually shown, so a
-+// SPA move the poll has not seen yet is in the stack before
-+// deciding -- the click never acts on a stale history.
-+void MainFrame::multiace_makerworld_go_back()
++// Rev33 native retrieve button: ask the model page itself
++// to start its own download (script in the pure core clicks
++// the site's download control in the page session; cookies
++// never read by us, no unofficial API, no endpoint guessed).
++// The rev29 native handler / rev22 interception then
++// retrieve the file and open it converted on the plate,
++// creator settings kept. Only on a model page, so a stray
++// control on home/search can never grab the wrong model.
++// Nothing started within the watchdog = said plainly
++// (profile choice waiting, login asked, site down), never
++// a silent wait. A download that does start increments the
++// generation, which disarms this watchdog.
++void MainFrame::multiace_makerworld_retrieve()
 +{
-+    if (!m_makerworld_view || m_makerworld_awaiting_file)
-+        return;
-+    multiace_makerworld_refresh_nav();
-+    const std::string target = m_makerworld_history.begin_back();
-+    m_makerworld_nav_status = true;
-+    if (target.empty()) {
++    if (m_makerworld_view == nullptr) {
 +        multiace_makerworld_set_status(
-+            multiace::makerworld_nav_message(
-+                multiace::MakerWorldNavAction::NoBack));
++            "Page MakerWorld indisponible sur cet "
++            "ordinateur : télécharge le .3mf toi-même puis "
++            "glisse-le dans SnapMultiACE.");
 +        return;
 +    }
-+    multiace_makerworld_set_status(
-+        multiace::makerworld_nav_message(
-+            multiace::MakerWorldNavAction::Back));
-+    m_makerworld_view->LoadURL(wxString::FromUTF8(target));
-+}
-+
-+void MainFrame::multiace_makerworld_go_forward()
-+{
-+    if (!m_makerworld_view || m_makerworld_awaiting_file)
-+        return;
-+    multiace_makerworld_refresh_nav();
-+    const std::string target =
-+        m_makerworld_history.begin_forward();
-+    m_makerworld_nav_status = true;
-+    if (target.empty()) {
++    if (m_makerworld_downloading) {
 +        multiace_makerworld_set_status(
-+            multiace::makerworld_nav_message(
-+                multiace::MakerWorldNavAction::NoForward));
++            "Un téléchargement MakerWorld est déjà en cours : "
++            "attends sa fin ou clique Annuler le "
++            "téléchargement.");
 +        return;
 +    }
-+    multiace_makerworld_set_status(
-+        multiace::makerworld_nav_message(
-+            multiace::MakerWorldNavAction::Forward));
-+    m_makerworld_view->LoadURL(wxString::FromUTF8(target));
-+}
-+
-+void MainFrame::multiace_makerworld_go_home()
-+{
-+    if (!m_makerworld_view || m_makerworld_awaiting_file)
-+        return;
-+    multiace_makerworld_refresh_nav();
-+    // Already home included: Accueil reloads the home page,
-+    // never a silent no-op.
-+    m_makerworld_loaded = true;
-+    m_makerworld_nav_status = true;
-+    multiace_makerworld_set_status(
-+        multiace::makerworld_nav_message(
-+            multiace::MakerWorldNavAction::Home));
-+    m_makerworld_view->LoadURL(wxString::FromUTF8(
-+        m_makerworld_history.begin_home(
-+            multiace::makerworld_home_url(
-+                wxGetApp().current_language_code_safe()
-+                    .ToUTF8().data()))));
-+}
-+
-+void MainFrame::multiace_makerworld_reload()
-+{
-+    if (!m_makerworld_view || m_makerworld_awaiting_file)
-+        return;
 +    multiace_makerworld_refresh_nav();
 +    const std::string current =
 +        m_makerworld_view->GetCurrentURL().ToUTF8().data();
-+    const std::string target =
-+        m_makerworld_history.begin_reload(current);
-+    if (target.empty()) {
-+        // Never loaded, or stuck on about:blank after an
-+        // error: reloading would reload the blank page.
-+        multiace_makerworld_go_home();
++    if (!multiace::makerworld_is_model_page(current)) {
++        multiace_makerworld_set_status(
++            multiace::makerworld_retrieve_not_model_message());
 +        return;
 +    }
-+    m_makerworld_nav_status = true;
 +    multiace_makerworld_set_status(
-+        multiace::makerworld_nav_message(
-+            multiace::MakerWorldNavAction::Reload));
-+    m_makerworld_view->Reload();
++        "Récupération du modèle MakerWorld… le fichier "
++        "s'ouvrira converti pour la U1 sur le plateau.");
++    const int generation = m_makerworld_generation;
++    if (!WebView::RunScript(
++            m_makerworld_view,
++            wxString::FromUTF8(
++                multiace::makerworld_native_retrieve_script()))) {
++        multiace_makerworld_set_status(
++            multiace::makerworld_retrieve_no_start_message());
++        return;
++    }
++    wxWeakRef<MainFrame> weak(this);
++    std::thread([weak, generation]() {
++        std::this_thread::sleep_for(std::chrono::seconds(
++            multiace::kMakerWorldPageWatchdogSeconds));
++        wxTheApp->CallAfter([weak, generation]() {
++            MainFrame* frame = weak.get();
++            if (frame == nullptr ||
++                frame->m_makerworld_generation != generation ||
++                frame->m_makerworld_downloading)
++                return;
++            frame->multiace_makerworld_set_status(
++                multiace::
++                    makerworld_retrieve_no_start_message());
++        });
++    }).detach();
 +}
 +
 +// SnapMultiACE rev22: a public model download started by the real
@@ -3193,14 +3092,6 @@ index d8d4bd4..cf6d3de 100644
 +        into_u8(from_path(target.filename()));
 +    boost::system::error_code ec;
 +    const auto size = boost::filesystem::file_size(target, ec);
-+    // Rev31: the folder watcher must not re-open this file.
-+    if (!ec)
-+        m_makerworld_handled_keys.push_back(
-+            multiace::makerworld_folder_file_key(
-+                {path, static_cast<long long>(size),
-+                 static_cast<long long>(
-+                     boost::filesystem::last_write_time(
-+                         target, ec))}));
 +    bool valid = ok && !ec && size > 0 &&
 +                 size <= multiace::kMakerWorldMaxBytes;
 +    if (valid && !stl) {
@@ -3286,268 +3177,6 @@ index d8d4bd4..cf6d3de 100644
 +                ", mais il n'a pas pu être ouvert.");
 +        }
 +    }
-+}
-+
-+// Rev31: reliable route when the site button does nothing.
-+// Audit rev21-rev30: every layer waits for an event the site
-+// must start (navigation, page-fetch answer, signed file,
-+// native download). The site button calls its endpoint by
-+// fetch/XHR in the page, so a login refusal, an outage /
-+// maintenance or an anti-bot block yields no event at all:
-+// silence. This route depends on none of that, like U1 Home
-+// on Android: open the model in the user's real browser
-+// (their session), watch the download folder(s), open the
-+// arriving .3mf/.stl converted for the U1 automatically.
-+// Files the rev21-rev30 layers opened are in handled keys
-+// and never re-opened; a file we did not create is never
-+// deleted, even when invalid.
-+std::vector<multiace::MakerWorldFolderFile>
-+MainFrame::multiace_makerworld_scan_downloads()
-+{
-+    std::vector<multiace::MakerWorldFolderFile> out;
-+    std::vector<boost::filesystem::path> dirs;
-+    const boost::filesystem::path configured = into_path(
-+        wxString::FromUTF8(
-+            wxGetApp().app_config->get("download_path")));
-+    if (!configured.empty())
-+        dirs.push_back(configured);
-+    const boost::filesystem::path os_downloads = into_path(
-+        wxStandardPaths::Get().GetUserDir(
-+            wxStandardPaths::Dir_Downloads));
-+    if (!os_downloads.empty() && os_downloads != configured)
-+        dirs.push_back(os_downloads);
-+    for (const boost::filesystem::path& dir : dirs) {
-+        boost::system::error_code ec;
-+        for (boost::filesystem::directory_iterator it(dir, ec),
-+             end;
-+             !ec && it != end; it.increment(ec)) {
-+            const boost::filesystem::path path = it->path();
-+            if (!boost::filesystem::is_regular_file(path, ec) ||
-+                ec)
-+                continue;
-+            const std::string full = into_u8(from_path(path));
-+            if (!multiace::makerworld_is_model_filename(full))
-+                continue;
-+            bool duplicate = false;
-+            for (const auto& seen : out)
-+                if (seen.path == full)
-+                    duplicate = true;
-+            if (duplicate)
-+                continue;
-+            const auto size =
-+                boost::filesystem::file_size(path, ec);
-+            if (ec)
-+                continue;
-+            const auto mtime =
-+                boost::filesystem::last_write_time(path, ec);
-+            if (ec)
-+                continue;
-+            out.push_back({full,
-+                           static_cast<long long>(size),
-+                           static_cast<long long>(mtime)});
-+        }
-+    }
-+    return out;
-+}
-+
-+void MainFrame::multiace_makerworld_watch_arm()
-+{
-+    m_makerworld_watch_baseline =
-+        multiace_makerworld_scan_downloads();
-+    m_makerworld_watch_candidate = {};
-+    m_makerworld_watch_stable_polls = 0;
-+    m_makerworld_watch_armed = true;
-+}
-+
-+void MainFrame::multiace_makerworld_watch_poll()
-+{
-+    if (!m_makerworld_watch_armed || m_makerworld_downloading)
-+        return;
-+    // Listing every ~2 s (500 ms timer), local only.
-+    if (++m_makerworld_watch_tick % 4 != 0)
-+        return;
-+    multiace::MakerWorldFolderFile file;
-+    if (!multiace::makerworld_pick_new_download(
-+            m_makerworld_watch_baseline,
-+            multiace_makerworld_scan_downloads(),
-+            m_makerworld_handled_keys, file)) {
-+        m_makerworld_watch_candidate = {};
-+        m_makerworld_watch_stable_polls = 0;
-+        return;
-+    }
-+    if (file.path == m_makerworld_watch_candidate.path &&
-+        file.size == m_makerworld_watch_candidate.size &&
-+        file.mtime == m_makerworld_watch_candidate.mtime)
-+        ++m_makerworld_watch_stable_polls;
-+    else {
-+        m_makerworld_watch_candidate = file;
-+        m_makerworld_watch_stable_polls = 1;
-+    }
-+    // Still arriving (size/time moving): wait, say nothing
-+    // yet. Identical across polls = finished, open it.
-+    if (!multiace::makerworld_download_stable(
-+            m_makerworld_watch_candidate, file,
-+            m_makerworld_watch_stable_polls))
-+        return;
-+    BOOST_LOG_TRIVIAL(info)
-+        << "SnapMultiACE rev31: new model in Downloads, "
-+           "opening converted: "
-+        << file.path;
-+    multiace_makerworld_open_folder_file(file);
-+}
-+
-+void MainFrame::multiace_makerworld_open_external()
-+{
-+    std::string url = m_makerworld_history.current();
-+    if (m_makerworld_view != nullptr) {
-+        const std::string current =
-+            m_makerworld_view->GetCurrentURL().ToUTF8().data();
-+        if (multiace::makerworld_navigation(current) ==
-+            multiace::MakerWorldNav::AllowPage)
-+            url = current;
-+    }
-+    if (url.empty() ||
-+        multiace::makerworld_navigation(url) !=
-+            multiace::MakerWorldNav::AllowPage)
-+        url = multiace::makerworld_home_url(
-+            wxGetApp().current_language_code_safe()
-+                .ToUTF8()
-+                .data());
-+    // Baseline BEFORE the browser can drop the file, so the
-+    // arrival is seen as new even if it is fast.
-+    multiace_makerworld_watch_arm();
-+    wxLaunchDefaultBrowser(wxString::FromUTF8(url),
-+                           wxBROWSER_NEW_WINDOW);
-+    multiace_makerworld_set_status(
-+        "Modèle ouvert dans ton navigateur : clique "
-+        "Télécharger là-bas (connecte-toi si MakerWorld le "
-+        "demande). Dès que le .3mf arrivera dans "
-+        "Téléchargements, SnapMultiACE l'ouvrira converti "
-+        "pour la U1 tout seul.");
-+}
-+
-+void MainFrame::multiace_makerworld_import_latest()
-+{
-+    multiace::MakerWorldFolderFile file;
-+    if (!multiace::makerworld_pick_latest_download(
-+            multiace_makerworld_scan_downloads(), file)) {
-+        const std::string message =
-+            "Aucun fichier modèle (.3mf/.stl) trouvé dans "
-+            "Téléchargements : télécharge d'abord le modèle "
-+            "(bouton « Ouvrir dans mon navigateur »), puis "
-+            "réessaie.";
-+        multiace_makerworld_set_status(message);
-+        wxMessageBox(wxString::FromUTF8(message),
-+                     wxString::FromUTF8("MakerWorld"),
-+                     wxOK | wxICON_INFORMATION, this);
-+        return;
-+    }
-+    multiace_makerworld_open_folder_file(file);
-+}
-+
-+void MainFrame::multiace_makerworld_open_folder_file(
-+    const multiace::MakerWorldFolderFile& file)
-+{
-+    // Handled first: whatever happens below, the watcher
-+    // never loops on this exact arrival. The manual button
-+    // can still re-open it on purpose.
-+    m_makerworld_handled_keys.push_back(
-+        multiace::makerworld_folder_file_key(file));
-+    m_makerworld_watch_candidate = {};
-+    m_makerworld_watch_stable_polls = 0;
-+    const boost::filesystem::path target =
-+        into_path(wxString::FromUTF8(file.path));
-+    const std::string name =
-+        into_u8(from_path(target.filename()));
-+    const bool stl =
-+        multiace::makerworld_folder_file_is_stl(file);
-+    bool valid = file.size > 0 &&
-+                 file.size <= static_cast<long long>(
-+                                  multiace::kMakerWorldMaxBytes);
-+    if (valid && !stl) {
-+        char magic[4] = {0, 0, 0, 0};
-+        boost::filesystem::ifstream in(
-+            target, std::ios::in | std::ios::binary);
-+        in.read(magic, 4);
-+        valid = in.gcount() == 4 && magic[0] == 'P' &&
-+                magic[1] == 'K' && magic[2] == 3 &&
-+                magic[3] == 4;
-+    }
-+    if (!valid) {
-+        // Never deleted: it is the user's file, not ours.
-+        const std::string message =
-+            "Le fichier téléchargé « " + name +
-+            " » n'est pas un modèle .3mf valide (ou dépasse "
-+            "200 Mo) : rien n'a été ouvert, le fichier est "
-+            "gardé dans Téléchargements. MakerWorld est "
-+            "peut-être hors service : réessaie plus tard.";
-+        multiace_makerworld_set_status(message);
-+        wxMessageBox(wxString::FromUTF8(message),
-+                     wxString::FromUTF8("MakerWorld"),
-+                     wxOK | wxICON_INFORMATION, this);
-+        return;
-+    }
-+    multiace_makerworld_set_downloading(true);
-+    multiace_makerworld_set_progress(multiace::makerworld_progress(
-+        multiace::MakerWorldProgressPhase::Converting,
-+        static_cast<size_t>(file.size),
-+        static_cast<size_t>(file.size)));
-+    multiace_makerworld_set_status(
-+        "Modèle téléchargé : " + name +
-+        " — conversion pour la U1 et ouverture sur le "
-+        "plateau…");
-+    if (m_makerworld_page) {
-+        m_makerworld_page->Layout();
-+        m_makerworld_page->Refresh();
-+        m_makerworld_page->Update();
-+    }
-+    if (m_plater == nullptr) {
-+        multiace_makerworld_set_downloading(false);
-+        multiace_makerworld_set_status(
-+            "Modèle téléchargé : " + name +
-+            " (dossier Téléchargements).");
-+        return;
-+    }
-+    if (!stl) {
-+        if (wxGetApp().can_load_project()) {
-+            m_plater->load_project(from_path(target));
-+            select_tab(MainFrame::tp3DEditor);
-+            multiace_makerworld_set_downloading(false);
-+            multiace_makerworld_set_status(
-+                "Modèle ouvert converti pour la U1, sur le "
-+                "plateau : " +
-+                name);
-+        } else {
-+            multiace_makerworld_set_downloading(false);
-+            const std::string message =
-+                "Modèle téléchargé : " + name +
-+                ", mais un projet est en cours : clique "
-+                "« Ouvrir le dernier téléchargé » quand tu "
-+                "es prêt, il sera converti pour la U1.";
-+            multiace_makerworld_set_status(message);
-+            wxMessageBox(wxString::FromUTF8(message),
-+                         wxString::FromUTF8("MakerWorld"),
-+                         wxOK | wxICON_INFORMATION, this);
-+        }
-+    } else {
-+        wxString wx_target = from_path(target);
-+        if (m_plater->load_files(
-+                wxArrayString(1, &wx_target))) {
-+            select_tab(MainFrame::tp3DEditor);
-+            multiace_makerworld_set_downloading(false);
-+            multiace_makerworld_set_status(
-+                "Modèle ouvert sur le plateau : " + name);
-+        } else {
-+            multiace_makerworld_set_downloading(false);
-+            multiace_makerworld_set_status(
-+                "Modèle téléchargé : " + name +
-+                ", mais il n'a pas pu être ouvert.");
-+        }
-+    }
-+    // New baseline: this arrival is now part of the folder.
-+    if (m_makerworld_watch_armed)
-+        m_makerworld_watch_baseline =
-+            multiace_makerworld_scan_downloads();
 +}
 +
 +void MainFrame::multiace_makerworld_health_report(
@@ -3967,15 +3596,6 @@ index d8d4bd4..cf6d3de 100644
 +                << "SnapMultiACE rev22: MakerWorld public download "
 +                   "saved as "
 +                << unique;
-+            // Rev31: watcher must not re-open this file.
-+            frame->m_makerworld_handled_keys.push_back(
-+                multiace::makerworld_folder_file_key(
-+                    {into_u8(from_path(target)),
-+                     static_cast<long long>(
-+                         boost::filesystem::file_size(target, ec)),
-+                     static_cast<long long>(
-+                         boost::filesystem::last_write_time(
-+                             target, ec))}));
 +            if (frame->m_plater == nullptr) {
 +                frame->multiace_makerworld_set_downloading(false);
 +                frame->multiace_makerworld_set_status(
@@ -4276,7 +3896,7 @@ index d8d4bd4..cf6d3de 100644
              m_tabpanel->RemovePage(idx);
          }
  
-@@ -1374,7 +5292,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1374,7 +4912,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
  #endif // _MSW_DARK_MODE
  
      } else {
@@ -4285,7 +3905,7 @@ index d8d4bd4..cf6d3de 100644
              return;
  
          if ((idx = m_tabpanel->FindPage(m_calibration)) != wxNOT_FOUND) {
-@@ -1389,16 +5307,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1389,16 +4927,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
              m_monitor->Show(false);
              m_tabpanel->RemovePage(idx);
          }
@@ -4312,7 +3932,7 @@ index d8d4bd4..cf6d3de 100644
                                 std::string("tab_monitor_active"));
      }
  }
-@@ -2397,6 +6321,444 @@ static const wxString sep = " - ";
+@@ -2397,6 +5941,444 @@ static const wxString sep = " - ";
  static const wxString sep = "\t";
  #endif
  
@@ -4757,7 +4377,7 @@ index d8d4bd4..cf6d3de 100644
  static wxMenu* generate_help_menu()
  {
      wxMenu* helpMenu = new wxMenu();
-@@ -2431,7 +6793,10 @@ static wxMenu* generate_help_menu()
+@@ -2431,7 +6413,10 @@ static wxMenu* generate_help_menu()
      append_menu_item(
          helpMenu, wxID_ANY, _L("Check for Update"), _L("Check for Update"),
          [](wxCommandEvent&) {
@@ -4781,7 +4401,7 @@ index b56d19e..97910a7 100644
  #include "libslic3r/PrintConfig.hpp"
  
  #include <wx/frame.h>
-@@ -389,10 +390,161 @@ public:
+@@ -389,10 +390,140 @@ public:
      //AuxiliaryPanel*       m_auxiliary{ nullptr };
      MultiMachinePage*     m_multi_machine{ nullptr };
      ProjectPanel*         m_project{ nullptr };
@@ -4842,13 +4462,12 @@ index b56d19e..97910a7 100644
 +    // drives its pulse on the nav timer.
 +    wxWindow*             m_makerworld_progress{ nullptr };
 +    bool                  m_makerworld_progress_indeterminate{ false };
-+    // Rev23: navigation buttons kept for their enabled state,
-+    // plus our SPA history and its light current-URL poll timer
-+    // (pushState fires no wxWebView navigation event).
-+    wxWindow*             m_makerworld_back_button{ nullptr };
-+    wxWindow*             m_makerworld_forward_button{ nullptr };
-+    wxWindow*             m_makerworld_reload_button{ nullptr };
-+    wxWindow*             m_makerworld_home_button{ nullptr };
++    // Rev33: one native retrieve button above the page (the
++    // Retour / Avancer / Recharger / Accueil buttons are
++    // removed), plus our SPA history and its light
++    // current-URL poll timer (pushState fires no wxWebView
++    // navigation event) for recovery and the retrieve URL.
++    wxWindow*             m_makerworld_retrieve_button{ nullptr };
 +    void*                 m_makerworld_nav_timer{ nullptr }; // wxTimer, owned
 +    multiace::MakerWorldHistory m_makerworld_history;
 +    // Rev27: true while the status line shows a navigation
@@ -4874,10 +4493,7 @@ index b56d19e..97910a7 100644
 +    std::string           m_makerworld_progress_last_label;
 +    long long             m_makerworld_progress_last_ms{ 0 };
 +    void multiace_makerworld_refresh_nav(bool final_load = false);
-+    void multiace_makerworld_go_back();
-+    void multiace_makerworld_go_forward();
-+    void multiace_makerworld_reload();
-+    void multiace_makerworld_go_home();
++    void multiace_makerworld_retrieve();
 +    void multiace_show_home_page(bool makerworld);
 +    void multiace_makerworld_download(const std::string& url);
 +    void multiace_makerworld_cancel();
@@ -4889,27 +4505,10 @@ index b56d19e..97910a7 100644
 +    void multiace_makerworld_set_status(const std::string& text);
 +    void multiace_makerworld_install_native_download();
 +    void multiace_makerworld_native_finished(bool ok);
-+    // Rev31: reliable browser route + Downloads watcher +
-+    // site-health message (see MultiAceMakerWorld.hpp).
-+    wxWindow*             m_makerworld_browser_button{ nullptr };
-+    wxWindow*             m_makerworld_latest_button{ nullptr };
-+    bool                  m_makerworld_watch_armed{ false };
-+    int                   m_makerworld_watch_tick{ 0 };
-+    int                   m_makerworld_watch_stable_polls{ 0 };
++    // Rev31 site-health message, kept in rev33 (the browser
++    // route and Downloads watcher are removed).
 +    bool                  m_makerworld_hint_shown{ false };
 +    std::string           m_makerworld_health_box_shown;
-+    std::vector<multiace::MakerWorldFolderFile>
-+                          m_makerworld_watch_baseline;
-+    multiace::MakerWorldFolderFile m_makerworld_watch_candidate;
-+    std::vector<std::string> m_makerworld_handled_keys;
-+    std::vector<multiace::MakerWorldFolderFile>
-+    multiace_makerworld_scan_downloads();
-+    void multiace_makerworld_watch_arm();
-+    void multiace_makerworld_watch_poll();
-+    void multiace_makerworld_open_external();
-+    void multiace_makerworld_import_latest();
-+    void multiace_makerworld_open_folder_file(
-+        const multiace::MakerWorldFolderFile& file);
 +    void multiace_makerworld_health_report(
 +        multiace::MakerWorldSiteHealth health);
 +    // SnapMultiACE rev15: automatic update from our GitHub Releases

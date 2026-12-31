@@ -640,64 +640,56 @@ int main()
             -1, "autre", 1000, prep, 1100));
     }
 
-    // --- Rev31: browser route + Downloads watcher -----------
-    // Finished model names only; browser partials never match.
-    assert(makerworld_is_model_filename("Loup.3mf"));
-    assert(makerworld_is_model_filename("C:\\Users\\x\\Downloads\\A.STL"));
-    assert(!makerworld_is_model_filename("Loup.3mf.crdownload"));
-    assert(!makerworld_is_model_filename("Loup.3mf.part"));
-    assert(!makerworld_is_model_filename("notes.txt"));
-    assert(!makerworld_is_model_filename(".hidden.3mf"));
-    assert(!makerworld_is_model_filename("~$lock.3mf"));
+    // --- Rev33: native retrieve button -----------------------
+    // Only on a model page (any language prefix, .com/.com.cn),
+    // never on home/search/login or another site.
+    assert(makerworld_is_model_page(
+        "https://makerworld.com/fr/models/123-loup"));
+    assert(makerworld_is_model_page(
+        "https://makerworld.com/en/models/123-loup"
+        "#profileId-456"));
+    assert(makerworld_is_model_page(
+        "https://makerworld.com.cn/models/123"));
+    assert(!makerworld_is_model_page("https://makerworld.com/fr/"));
+    assert(!makerworld_is_model_page(
+        "https://makerworld.com/fr/search/models?keyword=loup"));
+    assert(!makerworld_is_model_page(
+        "https://makerworld.com/fr/models/loup"));
+    assert(!makerworld_is_model_page(
+        "https://example.com/fr/models/123-loup"));
+    assert(!makerworld_is_model_page(
+        "http://makerworld.com/fr/models/123-loup"));
+    assert(!makerworld_is_model_page("about:blank"));
+    // The script clicks the site's own download control
+    // (profile file link first, then the FR/EN download
+    // label, app labels excluded) and reports the refusal
+    // sentinel when there is none. No cookie is read.
     {
-        const std::vector<MakerWorldFolderFile> baseline = {
-            {"C:/Downloads/old.3mf", 1000, 100},
-            {"C:/Downloads/keep.stl", 500, 90},
-        };
-        MakerWorldFolderFile out;
-        // Nothing new: old files never opened by surprise.
-        assert(!makerworld_pick_new_download(
-            baseline, baseline, {}, out));
-        // New arrival picked; partial and handled ignored.
-        const std::vector<MakerWorldFolderFile> current = {
-            {"C:/Downloads/old.3mf", 1000, 100},
-            {"C:/Downloads/keep.stl", 500, 90},
-            {"C:/Downloads/new.3mf.crdownload", 2000, 200},
-            {"C:/Downloads/new.3mf", 2000, 200},
-            {"C:/Downloads/done.3mf", 3000, 300},
-        };
-        const std::vector<std::string> handled = {
-            makerworld_folder_file_key(current[4])};
-        assert(makerworld_pick_new_download(
-            baseline, current, handled, out));
-        assert(out.path == "C:/Downloads/new.3mf");
-        // Same path rewritten later = new download.
-        const std::vector<MakerWorldFolderFile> rewritten = {
-            {"C:/Downloads/old.3mf", 1500, 400}};
-        assert(makerworld_pick_new_download(
-            baseline, rewritten, {}, out));
-        assert(out.size == 1500);
-        // Empty / oversize arrivals refused.
-        const std::vector<MakerWorldFolderFile> bad = {
-            {"C:/Downloads/empty.3mf", 0, 500},
-            {"C:/Downloads/huge.3mf",
-             static_cast<long long>(kMakerWorldMaxBytes) + 1,
-             600}};
-        assert(!makerworld_pick_new_download(
-            baseline, bad, {}, out));
-        // Manual latest: newest wins, baseline ignored.
-        assert(makerworld_pick_latest_download(current, out));
-        assert(out.path == "C:/Downloads/done.3mf");
-        assert(!makerworld_pick_latest_download({}, out));
-        // Stability: identical across polls only.
-        const MakerWorldFolderFile a{"C:/Downloads/n.3mf", 10, 5};
-        assert(!makerworld_download_stable(a, a, 1));
-        assert(makerworld_download_stable(
-            a, a, kMakerWorldStablePolls));
-        MakerWorldFolderFile growing = a;
-        growing.size = 11;
-        assert(!makerworld_download_stable(a, growing, 5));
+        const std::string script =
+            makerworld_native_retrieve_script();
+        for (const char* needle :
+             {"/instance/", "f3mf", "télécharger", "download",
+              "application", "bambu studio", ".click()",
+              "native-not-found", "snapmultiace_dl_error="})
+            assert(script.find(needle) != std::string::npos);
+        assert(script.find("document.cookie") ==
+               std::string::npos);
+        assert(script.find("api/v1") == std::string::npos);
     }
+    // Messages: not a model page, nothing started, hint --
+    // all name the native button and the kept settings.
+    assert(makerworld_retrieve_not_model_message().find(
+               "Récupérer ce modèle sur le plateau") !=
+           std::string::npos);
+    assert(makerworld_retrieve_no_start_message().find(
+               "n'a pas démarré") != std::string::npos);
+    assert(makerworld_retrieve_hint().find(
+               "réglages du créateur gardés") !=
+           std::string::npos);
+    assert(makerworld_page_fetch_message("native-not-found")
+               .find("pas de bouton de téléchargement") !=
+           std::string::npos);
+    assert(!makerworld_page_fetch_fallback("native-not-found"));
     // --- Rev31: site health, said plainly -------------------
     assert(makerworld_site_health(
                "https://makerworld.com/fr/models/1-loup",
@@ -730,7 +722,8 @@ int main()
                "https://makerworld.com/fr/", "", "") ==
            MakerWorldSiteHealth::Unknown);
     // Messages name the site, not SnapMultiACE, and offer
-    // the browser route; Ok/Unknown stay silent.
+    // the drag-in fallback (rev33: no browser route anymore);
+    // Ok/Unknown stay silent.
     assert(makerworld_site_health_message(
                MakerWorldSiteHealth::Maintenance)
                .find("hors service") != std::string::npos);
@@ -739,7 +732,10 @@ int main()
                .find("pas SnapMultiACE") != std::string::npos);
     assert(makerworld_site_health_message(
                MakerWorldSiteHealth::Blocked)
-               .find("navigateur") != std::string::npos);
+               .find("glisse le .3mf") != std::string::npos);
+    assert(makerworld_site_health_message(
+               MakerWorldSiteHealth::Blocked)
+               .find("navigateur") == std::string::npos);
     assert(makerworld_site_health_message(
                MakerWorldSiteHealth::LoginWall)
                .find("Aucun compte n'est forcé") !=
@@ -749,8 +745,8 @@ int main()
                .empty());
     assert(makerworld_site_unreachable_message().find(
                "hors service") != std::string::npos);
-    assert(makerworld_browser_route_hint().find(
-               "navigateur") != std::string::npos);
+    assert(makerworld_site_unreachable_message().find(
+               "navigateur") == std::string::npos);
     // Health probe script stays in sync with the classifier
     // wording and reports via the vetoed sentinel only.
     {
@@ -781,6 +777,6 @@ int main()
             health));
     }
 
-    std::cout << "makerworld rev31 simulation OK\n";
+    std::cout << "makerworld rev33 simulation OK\n";
     return 0;
 }

@@ -24,7 +24,7 @@ def check(cond, msg):
 
 
 # --- Identity / base rev20 kept ---
-check("kCurrentRev = 32" in update, "kCurrentRev 32")
+check("kCurrentRev = 33" in update, "kCurrentRev 33")
 check("post_body_set" in patch, "rev20 dryer transport fix kept")
 check((ROOT / "overlay/src/libslic3r/MultiAceConvert3mf.hpp").exists(),
       "rev20 converter kept")
@@ -50,9 +50,8 @@ check("m_makerworld_view = wxWebView::New()" in patch,
 for line in added:
     if "m_makerworld_view = new PrinterWebView" in line:
         check(False, "MakerWorld must not use PrinterWebView bridge")
-check("Reload()" in patch and "begin_back()" in patch
-      and "begin_forward()" in patch,
-      "back/forward/reload navigation")
+check("begin_home(" in patch and "observe_loaded" in patch,
+      "SPA history kept for recovery/retrieve URL")
 
 # --- Navigation decisions + interception ---
 for needle in ["makerworld_navigation", "InterceptDownload",
@@ -120,37 +119,33 @@ for needle in ["BlockedBySite", "Cancelled", "Stalled"]:
 for needle in ["Cancelled", "Stalled"]:
     check(needle in patch, f"rev22 GUI kind missing {needle}")
 
-# --- Rev23: Retour / Avancer / Recharger / Accueil, SPA history ---
-# Buttons kept as members, enabled state from the pure core,
-# native history first, our SPA history as fallback, light poll
-# while shown (pushState fires no navigation event).
-for needle in ["m_makerworld_back_button", "m_makerworld_forward_button",
-               "m_makerworld_reload_button", "m_makerworld_home_button",
-               "multiace_makerworld_refresh_nav",
-               "multiace_makerworld_go_back",
-               "multiace_makerworld_go_forward",
-               "multiace_makerworld_reload",
-               "multiace_makerworld_go_home",
-               "makerworld_nav_buttons", "MakerWorldHistory",
+# --- Rev33: top buttons removed, SPA history kept ---
+# Retour / Avancer / Recharger / Accueil MakerWorld are gone
+# (useless, navigation is the site's own); the history core
+# and the light poll stay for recovery + the retrieve URL.
+for gone in ["m_makerworld_back_button",
+             "m_makerworld_forward_button",
+             "m_makerworld_reload_button",
+             "m_makerworld_home_button",
+             "multiace_makerworld_go_back",
+             "multiace_makerworld_go_forward",
+             "multiace_makerworld_go_home",
+             "multiace_makerworld_reload",
+             '"Accueil MakerWorld"', '"Avancer"']:
+    check(gone not in patch, f"rev33 top button back: {gone}")
+for needle in ["multiace_makerworld_refresh_nav",
+               "MakerWorldHistory",
                "m_makerworld_history.observe",
                "wxEVT_WEBVIEW_NAVIGATED", "wxEVT_WEBVIEW_LOADED",
                "wxEVT_WEBVIEW_TITLE_CHANGED",
                "nav_timer->Start(500)",
                "GetCurrentURL"]:
-    check(needle in patch, f"rev23 navigation missing {needle}")
-for needle in ["MakerWorldHistory", "makerworld_nav_buttons",
-               "makerworld_is_home_url", "back_target",
-               "forward_target"]:
-    check(needle in header, f"rev23 pure core missing {needle}")
-# Old always-enabled handlers and the loaded-flag home hack are gone.
-check("m_makerworld_loaded = false;\n+                multiace_show_home_page(true)" not in patch,
-      "rev22 home hack gone")
-check("back_button->Disable()" not in patch
-      and "forward_button->Disable()" not in patch,
-      "rev27: buttons never start greyed out")
+    check(needle in patch, f"rev33 history missing {needle}")
+for needle in ["MakerWorldHistory", "makerworld_is_home_url"]:
+    check(needle in header, f"rev33 pure core missing {needle}")
 # Poll is local only: no network call in the refresh function.
 refresh = patch.split("multiace_makerworld_refresh_nav()")[1].split(
-    "multiace_makerworld_go_back()")[0]
+    "multiace_makerworld_retrieve()")[0]
 for forbidden in ["LoadURL", "Http", "RunScript"]:
     check(forbidden not in refresh, f"refresh must stay local: {forbidden}")
 
@@ -181,51 +176,47 @@ check('"pas de réponse du site"' not in patch,
 for forbidden in ['header("Cookie"', "GetCookies", "document.cookie"]:
     check(forbidden not in patch, f"cookie handling forbidden: {forbidden}")
 
-# --- Rev27: buttons really functional, authoritative history ---
-# Native GoBack/GoForward gone (blank/login/query-variant
-# landings desynced the SPA history); explicit LoadURL to the
-# stack target, index moved at click, pending-load protection,
-# always-active buttons with a status message on every click,
-# id-bound poll timer running once MakerWorld was opened.
-for needle in ["begin_back()", "begin_forward()", "begin_home(",
-               "begin_reload(", "observe_loaded",
-               "cancel_pending()", "makerworld_nav_message",
-               "MakerWorldNavAction::NoBack",
-               "MakerWorldNavAction::NoForward",
-               "m_makerworld_nav_status",
-               "refresh_nav(true)",
-               "nav_timer->GetId()",
-               "m_makerworld_loaded)"]:
-    check(needle in patch, f"rev27 navigation missing {needle}")
-# Rev30 note: m_makerworld_page->IsShownOnScreen is back for
-# process-failure recovery only (reload now vs on next
-# opening), never to gate the SPA poll (rev27 rule kept: the
-# poll still runs once MakerWorld was opened, shown or not).
+# --- Rev33: one native retrieve button ---
+# "Récupérer ce modèle sur le plateau" asks the model page
+# itself to start its own download (pure-core script clicks
+# the site's download control, no cookie, no unofficial API);
+# the rev29 native handler then retrieves the file and opens
+# it converted, creator settings kept. Model page only, a
+# watchdog says plainly when nothing starts.
+for needle in ["Récupérer ce modèle sur le plateau",
+               "m_makerworld_retrieve_button",
+               "multiace_makerworld_retrieve",
+               "makerworld_is_model_page",
+               "makerworld_native_retrieve_script",
+               "makerworld_retrieve_not_model_message",
+               "makerworld_retrieve_no_start_message",
+               "makerworld_retrieve_hint"]:
+    check(needle in patch, f"rev33 retrieve missing {needle}")
+for needle in ["makerworld_is_model_page",
+               "makerworld_native_retrieve_script",
+               "makerworld_retrieve_not_model_message",
+               "makerworld_retrieve_no_start_message",
+               "makerworld_retrieve_hint",
+               "native-not-found",
+               "réglages du créateur gardés"]:
+    check(needle in header, f"rev33 pure core missing {needle}")
+# Retrieve observes the shown URL first, refuses non-model
+# pages, runs the script, and arms the no-start watchdog.
+ret = patch.split("void MainFrame::multiace_makerworld_retrieve()")[1]
+ret = ret.split("\n+// SnapMultiACE rev22")[0]
+for needle in ["multiace_makerworld_refresh_nav()",
+               "makerworld_is_model_page(current)",
+               "makerworld_native_retrieve_script()",
+               "kMakerWorldPageWatchdogSeconds",
+               "makerworld_retrieve_no_start_message"]:
+    check(needle in ret, f"rev33 retrieve body missing {needle}")
+check("m_makerworld_downloading = true" not in ret,
+      "rev33 retrieve must not fake a download state")
+# No native-history navigation path anywhere.
 for forbidden in ["->GoBack()", "->GoForward()", "CanGoBack()",
                   "CanGoForward()"]:
     check(forbidden not in patch,
-          f"rev27 native-history path back: {forbidden}")
-for needle in ["begin_back", "begin_forward", "begin_home",
-               "begin_reload", "observe_loaded", "cancel_pending",
-               "makerworld_nav_message", "MakerWorldNavAction"]:
-    check(needle in header, f"rev27 pure core missing {needle}")
-# Handlers observe the shown URL before deciding, and every
-# handler writes the status line (no silent click).
-for fn in ["multiace_makerworld_go_back()",
-           "multiace_makerworld_go_forward()",
-           "multiace_makerworld_go_home()",
-           "multiace_makerworld_reload()"]:
-    body = patch.split("void MainFrame::" + fn)[1].split(
-        "\n+void MainFrame::")[0]
-    check("multiace_makerworld_refresh_nav()" in body,
-          f"rev27 handler observes first: {fn}")
-    check("makerworld_nav_message" in body,
-          f"rev27 handler status message: {fn}")
-# Download rev26 kept: nav disabled at once when the page
-# fetch starts, progress/cancel/watchdog untouched above.
-check("m_makerworld_awaiting_file = true;\n+        "
-      "multiace_makerworld_refresh_nav();" in patch,
-      "rev27 nav disabled immediately during page fetch")
+          f"native-history path back: {forbidden}")
 
 # --- Rev28: visible progress bar, % + Mo, conversion, Prepare ---
 # Real wxGauge full width above the status label, shown from the
@@ -359,65 +350,51 @@ check("m_makerworld_downloading =" not in act30,
 check("++m_multiace_auto_reloads" in patch
       and "m_multiace_auto_reloads = 0" in patch,
       "rev30 bounded auto-reload counter")
-# --- Rev31: browser route + Downloads watcher + site health ---
-for needle in ["Ouvrir dans mon navigateur",
-               "Ouvrir le dernier téléchargé",
-               "multiace_makerworld_open_external",
-               "multiace_makerworld_import_latest",
-               "multiace_makerworld_watch_poll",
-               "multiace_makerworld_watch_arm",
-               "multiace_makerworld_scan_downloads",
-               "multiace_makerworld_open_folder_file",
-               "multiace_makerworld_health_report",
-               "makerworld_pick_new_download",
-               "makerworld_pick_latest_download",
-               "makerworld_download_stable",
+# --- Rev33: browser route removed, site health kept ---
+for gone in ["Ouvrir dans mon navigateur",
+             "Ouvrir le dernier téléchargé",
+             "multiace_makerworld_open_external",
+             "multiace_makerworld_import_latest",
+             "multiace_makerworld_watch_poll",
+             "multiace_makerworld_watch_arm",
+             "multiace_makerworld_scan_downloads",
+             "multiace_makerworld_open_folder_file",
+             "m_makerworld_browser_button",
+             "m_makerworld_latest_button",
+             "m_makerworld_handled_keys",
+             "makerworld_browser_route_hint"]:
+    check(gone not in patch, f"rev33 browser route back: {gone}")
+    check(gone not in header, f"rev33 browser route in header: {gone}")
+for gone in ["MakerWorldFolderFile",
+             "makerworld_pick_new_download",
+             "makerworld_pick_latest_download",
+             "makerworld_download_stable"]:
+    check(gone not in header, f"rev33 watcher core back: {gone}")
+# Site health still said plainly, without the browser route.
+for needle in ["multiace_makerworld_health_report",
                "makerworld_page_health_script",
                "makerworld_is_health_report",
-               "makerworld_site_unreachable_message",
-               "makerworld_browser_route_hint",
-               "m_makerworld_handled_keys",
-               "Dir_Downloads"]:
-    check(needle in patch, f"rev31 route missing {needle}")
-for needle in ["MakerWorldFolderFile",
-               "makerworld_is_model_filename",
-               "makerworld_folder_file_key",
-               "kMakerWorldStablePolls",
-               "MakerWorldSiteHealth",
+               "makerworld_site_unreachable_message"]:
+    check(needle in patch, f"rev33 health missing {needle}")
+for needle in ["MakerWorldSiteHealth",
                "makerworld_site_health",
                "makerworld_site_health_message",
                "hors service",
                "pas SnapMultiACE"]:
-    check(needle in header, f"rev31 pure core missing {needle}")
-# Watcher never deletes a file it did not create: the folder
-# open path contains no remove() at all.
-folder31 = patch.split(
-    "void MainFrame::multiace_makerworld_open_folder_file")[1]
-folder31 = folder31.split(
-    "void MainFrame::multiace_makerworld_health_report")[0]
-check("boost::filesystem::remove" not in folder31,
-      "rev31 watcher must never delete the user's file")
-check("load_project" in folder31 and "tp3DEditor" in folder31,
-      "rev31 folder file opened converted in Prepare")
-# Baseline is armed before the browser is launched, so a fast
-# download is still seen as new.
-ext31 = patch.split(
-    "void MainFrame::multiace_makerworld_open_external")[1]
-ext31 = ext31.split(
-    "void MainFrame::multiace_makerworld_import_latest")[0]
-check(ext31.index("multiace_makerworld_watch_arm()")
-      < ext31.index("wxLaunchDefaultBrowser"),
-      "rev31 baseline armed before browser launch")
+    check(needle in header, f"rev33 health core missing {needle}")
+check("Ouvrir dans mon navigateur" not in header,
+      "rev33 health messages must not offer the browser route")
 # Health sentinel is vetoed in the navigate handler, before
 # the rev22 refusal handling.
 check(patch.index("makerworld_is_health_report")
       < patch.index("makerworld_is_page_fetch_error(\n"),
-      "rev31 health sentinel handled first")
-# Rev21-rev30 layers kept: native handler, page fetch,
-# navigation interception, isolation.
+      "health sentinel handled first")
+# Rev21-rev32 layers kept: native handler, page fetch,
+# navigation interception, isolation, converter settings.
 for needle in ["add_DownloadStarting",
                "makerworld_page_fetch_script",
                "InterceptDownload",
-               "multiace_tab_action"]:
-    check(needle in patch, f"rev31 kept layer missing {needle}")
-print("makerworld home rev31 static checks OK")
+               "multiace_tab_action",
+               "load_project(from_path(target))"]:
+    check(needle in patch, f"rev33 kept layer missing {needle}")
+print("makerworld home rev33 static checks OK")

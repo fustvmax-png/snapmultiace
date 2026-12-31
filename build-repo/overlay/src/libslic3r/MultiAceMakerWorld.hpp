@@ -101,6 +101,21 @@
 // automatically (+ manual "latest download" button), and say
 // plainly when MakerWorld itself seems down/blocked/login-
 // walled instead of leaving a silent dead button.
+// Rev33 (real report rev32: the native download does retrieve
+// the file, converted on the plate, creator settings kept;
+// the top buttons are useless and the browser route goes):
+// one native button, "Récupérer ce modèle sur le plateau",
+// above the page. It asks the model page itself to start its
+// own download (makerworld_native_retrieve_script clicks the
+// site's download control in the page session, cookies never
+// read by us, no unofficial API), and the rev29 native
+// handler / rev22 interception then fetch the file and open
+// it converted through the rev32 converter (settings kept as
+// they are). The Retour / Avancer / Recharger / Accueil
+// buttons and the rev31 browser route (open in the user's
+// browser + Downloads watcher + latest-download button) are
+// removed: navigation is the site's own, a file downloaded
+// by hand can still be dragged in and is converted the same.
 #include <algorithm>
 #include <cctype>
 #include <string>
@@ -933,6 +948,14 @@ inline bool makerworld_page_fetch_fallback(const std::string& detail)
 inline std::string makerworld_page_fetch_message(
     const std::string& detail)
 {
+    if (detail == "native-not-found")
+        return "MakerWorld n'a pas de bouton de "
+               "téléchargement sur cette page (connexion "
+               "demandée, ou page du site changée) : rien n'a "
+               "été ouvert. Connecte-toi sur la page si tu le "
+               "souhaites, puis réessaie, ou télécharge le "
+               "fichier toi-même et glisse le .3mf dans "
+               "SnapMultiACE.";
     if (detail == "401" || detail == "403")
         return makerworld_download_message(
             MakerWorldDownload::LoginRequired, 403);
@@ -1517,161 +1540,116 @@ inline bool makerworld_progress_should_show(
            kMakerWorldProgressMinIntervalMs;
 }
 
-// --- Rev31: reliable route when the site button does nothing ---
+// --- Rev33: native retrieve button ------------------------------
 //
-// Deep audit rev21-rev30 (real report rev30: download still
-// does nothing, native handler included). Every layer so far
-// waits for an event the SITE must start: a navigation to the
-// profile endpoint (rev21), the page fetch answer (rev22), a
-// signed-file navigation (rev26), or a native WebView2
-// download (rev29). The site's own button, however, calls its
-// profile endpoint by fetch/XHR inside the page: no navigation
-// and no browser download exist until the site itself decides
-// to hand over the file. If the site refuses there (login
-// required -- downloads need a Bambu account, search does
-// not), is down / in maintenance (reported 2026-12-31), or
-// blocks the embedded view, the click produces NO event any
-// of those layers can see: silence, however correct they are.
-// Adding a fourth waiting layer cannot fix that.
-//
-// Rev31 therefore adds the route U1 Home already proves on
-// Android ("import the latest download"), which depends on
-// none of that: the model page can be opened in the user's
-// real browser (their session, their login if they choose),
-// the site button works there as it does for everyone, and
-// SnapMultiACE watches the download folder(s): a new .3mf/.stl
-// that has finished arriving is opened converted for the U1
-// automatically, exactly like an intercepted download. A
-// manual "open the latest download" button covers a file
-// fetched before the watcher was armed. The rev21-rev30
-// layers stay untouched for the cases where they do fire;
-// the watcher ignores files they already opened (handled
-// keys) and never deletes a file it did not create. Site
-// health is also said plainly (maintenance / blocked / login
-// wall / unreachable): "MakerWorld semble hors service, ce
-// n'est pas SnapMultiACE", instead of a silent dead button.
-// No account is forced, no credential is read, no unofficial
-// API is called: the browser route is the site's own button
-// in the user's own browser, the watcher only reads the
-// local download folder listing (name/size/time).
+// The one button above the MakerWorld page. It does not call
+// any API and does not guess an endpoint: it asks the model
+// page itself to start its own download, exactly like the
+// user's click on the site's download control, in the page
+// session. Whatever the site then does -- profile endpoint
+// fetch, signed-file navigation, native blob download -- is
+// the rev22/rev26/rev29 path that retrieves the file and
+// opens it converted on the plate, creator settings kept
+// (rev32 converter). If the page has no download control
+// (login wall, site change), the refusal sentinel says so
+// plainly instead of a silent dead button.
 
-// One model file seen in a download folder. `path` is the
-// full path (the GUI watches the slicer download folder and
-// the OS Downloads folder, which can differ).
-struct MakerWorldFolderFile {
-    std::string path;
-    long long   size = 0;
-    long long   mtime = 0; // seconds, any consistent clock
-};
-
-// A finished model file name: .3mf/.stl only. Browser partial
-// downloads ("x.3mf.crdownload", "x.3mf.part", "x.tmp") never
-// match, and neither do hidden / lock files.
-inline bool makerworld_is_model_filename(const std::string& name)
+// Is this the page of one model ("/models/<id>...", any
+// language prefix, makerworld.com or .com.cn)? The retrieve
+// button only acts there: on the home/search pages a stray
+// download control could grab the wrong model.
+inline bool makerworld_is_model_page(const std::string& url)
 {
-    std::string base = name;
-    const std::size_t slash = base.find_last_of("/\\");
-    if (slash != std::string::npos)
-        base = base.substr(slash + 1);
-    if (base.empty() || base.front() == '.' ||
-        base.rfind("~$", 0) == 0)
+    const MakerWorldUrl parsed = makerworld_parse_url(url);
+    if (parsed.scheme != "https" || parsed.has_userinfo ||
+        (!makerworld_host_is(parsed.host, "makerworld.com") &&
+         !makerworld_host_is(parsed.host, "makerworld.com.cn")))
         return false;
-    return makerworld_path_ends_with_ci(base, ".3mf") ||
-           makerworld_path_ends_with_ci(base, ".stl");
+    const std::string path = makerworld_lower(parsed.path);
+    const std::size_t at = path.find("/models/");
+    if (at == std::string::npos)
+        return false;
+    const std::size_t id = at + 8; // strlen("/models/")
+    return id < path.size() &&
+           std::isdigit(static_cast<unsigned char>(path[id]));
 }
 
-inline bool makerworld_folder_file_is_stl(
-    const MakerWorldFolderFile& file)
+// Script run on the model page only: click the site's own
+// download control. Preference: a visible link to the
+// profile file endpoint ("/instance/.../f3mf|download|file"),
+// then the visible button/link whose label is the download
+// action (FR/EN, shortest label wins, app-download labels
+// excluded). No cookie, no form, no credential is read; the
+// click is the site's own, in its own session. Nothing found
+// = refusal sentinel "native-not-found", said plainly.
+inline std::string makerworld_native_retrieve_script()
 {
-    return makerworld_path_ends_with_ci(file.path, ".stl");
+    return "(function(){function fail(kind){window.location.href="
+           "'https://makerworld.com/?snapmultiace_dl_error='"
+           "+encodeURIComponent(kind);}"
+           "try{function vis(e){var r=e.getBoundingClientRect();"
+           "var s=window.getComputedStyle(e);"
+           "return r.width>0&&r.height>0&&"
+           "s.display!=='none'&&s.visibility!=='hidden';}"
+           "var links=document.querySelectorAll('a[href]');"
+           "for(var i=0;i<links.length;i++){"
+           "var href=(links[i].getAttribute('href')||'')"
+           ".toLowerCase();"
+           "if(vis(links[i])&&href.indexOf('/instance/')>=0&&"
+           "(href.indexOf('f3mf')>=0||"
+           "href.indexOf('/download')>=0||"
+           "href.indexOf('/file')>=0)){links[i].click();return;}}"
+           "var els=document.querySelectorAll("
+           "'button,a,[role=button]');var best=null;"
+           "for(var j=0;j<els.length;j++){if(!vis(els[j]))continue;"
+           "var t=(els[j].innerText||els[j].textContent||'')"
+           ".trim().toLowerCase();"
+           "if(t.length===0||t.length>40)continue;"
+           "if(t.indexOf('application')>=0||"
+           "t.indexOf('bambu studio')>=0||"
+           "t.indexOf('app store')>=0||"
+           "t.indexOf('google play')>=0)continue;"
+           "if(t.indexOf('télécharger')>=0||"
+           "t.indexOf('telecharger')>=0||"
+           "t.indexOf('download')>=0){"
+           "if(!best||t.length<best.t.length)"
+           "best={e:els[j],t:t};}}"
+           "if(best){best.e.click();return;}"
+           "fail('native-not-found');"
+           "}catch(e){fail('native-not-found');}})();";
 }
 
-// Identity of one arrival: same path rewritten later (new
-// size/time) is a new download, the same file seen again is
-// not. Handled keys stop the watcher re-opening a file the
-// native/intercepted layers (or the watcher itself) opened.
-inline std::string makerworld_folder_file_key(
-    const MakerWorldFolderFile& file)
+// Retrieve clicked away from a model page: nothing is
+// grabbed, the way is said plainly.
+inline std::string makerworld_retrieve_not_model_message()
 {
-    return file.path + "|" + std::to_string(file.size) + "|" +
-           std::to_string(file.mtime);
+    return "Ouvre d'abord un modèle MakerWorld, puis touche "
+           "« Récupérer ce modèle sur le plateau » : le "
+           "fichier sera récupéré et ouvert converti pour "
+           "la U1, réglages du créateur gardés.";
 }
 
-// The newest model file that arrived since the baseline
-// snapshot (absent from it, or changed size/time), not
-// already handled, non-empty and within the size cap.
-// Returns false when there is nothing new: old files sitting
-// in Downloads are never opened by surprise.
-inline bool makerworld_pick_new_download(
-    const std::vector<MakerWorldFolderFile>& baseline,
-    const std::vector<MakerWorldFolderFile>& current,
-    const std::vector<std::string>& handled_keys,
-    MakerWorldFolderFile& out)
+// The site did not start any download after the retrieve
+// click (profile choice waiting, login asked, site down):
+// said plainly, never a silent wait.
+inline std::string makerworld_retrieve_no_start_message()
 {
-    bool found = false;
-    for (const MakerWorldFolderFile& file : current) {
-        if (!makerworld_is_model_filename(file.path) ||
-            file.size <= 0 ||
-            file.size > static_cast<long long>(kMakerWorldMaxBytes))
-            continue;
-        if (std::find(handled_keys.begin(), handled_keys.end(),
-                      makerworld_folder_file_key(file)) !=
-            handled_keys.end())
-            continue;
-        bool unchanged = false;
-        for (const MakerWorldFolderFile& old : baseline) {
-            if (old.path == file.path && old.size == file.size &&
-                old.mtime == file.mtime) {
-                unchanged = true;
-                break;
-            }
-        }
-        if (unchanged)
-            continue;
-        if (!found || file.mtime > out.mtime ||
-            (file.mtime == out.mtime && file.path > out.path)) {
-            out = file;
-            found = true;
-        }
-    }
-    return found;
+    return "MakerWorld n'a pas démarré le téléchargement : "
+           "si la page affiche un choix de profil, choisis-le "
+           "dans la page ; si elle demande une connexion, "
+           "connecte-toi sur la page si tu le souhaites ; "
+           "sinon réessaie, ou télécharge le fichier toi-même "
+           "et glisse le .3mf dans SnapMultiACE, il sera "
+           "converti pour la U1.";
 }
 
-// Manual route ("open the latest download"): newest model
-// file in the folder(s), baseline and handled list ignored
-// on purpose -- the user asked for that exact file.
-inline bool makerworld_pick_latest_download(
-    const std::vector<MakerWorldFolderFile>& current,
-    MakerWorldFolderFile& out)
+// Hint shown once the page is up: the one native button is
+// the way to the plate.
+inline std::string makerworld_retrieve_hint()
 {
-    bool found = false;
-    for (const MakerWorldFolderFile& file : current) {
-        if (!makerworld_is_model_filename(file.path) ||
-            file.size <= 0 ||
-            file.size > static_cast<long long>(kMakerWorldMaxBytes))
-            continue;
-        if (!found || file.mtime > out.mtime ||
-            (file.mtime == out.mtime && file.path > out.path)) {
-            out = file;
-            found = true;
-        }
-    }
-    return found;
-}
-
-// A file still being written changes size/time between
-// polls; only a candidate identical across consecutive polls
-// is finished and safe to open (the GUI polls every ~2 s and
-// requires kMakerWorldStablePolls identical sightings).
-inline constexpr int kMakerWorldStablePolls = 2;
-inline bool makerworld_download_stable(
-    const MakerWorldFolderFile& previous,
-    const MakerWorldFolderFile& current, int identical_polls)
-{
-    return current.size > 0 && previous.path == current.path &&
-           previous.size == current.size &&
-           previous.mtime == current.mtime &&
-           identical_polls >= kMakerWorldStablePolls;
+    return "Ouvre un modèle, puis touche « Récupérer ce "
+           "modèle sur le plateau » : le fichier s'ouvrira "
+           "converti pour la U1, réglages du créateur gardés.";
 }
 
 // --- Rev31: site health, said plainly ---------------------------
@@ -1737,26 +1715,22 @@ inline std::string makerworld_site_health_message(
         return "MakerWorld semble hors service ou en "
                "maintenance (c'est le site, pas SnapMultiACE) : "
                "le téléchargement ne peut pas partir pour le "
-               "moment. Réessaie plus tard avec Recharger, ou "
-               "ouvre le modèle dans ton navigateur : dès "
-               "qu'un .3mf arrivera dans Téléchargements, "
-               "SnapMultiACE l'ouvrira converti pour la U1 "
-               "tout seul.";
+               "moment. Réessaie plus tard, ou télécharge le "
+               "fichier toi-même et glisse le .3mf dans "
+               "SnapMultiACE, il sera converti pour la U1.";
     case MakerWorldSiteHealth::Blocked:
         return "MakerWorld bloque l'affichage intégré "
                "(protection du site) : ce n'est pas "
-               "SnapMultiACE. Clique « Ouvrir dans mon "
-               "navigateur », télécharge le modèle là-bas, et "
-               "SnapMultiACE l'ouvrira converti pour la U1 "
-               "dès qu'il arrivera dans Téléchargements.";
+               "SnapMultiACE. Télécharge le fichier toi-même "
+               "et glisse le .3mf dans SnapMultiACE, il sera "
+               "converti pour la U1.";
     case MakerWorldSiteHealth::LoginWall:
         return "MakerWorld demande une connexion pour "
                "télécharger ce modèle. Aucun compte n'est "
                "forcé : connecte-toi sur la page si tu le "
-               "souhaites, ou clique « Ouvrir dans mon "
-               "navigateur » et télécharge là-bas, "
-               "SnapMultiACE ouvrira le .3mf converti tout "
-               "seul.";
+               "souhaites, puis touche « Récupérer ce modèle "
+               "sur le plateau », ou télécharge le fichier "
+               "toi-même et glisse le .3mf dans SnapMultiACE.";
     case MakerWorldSiteHealth::Ok:
     case MakerWorldSiteHealth::Unknown:
     default:
@@ -1765,27 +1739,18 @@ inline std::string makerworld_site_health_message(
 }
 
 // Page load failed outright (no answer at all): the site may
-// be down, said as such, with the browser route offered.
+// be down, said as such.
 inline std::string makerworld_site_unreachable_message()
 {
     return "Page MakerWorld injoignable : le site est "
            "peut-être hors service ou en maintenance, ou ta "
-           "connexion a un souci. Réessaie avec Recharger "
-           "dans quelques minutes, ou clique « Ouvrir dans "
-           "mon navigateur » : dès qu'un .3mf arrivera dans "
-           "Téléchargements, SnapMultiACE l'ouvrira converti "
-           "pour la U1 tout seul.";
+           "connexion a un souci. Réessaie dans quelques "
+           "minutes, ou télécharge le fichier toi-même et "
+           "glisse le .3mf dans SnapMultiACE, il sera "
+           "converti pour la U1.";
 }
 
-// Hint shown once the page is up, so a dead site button is
-// never a dead end: the reliable route is one click away.
-inline std::string makerworld_browser_route_hint()
-{
-    return "Si le bouton Télécharger du site ne réagit pas : "
-           "« Ouvrir dans mon navigateur », télécharge "
-           "là-bas, le modèle s'ouvrira ici converti pour la "
-           "U1 tout seul.";
-}
+
 
 // Health probe run on the loaded page only: reads the title
 // and first visible text, classifies with the same wording

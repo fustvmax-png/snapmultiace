@@ -1962,3 +1962,63 @@ l'identité de rev et les tests diffèrent).
   toujours sans erreur rouge, Sonic toujours OK, filaments
   identiques. Tant que ce test n'est pas fait : préparé et
   testé hors ligne, pas « réglé ».
+
+## Rev33 — MakerWorld : touche native, touches haut et navigateur retirés (2026-12-31)
+
+Base **rev32 complète**, **rien compilé (slicer), rien publié** :
+zip de test seulement, compilation après feu vert de Fabrice.
+`kCurrentRev = 33`. Retour réel rev32 : la touche native
+récupère bien le fichier, ouvert converti sur le plateau,
+réglages du créateur gardés. Convertisseur rev32 inchangé
+(audit diff rev32 → rev33 : seuls MakerWorld, l'identité de
+rev et les tests diffèrent ; `MultiAceConvert3mf.hpp`
+identique).
+
+- **Une seule touche native au-dessus de la page** :
+  « Récupérer ce modèle sur le plateau ». Elle demande à la
+  page du modèle de démarrer son propre téléchargement
+  (script pur `makerworld_native_retrieve_script` : lien
+  fichier du profil d'abord, sinon touche Télécharger/
+  Download du site, libellés application exclus ; aucun
+  cookie lu, aucune API non officielle, aucun endpoint
+  deviné). Le gestionnaire natif rev29 / l'interception
+  rev22 récupèrent ensuite le fichier et l'ouvrent converti
+  sur le plateau Préparer, réglages gardés tels quels.
+  Seulement sur une page modèle (`/models/<id>`) : ailleurs,
+  message clair, rien n'est attrapé. Rien démarré sous
+  25 s (choix de profil en attente, connexion demandée,
+  site HS) : message clair, pas d'attente silencieuse.
+  Pas de touche de téléchargement sur la page : refus dit
+  (`native-not-found`), page gardée.
+- **Touches haut inutiles retirées** : Retour / Avancer /
+  Recharger / Accueil MakerWorld supprimées, navigation =
+  celle du site. L'historique SPA et le relevé léger d'URL
+  restent pour la récupération après panne WebView2 et
+  l'URL réelle de la touche native. Annuler le
+  téléchargement, barre de progression et statut gardés.
+- **Navigateur retiré** : « Ouvrir dans mon navigateur »,
+  « Ouvrir le dernier téléchargé », surveillance du dossier
+  Téléchargements et logique dossier supprimés (interface,
+  fonctions et cœur pur). Un fichier téléchargé à la main
+  se glisse toujours dans SnapMultiACE, converti pareil.
+  Messages santé du site gardés, sans route navigateur ni
+  Recharger.
+- **Tests** : `test_multiace_makerworld.cpp` rev33 (page
+  modèle oui/non, script touche native, messages, refus)
+  + `test_makerworld_home.py` rev33 (touches haut et
+  navigateur absents, touche native présente, couches
+  rev22/rev29/rev30 gardées) + mise à jour rev33. Suite
+  hors ligne : 5 Python verts (dont convertisseur rev32),
+  14 C++ verts. Patch : compteurs/offsets de hunks
+  recalculés par script validé à 0 changement sur la rev32,
+  `git apply --stat` OK et `git apply --check` OK sur
+  source propre v2.4.3.
+- **À prouver en vrai, après feu vert de compilation** :
+  MakerWorld → ouvrir un modèle → « Récupérer ce modèle
+  sur le plateau » → fichier récupéré, modèle converti sur
+  le plateau, hauteur/réglages du créateur identiques ;
+  touche native hors page modèle : message clair, rien
+  attrapé ; plus aucune touche Retour/Avancer/Recharger/
+  Accueil ni navigateur ; onglet MultiACE toujours affiché
+  après. Tant que ce test n'est pas fait : préparé et testé
+  hors ligne, pas « réglé ».
