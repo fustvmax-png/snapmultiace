@@ -2086,3 +2086,59 @@ MakerWorld, l'identité de rev et les tests diffèrent ;
   attrapé ; onglet MultiACE toujours affiché après. Tant
   que ce test n'est pas fait : préparé et testé hors ligne,
   pas « réglé ».
+
+## Rev35 — MakerWorld : bouton vert récupéré par SnapMultiACE, touche secours (2026-12-31)
+
+Base **rev34 complète**, **rien compilé (slicer), rien publié** :
+zip de test seulement, compilation après feu vert de Fabrice.
+`kCurrentRev = 35`. Convertisseur rev32 strictement inchangé
+(`MultiAceConvert3mf.hpp` identique, audit diff rev34 → rev35 :
+seuls MakerWorld, l'identité de rev et les tests diffèrent).
+
+- **Le bouton vert du modèle est récupéré par SnapMultiACE** :
+  un garde en page, installé sur la page modèle seulement
+  (chargement complet + navigation SPA vers un modèle),
+  intercepte le clic sur « Ouvrir dans Bambu Studio » /
+  « Open in Bambu Studio » avant le site — **Bambu Studio ne
+  s'ouvre jamais** — et lance exactement le chemin rev34 :
+  menu de la petite flèche ouvert tout seul, « Télécharger
+  en 3MF » cliqué tout seul, fichier récupéré (gestionnaire
+  natif rev29 / interception rev22), **ouvert converti pour
+  la U1 sur le plateau Préparer**, réglages du créateur
+  gardés tels quels. Le libellé du bouton vert n'est pas
+  réécrit : seul son clic est détourné, l'astuce affichée
+  au-dessus de la page le dit.
+- **Touche secours gardée** : « Récupérer ce modèle sur le
+  plateau », au-dessus de la page, même libellé, même chemin,
+  si le bouton vert ne part pas (site changé, connexion
+  demandée, menu déjà ouvert…). La petite flèche / le chevron
+  à droite du bouton vert ouvrent toujours le menu du site à
+  la main (choix 3MF/STL manuel gardé) ; les entrées du menu
+  et tout autre contrôle ne sont pas interceptés. Double clic
+  sur le bouton vert : le second est avalé pendant 8 s.
+  Aucun cookie lu, aucune API non officielle, aucun endpoint
+  deviné.
+- **Tests** : `test_multiace_makerworld.cpp` rev35 (script
+  garde : capture, page modèle, libellés FR/EN, flèche/chevron
+  laissés, anti-double-clic, sentinelle exacte, aucun clic ni
+  réécriture par le garde, messages bouton vert/secours) +
+  `test_makerworld_home.py` rev35 (sentinelle traitée en
+  premier vers le chemin secours, installation chargement +
+  SPA, touche secours gardée) + mise à jour rev35. Harnais JS
+  sur fausse page MakerWorld (node) : bouton vert FR/EN
+  intercepté + sentinelle, double clic avalé, flèche et
+  chevron laissés au menu manuel, entrées 3MF/STL et autre
+  bouton laissés, hors page modèle laissé ; régression rev34 :
+  flèche puis 3MF, bouton vert et STL jamais cliqués, rien
+  trouvé = message clair. Suite hors ligne : 5 Python verts,
+  14 C++ verts, `git apply --check` OK sur source propre
+  v2.4.3 (compteurs/offsets de hunks recalculés par script
+  validé à 0 changement sur la rev34).
+- **À prouver en vrai, après feu vert de compilation** :
+  MakerWorld → ouvrir un modèle → toucher **son bouton vert**
+  → Bambu Studio ne s'ouvre pas, menu + « Télécharger en
+  3MF » tout seuls, modèle converti sur le plateau Préparer,
+  hauteur/réglages du créateur identiques ; touche secours
+  toujours fonctionnelle ; petite flèche = menu manuel ;
+  onglet MultiACE toujours affiché après. Tant que ce test
+  n'est pas fait : préparé et testé hors ligne, pas « réglé ».

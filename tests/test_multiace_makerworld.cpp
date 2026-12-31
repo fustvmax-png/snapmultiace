@@ -700,6 +700,17 @@ int main()
     assert(makerworld_retrieve_hint().find(
                "réglages du créateur gardés") !=
            std::string::npos);
+    // Rev35: hint names the diverted green button, the
+    // Prepare plate and the rescue touch.
+    assert(makerworld_retrieve_hint().find("bouton vert") !=
+           std::string::npos);
+    assert(makerworld_retrieve_hint().find(
+               "Bambu Studio ne s'ouvre pas") !=
+           std::string::npos);
+    assert(makerworld_retrieve_hint().find("Touche secours") !=
+           std::string::npos);
+    assert(makerworld_retrieve_no_start_message().find(
+               "touche secours") != std::string::npos);
     assert(makerworld_page_fetch_message("native-not-found")
                .find("pas de bouton de téléchargement") !=
            std::string::npos);
@@ -795,6 +806,46 @@ int main()
             health));
     }
 
-    std::cout << "makerworld rev34 simulation OK\n";
+    // --- Rev35: green button recovered into SnapMultiACE --
+    // Capture-phase guard on the model page only: the click
+    // on "Ouvrir dans Bambu Studio" / "Open in Bambu Studio"
+    // is stopped before the site handler and reported via
+    // the vetoed sentinel; arrow/chevron, menu items and
+    // other controls are left alone; double click swallowed
+    // for 8 s; no cookie read, no label rewritten.
+    {
+        const std::string script =
+            makerworld_green_button_guard_script();
+        for (const char* needle :
+             {"__snapmultiaceGreenGuard", "addEventListener",
+              "'click'", "true)", "\\/models\\/", "[0-9]",
+              "bambu studio", "ouvrir", "open",
+              "preventDefault", "stopPropagation",
+              "stopImmediatePropagation",
+              "__snapmultiaceGreenBusy", "8000",
+              "snapmultiace_green=1", "getBoundingClientRect",
+              "clientX", "r.right-40"})
+            assert(script.find(needle) != std::string::npos);
+        // The guard never clicks anything itself: the GUI
+        // retrieve path (rev34) does the site's two clicks.
+        assert(script.find(".click()") == std::string::npos);
+        assert(script.find("document.cookie") ==
+               std::string::npos);
+        assert(script.find("innerText=") == std::string::npos);
+        assert(script.find("textContent=") == std::string::npos);
+        // Sentinel parser: exact value only.
+        assert(makerworld_is_green_button_report(
+            "https://makerworld.com/?snapmultiace_green=1"));
+        assert(makerworld_is_green_button_report(
+            "https://makerworld.com/?snapmultiace_green=1&x=2"));
+        assert(!makerworld_is_green_button_report(
+            "https://makerworld.com/?snapmultiace_green=0"));
+        assert(!makerworld_is_green_button_report(
+            "https://makerworld.com/fr/models/1-loup"));
+        assert(!makerworld_is_green_button_report(
+            "https://makerworld.com/?snapmultiace_health=login"));
+    }
+
+    std::cout << "makerworld rev35 simulation OK\n";
     return 0;
 }

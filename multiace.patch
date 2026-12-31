@@ -1878,7 +1878,7 @@ index d8d4bd4..cf6d3de 100644
          if (panel)
              panel->SetFocus();
  
-@@ -1268,13 +2847,362 @@ void MainFrame::init_tabpanel() {
+@@ -1268,13 +2847,392 @@ void MainFrame::init_tabpanel() {
      });
  
      if (wxGetApp().is_editor()) {
@@ -1931,16 +1931,21 @@ index d8d4bd4..cf6d3de 100644
 +            // model page to start its own download, the
 +            // file is retrieved by the native handler and
 +            // opened converted on the plate, creator
-+            // settings kept (rev32 converter).
++            // settings kept (rev32 converter). Rev35: the
++            // model's green button is diverted into
++            // SnapMultiACE too (guard below); this native
++            // button is the rescue touch, same path.
 +            auto* retrieve_button = new wxButton(
 +                m_makerworld_page, wxID_ANY,
 +                wxString::FromUTF8(
 +                    "Récupérer ce modèle sur le plateau"));
 +            m_makerworld_retrieve_button = retrieve_button;
 +            retrieve_button->SetToolTip(wxString::FromUTF8(
-+                "Récupère le fichier de ce modèle MakerWorld "
-+                "et l'ouvre converti pour la U1 sur le "
-+                "plateau, réglages du créateur gardés"));
++                "Touche secours : récupère le fichier de ce "
++                "modèle MakerWorld et l'ouvre converti pour "
++                "la U1 sur le plateau Préparer, réglages du "
++                "créateur gardés. Le bouton vert du modèle "
++                "fait la même chose."));
 +            maker_bar->Add(retrieve_button, 0, wxALL,
 +                           FromDIP(6));
 +            auto* maker_cancel_button = new wxButton(
@@ -2009,6 +2014,19 @@ index d8d4bd4..cf6d3de 100644
 +            auto makerworld_navigate = [this](wxWebViewEvent& evt,
 +                                              bool new_window) {
 +                const std::string url = evt.GetURL().ToUTF8().data();
++                // Rev35: the model's green button was
++                // clicked and diverted by the in-page guard
++                // (Bambu Studio never opened). Veto the
++                // sentinel, page stays, and run the exact
++                // rev34 retrieve path: arrow menu ->
++                // "Telecharger en 3MF" -> retrieval ->
++                // converter -> Prepare plate.
++                if (multiace::makerworld_is_green_button_report(
++                        url)) {
++                    evt.Veto();
++                    multiace_makerworld_retrieve();
++                    return;
++                }
 +                // Rev31: site-health report (maintenance /
 +                // blocked / login wall), vetoed like the
 +                // refusal sentinel, page stays as it was.
@@ -2131,6 +2149,12 @@ index d8d4bd4..cf6d3de 100644
 +                                        multiace::
 +                                            makerworld_page_json_redirect_script()));
 +                        }
++                        // Rev35: (re)install the green-button
++                        // guard on every full load; the SPA
++                        // poll below covers in-site moves to
++                        // a model page. Model pages only.
++                        multiace_makerworld_install_green_guard(
++                            true);
 +                        // Rev31: ask the loaded page what it
 +                        // really is (maintenance / blocked /
 +                        // login wall) so a dead site is said
@@ -2218,6 +2242,12 @@ index d8d4bd4..cf6d3de 100644
 +                    // own tab (retried until backends exist).
 +                    multiace_install_recovery_handlers();
 +                    multiace_makerworld_refresh_nav();
++                    // Rev35: SPA move onto a model page
++                    // fires no LOADED event, so the poll
++                    // installs the green-button guard when
++                    // the shown URL changes (local check,
++                    // script run only on a new model URL).
++                    multiace_makerworld_install_green_guard();
 +                }
 +            }, nav_timer->GetId());
 +            nav_timer->Start(500);
@@ -2243,7 +2273,7 @@ index d8d4bd4..cf6d3de 100644
          m_param_panel = new ParamsPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxBK_LEFT | wxTAB_TRAVERSAL);
        
      }
-@@ -1291,14 +3219,24 @@ void MainFrame::init_tabpanel() {
+@@ -1291,14 +3249,24 @@ void MainFrame::init_tabpanel() {
      m_monitor->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_monitor, _L("Device"), std::string("tab_monitor_active"), std::string("tab_monitor_active"), false);
  
@@ -2270,7 +2300,7 @@ index d8d4bd4..cf6d3de 100644
  
      if (wxGetApp().is_enable_multi_machine()) {
          m_multi_machine = new MultiMachinePage(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
-@@ -1311,6 +3249,127 @@ void MainFrame::init_tabpanel() {
+@@ -1311,6 +3279,127 @@ void MainFrame::init_tabpanel() {
      m_project->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_project, _L("Project"), std::string("tab_auxiliary_active"), std::string("tab_auxiliary_active"), false);
  
@@ -2398,7 +2428,7 @@ index d8d4bd4..cf6d3de 100644
      m_calibration = new CalibrationPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
      m_calibration->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_calibration, _L("Calibration"), std::string("tab_calibration_active"), std::string("tab_calibration_active"), false);
-@@ -1329,15 +3388,1494 @@ void MainFrame::init_tabpanel() {
+@@ -1329,15 +3418,1528 @@ void MainFrame::init_tabpanel() {
      }
  }
  
@@ -2490,6 +2520,40 @@ index d8d4bd4..cf6d3de 100644
 +        if (m_makerworld_page)
 +            m_makerworld_page->Layout();
 +    }
++}
++
++// SnapMultiACE rev35: install the green-button guard on
++// the model page shown. The guard (pure core script)
++// intercepts the click on "Ouvrir dans Bambu Studio" /
++// "Open in Bambu Studio" before the site sees it and
++// reports through the vetoed sentinel handled above;
++// retrieve() then does the rev34 two clicks and the file
++// opens converted on the Prepare plate. The rescue touch
++// above the page calls retrieve() directly, unchanged.
++// Installed on full load (force) and by the SPA poll when
++// the shown URL becomes a new model page; the script
++// itself is idempotent per document, and a failed run is
++// retried by the poll because the URL is only remembered
++// on success. Never while a download owns the view: the
++// guard of the current document stays as installed.
++void MainFrame::multiace_makerworld_install_green_guard(
++    bool force)
++{
++    if (m_makerworld_view == nullptr ||
++        m_makerworld_downloading)
++        return;
++    const std::string current =
++        m_makerworld_view->GetCurrentURL().ToUTF8().data();
++    if (!multiace::makerworld_is_model_page(current))
++        return;
++    if (!force && current == m_makerworld_green_guard_url)
++        return;
++    if (WebView::RunScript(
++            m_makerworld_view,
++            wxString::FromUTF8(
++                multiace::
++                    makerworld_green_button_guard_script())))
++        m_makerworld_green_guard_url = current;
 +}
 +
 +// SnapMultiACE rev33: no navigation buttons above the
@@ -3896,7 +3960,7 @@ index d8d4bd4..cf6d3de 100644
              m_tabpanel->RemovePage(idx);
          }
  
-@@ -1374,7 +4912,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1374,7 +4976,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
  #endif // _MSW_DARK_MODE
  
      } else {
@@ -3905,7 +3969,7 @@ index d8d4bd4..cf6d3de 100644
              return;
  
          if ((idx = m_tabpanel->FindPage(m_calibration)) != wxNOT_FOUND) {
-@@ -1389,16 +4927,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1389,16 +4991,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
              m_monitor->Show(false);
              m_tabpanel->RemovePage(idx);
          }
@@ -3932,7 +3996,7 @@ index d8d4bd4..cf6d3de 100644
                                 std::string("tab_monitor_active"));
      }
  }
-@@ -2397,6 +5941,444 @@ static const wxString sep = " - ";
+@@ -2397,6 +6005,444 @@ static const wxString sep = " - ";
  static const wxString sep = "\t";
  #endif
  
@@ -4377,7 +4441,7 @@ index d8d4bd4..cf6d3de 100644
  static wxMenu* generate_help_menu()
  {
      wxMenu* helpMenu = new wxMenu();
-@@ -2431,7 +6413,10 @@ static wxMenu* generate_help_menu()
+@@ -2431,7 +6477,10 @@ static wxMenu* generate_help_menu()
      append_menu_item(
          helpMenu, wxID_ANY, _L("Check for Update"), _L("Check for Update"),
          [](wxCommandEvent&) {
@@ -4401,7 +4465,7 @@ index b56d19e..97910a7 100644
  #include "libslic3r/PrintConfig.hpp"
  
  #include <wx/frame.h>
-@@ -389,10 +390,140 @@ public:
+@@ -389,10 +390,146 @@ public:
      //AuxiliaryPanel*       m_auxiliary{ nullptr };
      MultiMachinePage*     m_multi_machine{ nullptr };
      ProjectPanel*         m_project{ nullptr };
@@ -4468,6 +4532,10 @@ index b56d19e..97910a7 100644
 +    // current-URL poll timer (pushState fires no wxWebView
 +    // navigation event) for recovery and the retrieve URL.
 +    wxWindow*             m_makerworld_retrieve_button{ nullptr };
++    // Rev35: model URL the green-button guard was last
++    // installed on (SPA poll installs only on a new model
++    // URL; full load forces a reinstall).
++    std::string           m_makerworld_green_guard_url;
 +    void*                 m_makerworld_nav_timer{ nullptr }; // wxTimer, owned
 +    multiace::MakerWorldHistory m_makerworld_history;
 +    // Rev27: true while the status line shows a navigation
@@ -4494,6 +4562,8 @@ index b56d19e..97910a7 100644
 +    long long             m_makerworld_progress_last_ms{ 0 };
 +    void multiace_makerworld_refresh_nav(bool final_load = false);
 +    void multiace_makerworld_retrieve();
++    void multiace_makerworld_install_green_guard(
++        bool force = false);
 +    void multiace_show_home_page(bool makerworld);
 +    void multiace_makerworld_download(const std::string& url);
 +    void multiace_makerworld_cancel();

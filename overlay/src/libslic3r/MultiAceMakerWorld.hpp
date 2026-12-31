@@ -132,6 +132,20 @@
 // plate. Still no cookie read, no unofficial API, no
 // endpoint guessed: only the site's own controls are clicked,
 // in the page session.
+// Rev35: the green button itself is recovered into
+// SnapMultiACE. A capture-phase guard installed on the model
+// page (makerworld_green_button_guard_script) intercepts the
+// user's click on "Ouvrir dans Bambu Studio" / "Open in Bambu
+// Studio" before the site sees it -- Bambu Studio is never
+// opened -- and reports through a vetoed sentinel navigation;
+// the GUI then runs the exact rev34 retrieve path (arrow menu
+// -> "Telecharger en 3MF" -> native/intercepted retrieval ->
+// rev32 converter, creator settings kept, model opened
+// converted on the Prepare plate). The native button above
+// the page stays as the rescue touch ("touche secours"), the
+// small arrow / chevron still opens the site menu by hand
+// (manual 3MF/STL choice kept), and the green button's label
+// is left as the site shows it: only its click is diverted.
 #include <algorithm>
 #include <cctype>
 #include <string>
@@ -1752,18 +1766,107 @@ inline std::string makerworld_retrieve_no_start_message()
            "la page ; si la page affiche un choix de profil, "
            "choisis-le dans la page ; si elle demande une "
            "connexion, connecte-toi sur la page si tu le "
-           "souhaites ; sinon réessaie, ou télécharge le "
+           "souhaites ; sinon retouche le bouton vert du "
+           "modèle ou la touche secours « Récupérer ce "
+           "modèle sur le plateau », ou télécharge le "
            "fichier toi-même et glisse le .3mf dans "
            "SnapMultiACE, il sera converti pour la U1.";
 }
 
-// Hint shown once the page is up: the one native button is
-// the way to the plate.
+// Hint shown once the page is up (rev35): the model's green
+// button is diverted into SnapMultiACE, and the native
+// button above the page is the rescue touch.
 inline std::string makerworld_retrieve_hint()
 {
-    return "Ouvre un modèle, puis touche « Récupérer ce "
-           "modèle sur le plateau » : le fichier s'ouvrira "
-           "converti pour la U1, réglages du créateur gardés.";
+    return "Ouvre un modèle, puis touche son bouton vert "
+           "« Ouvrir dans Bambu Studio » : il est récupéré "
+           "par SnapMultiACE (Bambu Studio ne s'ouvre pas) "
+           "et le fichier s'ouvrira converti pour la U1 sur "
+           "le plateau Préparer, réglages du créateur "
+           "gardés. Touche secours au-dessus de la page : "
+           "« Récupérer ce modèle sur le plateau ».";
+}
+
+// --- Rev35: green button recovered into SnapMultiACE ------
+// Guard installed on the model page only (GUI: on load and
+// when the SPA URL becomes a model page). Capture-phase
+// click listener, installed once per document: a click on
+// the green "Ouvrir dans Bambu Studio" / "Open in Bambu
+// Studio" control is stopped before the site's own handler
+// (Bambu Studio is never opened, no bambu:// handoff) and
+// reported to the GUI through the vetoed sentinel
+// navigation below, exactly like the health/error reports.
+// The GUI then runs the rev34 retrieve path unchanged
+// (arrow menu -> "Telecharger en 3MF" -> retrieval ->
+// converter -> Prepare). Deliberately NOT intercepted:
+// the small arrow toggle beside the button and the chevron
+// at its right edge (manual menu, 3MF/STL choice kept),
+// the "Telecharger en 3MF/STL" menu items themselves, and
+// every other control. Only on a model page, so a stray
+// same-labelled control elsewhere can never grab a model.
+// A second green click within 8 s is swallowed (double
+// click while the menu/download starts); after that a
+// retry is allowed. No cookie, no form, no credential is
+// read, no label is rewritten.
+inline std::string makerworld_green_button_guard_script()
+{
+    return "(function(){try{"
+           "if(window.__snapmultiaceGreenGuard)return;"
+           "window.__snapmultiaceGreenGuard=1;"
+           "function txt(e){var a='';"
+           "if(e.getAttribute)a=(e.getAttribute('aria-label')||'')"
+           "+' '+(e.getAttribute('title')||'');"
+           "return ((e.innerText||e.textContent||'')+' '+a)"
+           ".trim().toLowerCase().replace(/\\s+/g,' ');}"
+           "document.addEventListener('click',function(ev){"
+           "try{"
+           "if(!/\\/models\\/[0-9]/.test("
+           "location.pathname.toLowerCase()))return;"
+           "var el=ev.target;var main=null;"
+           "for(var up=0;up<7&&el;up++){"
+           "if(el.tagName&&(el.tagName==='BUTTON'||"
+           "el.tagName==='A'||"
+           "(el.getAttribute&&"
+           "el.getAttribute('role')==='button'))){main=el;break;}"
+           "el=el.parentElement;}"
+           "if(!main)return;"
+           "var t=txt(main);"
+           "if(t.length===0||t.length>60)return;"
+           "if(t.indexOf('bambu studio')<0)return;"
+           "if(t.indexOf('ouvrir')<0&&t.indexOf('open')<0)"
+           "return;"
+           "var r=main.getBoundingClientRect();"
+           "if(ev.target!==main&&r.width>120&&"
+           "typeof ev.clientX==='number'&&"
+           "ev.clientX>r.right-40)return;"
+           "ev.preventDefault();ev.stopPropagation();"
+           "if(ev.stopImmediatePropagation)"
+           "ev.stopImmediatePropagation();"
+           "var now=Date.now();"
+           "if(window.__snapmultiaceGreenBusy&&"
+           "now-window.__snapmultiaceGreenBusy<8000)return;"
+           "window.__snapmultiaceGreenBusy=now;"
+           "window.location.href="
+           "'https://makerworld.com/?snapmultiace_green=1';"
+           "}catch(e){}},true);"
+           "}catch(e){}})();";
+}
+
+// Sentinel the green-button guard navigates to; intercepted
+// and vetoed before anything loads, the page stays as it
+// was, and the GUI runs the rev34 retrieve path.
+inline bool makerworld_is_green_button_report(
+    const std::string& url)
+{
+    const std::string marker = "snapmultiace_green=";
+    const std::size_t at = url.find(marker);
+    if (at == std::string::npos)
+        return false;
+    std::string value = url.substr(at + marker.size());
+    const std::size_t cut = value.find_first_of("&#");
+    if (cut != std::string::npos)
+        value = value.substr(0, cut);
+    return value == "1";
 }
 
 // --- Rev31: site health, said plainly ---------------------------

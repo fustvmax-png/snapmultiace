@@ -24,7 +24,7 @@ def check(cond, msg):
 
 
 # --- Identity / base rev20 kept ---
-check("kCurrentRev = 34" in update, "kCurrentRev 34")
+check("kCurrentRev = 35" in update, "kCurrentRev 35")
 check("post_body_set" in patch, "rev20 dryer transport fix kept")
 check((ROOT / "overlay/src/libslic3r/MultiAceConvert3mf.hpp").exists(),
       "rev20 converter kept")
@@ -413,4 +413,56 @@ check(header.index("var direct=find3mf()")
       < header.index("var main=findBambu()")
       < header.index("toggle.click()"),
       "rev34 order: direct 3MF, then menu, then fallback")
-print("makerworld home rev34 static checks OK")
+# --- Rev35: green button recovered, rescue touch kept ---
+# The in-page guard diverts the click on "Ouvrir dans Bambu
+# Studio" (sentinel vetoed, GUI runs the rev34 retrieve
+# path -> converted on Prepare); the native button above
+# the page stays as the rescue touch, same label/path.
+for needle in ["makerworld_green_button_guard_script",
+               "makerworld_is_green_button_report",
+               "multiace_makerworld_install_green_guard",
+               "m_makerworld_green_guard_url",
+               "snapmultiace_green=1",
+               "__snapmultiaceGreenGuard",
+               "Touche secours",
+               "bouton vert"]:
+    check(needle in patch or needle in header,
+          f"rev35 green button missing {needle}")
+for needle in ["makerworld_green_button_guard_script",
+               "makerworld_is_green_button_report",
+               "snapmultiace_green=1",
+               "stopImmediatePropagation"]:
+    check(needle in header, f"rev35 pure core missing {needle}")
+# Sentinel handled first, before health/error, and it runs
+# the exact rescue/retrieve path (no second download path).
+check(patch.index("makerworld_is_green_button_report")
+      < patch.index("makerworld_is_health_report"),
+      "rev35 green sentinel handled first")
+green = patch.split("makerworld_is_green_button_report")[1]
+green = green.split("makerworld_is_health_report")[0]
+check("evt.Veto()" in green
+      and "multiace_makerworld_retrieve()" in green,
+      "rev35 green click vetoed into retrieve path")
+# Guard installed on full load (forced) and by the SPA poll
+# (new model URL only); refresh_nav itself stays local.
+check("multiace_makerworld_install_green_guard(\n+                            true)" in patch
+      or "install_green_guard(" in patch,
+      "rev35 guard installed on load")
+check(patch.count("multiace_makerworld_install_green_guard()") >= 1,
+      "rev35 guard installed by SPA poll")
+inst = patch.split(
+    "void MainFrame::multiace_makerworld_install_green_guard")[1]
+inst = inst.split("multiace_makerworld_refresh_nav")[0]
+for needle in ["makerworld_is_model_page(current)",
+               "m_makerworld_green_guard_url",
+               "makerworld_green_button_guard_script()",
+               "m_makerworld_downloading"]:
+    check(needle in inst, f"rev35 install body missing {needle}")
+# Rescue touch: same label, same retrieve body, tooltip
+# says secours; converter/Prepare layers unchanged.
+check("Récupérer ce modèle sur le plateau" in patch,
+      "rev35 rescue touch label kept")
+check("load_project(from_path(target))" in patch
+      and "select_tab(MainFrame::tp3DEditor)" in patch,
+      "rev35 converted on Prepare path kept")
+print("makerworld home rev35 static checks OK")
