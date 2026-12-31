@@ -18,7 +18,7 @@ jobs:
         with:
           ref: test-snapmaker-durable-etape3-20261229
           fetch-depth: 0
-      - name: Verify SHA256, extract and commit
+      - name: Verify SHA256 and inventory rev36 zip
         shell: bash
         run: |
           set -euo pipefail
@@ -31,31 +31,11 @@ jobs:
           rm -rf /tmp/extracted
           mkdir -p /tmp/extracted
           unzip -q "$zip" -d /tmp/extracted
-          echo "Contenu extrait :"
-          find /tmp/extracted -maxdepth 2 -type f | sort | head -100
-          root=/tmp/extracted
-          if [ ! -f "$root/src/CMakeLists.txt" ]; then
-            inner=$(find /tmp/extracted -mindepth 2 -maxdepth 3 -path '*/src/CMakeLists.txt' -print -quit)
-            test -n "$inner"
-            root=$(dirname "$(dirname "$inner")")
-          fi
-          test -f "$root/src/CMakeLists.txt"
-          overlay="$root/snapmaker-durable-step3-rev36-overlay"
-          build_repo="$root/snapmaker-durable-step3-rev36-build-repo"
-          if [ -d "$overlay" ]; then
-            cp -a "$overlay"/. "$root"/
-            rm -rf "$overlay"
-          fi
-          if [ -d "$build_repo" ]; then
-            cp -a "$build_repo"/. "$root"/
-            rm -rf "$build_repo"
-          fi
-          rsync -a --delete-excluded --exclude='.git/' --exclude='.github/workflows/extract-rev36.yml' --exclude="$zip" "$root"/ ./
-          rm -f "$zip" .github/workflows/extract-rev36.yml
-          test -f src/CMakeLists.txt
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -A
-          git status --short
-          git commit -m 'test: extraction rev36 (SHA256 verifie)'
-          git push origin HEAD:test-snapmaker-durable-etape3-20261229
+          echo '=== Tous les fichiers du zip ==='
+          find /tmp/extracted -type f | sort
+          echo '=== CMakeLists trouves ==='
+          find /tmp/extracted -name CMakeLists.txt | sort || true
+          echo '=== build-windows trouves ==='
+          find /tmp/extracted -name 'build-windows*' | sort || true
+          echo '=== Fichiers racine depot actuel ==='
+          ls -la
