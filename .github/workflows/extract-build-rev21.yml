@@ -1,0 +1,40 @@
+name: Extract build rev21 (test)
+
+on:
+  push:
+    branches: [test-snapmaker-durable-etape3-20261229]
+    paths:
+      - '.github/workflows/extract-build-rev21.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: test-snapmaker-durable-etape3-20261229
+          fetch-depth: 0
+      - name: Recover build-windows.yml from rev21 zip
+        run: |
+          set -eux
+          git show 2e0d9a0:snapmaker-durable-step3-rev21-build-repo.zip > /tmp/rev21.zip
+          echo "97e62b1c760daa04feb46b3b3a1aed9bff04a6e278fb598633dc461588982359  /tmp/rev21.zip" | sha256sum -c -
+          unzip -l /tmp/rev21.zip | grep -i build || true
+          rm -rf /tmp/extracted && mkdir -p /tmp/extracted
+          unzip -q /tmp/rev21.zip -d /tmp/extracted
+          find /tmp/extracted -name 'build-windows.yml' -print
+          SRC=$(find /tmp/extracted -path '*/.github/workflows/build-windows.yml' | head -n 1)
+          if [ -z "$SRC" ]; then SRC=$(find /tmp/extracted -name 'build-windows.yml' | head -n 1); fi
+          test -n "$SRC"
+          echo "SRC=$SRC"
+          cp -f "$SRC" build-windows-rev21.txt
+          head -n 20 build-windows-rev21.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add build-windows-rev21.txt
+          git commit -m "test rev21: depot du build-windows rev21 a activer" || echo "nothing to commit"
+          git push origin HEAD:test-snapmaker-durable-etape3-20261229
