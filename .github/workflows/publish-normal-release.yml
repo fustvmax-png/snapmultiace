@@ -1,0 +1,88 @@
+name: Publish Normal (sans ACE) Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: "53186644465"
+      TAG: v1.3.0-rev50-normal
+      TARGET_SHA: 1961f2624e1be51cdce0fb59bcaac973c5cf1042
+      ACE_LATEST_TAG: v1.2.0-rev37
+    steps:
+      - name: Download rev50 Windows artifact and publish separate Normal release
+        run: |
+          set -euo pipefail
+          run_json=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")
+          test "$(echo "$run_json" | jq -r .conclusion)" = success
+          test "$(echo "$run_json" | jq -r .head_sha)" = "$TARGET_SHA"
+          mkdir -p artifact release
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name SnapMultiACE-Windows-x64 --dir artifact
+          installer=$(find artifact -type f -iname '*Installer*.exe' | head -1)
+          portable=$(find artifact -type f -iname '*Portable*.zip' | head -1)
+          test -n "$installer"; test -n "$portable"
+          base=SnapMultiACE-U1-Slicer-rev50-Normal-sans-ACE
+          cp "$installer" "release/${base}_Windows_Installer.exe"
+          cp "$portable" "release/${base}_Windows_Portable.zip"
+          gh api "repos/$GITHUB_REPOSITORY/zipball/$TARGET_SHA" > "release/${base}_Source.zip"
+          cd release && sha256sum * > SHA256SUMS.txt && cd ..
+          cat > notes.md <<'EOF'
+          ## 🇫🇷 Version Normal sans ACE — séparée de la version ACE
+
+          > ⚠️ **Cette Release rev50 est une version différente, destinée aux Snapmaker U1 en mode Normal, sans ACE.** Elle ne remplace pas la rev37 ACE : celle-ci reste la version **Latest** pour les utilisateurs avec ACE : https://github.com/fustvmax-png/snapmultiace/releases/tag/v1.2.0-rev37
+
+          ### ✅ La touche « Sync Normal » fonctionne
+
+          - Nouvelle touche **« Sync Normal »** dans Préparer, séparée de « MultiACE Sync ».
+          - Elle lit directement les **4 têtes d'origine T1–T4** (vraies couleurs et matières), sans jamais appeler le service MultiACE : adaptée à une U1 d'origine sans ACE.
+          - La palette Normal est ensuite reconnue par la fenêtre **Imprimer** et la fenêtre **Sync** (lecture directe, fenêtre connectée, impression directe possible).
+          - Repli Normal élargi : redirection, refus ou réponse vide du chemin MultiACE valent service absent.
+
+          ### 📥 Téléchargement Windows
+
+          - **Installer** : installeur Windows (recommandé).
+          - **Portable** : archive ZIP, aucune installation.
+          - **Source** : code source de cette rev50. Empreintes SHA-256 dans `SHA256SUMS.txt`.
+
+          Version non officielle, sans lien avec Snapmaker.
+
+          ---
+
+          ## 🇬🇧 Normal version without ACE — separate from the ACE version
+
+          > ⚠️ **This rev50 Release is a different version, for Snapmaker U1 printers in Normal mode, without ACE.** It does not replace the ACE rev37: that one remains the **Latest** release for ACE users: https://github.com/fustvmax-png/snapmultiace/releases/tag/v1.2.0-rev37
+
+          ### ✅ The "Sync Normal" button works
+
+          - New **"Sync Normal"** button in Prepare, separate from "MultiACE Sync".
+          - It reads the **4 original T1–T4 heads** directly (real colours and materials) and never calls the MultiACE service: made for a stock U1 without ACE.
+          - The Normal palette is then recognised by the **Print** and **Sync** windows (direct read, connected window, direct printing possible).
+          - Wider Normal fallback: a redirect, refusal or empty answer from the MultiACE path counts as service absent.
+
+          ### 📥 Windows download
+
+          - **Installer**: Windows installer (recommended).
+          - **Portable**: ZIP archive, no installation.
+          - **Source**: source code for this rev50. SHA-256 checksums in `SHA256SUMS.txt`.
+
+          Unofficial version, not affiliated with Snapmaker.
+          EOF
+          title='SnapMultiACE U1 Slicer rev50 — Normal sans ACE / Normal without ACE (Windows)'
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/* --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file notes.md --latest=false
+          else
+            gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --target "$TARGET_SHA" --title "$title" --notes-file notes.md --latest=false
+          fi
+          # Safeguard: rev37 ACE stays Latest, rev50 Normal never replaces it.
+          gh release edit "$ACE_LATEST_TAG" --repo "$GITHUB_REPOSITORY" --latest
+          latest_tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          test "$latest_tag" = "$ACE_LATEST_TAG"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,tagName,name,isDraft,isPrerelease,assets
