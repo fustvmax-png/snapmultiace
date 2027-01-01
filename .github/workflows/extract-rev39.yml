@@ -23,12 +23,14 @@ jobs:
           echo "SHA256 attendu : $expected"
           echo "SHA256 reel    : $actual"
           test "$actual" = "$expected"
+          unzip -l "$zip" | head -n 60
           rm -rf /tmp/extracted
           mkdir -p /tmp/extracted
           unzip -q "$zip" -d /tmp/extracted
           src=/tmp/extracted/
           if [ ! -f /tmp/extracted/.github/workflows/build-windows.yml ]; then
-            inner=$(find /tmp/extracted -maxdepth 2 -path '*/.github/workflows/build-windows.yml' | head -n1)
+            inner=$(find /tmp/extracted -maxdepth 6 -path '*/.github/workflows/build-windows.yml' | head -n1)
+            echo "Workflow trouve : $inner"
             test -n "$inner"
             src=$(dirname "$(dirname "$(dirname "$inner")")")/
           fi
