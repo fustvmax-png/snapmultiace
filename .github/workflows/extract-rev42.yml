@@ -1,5 +1,10 @@
 name: Extraction zip rev42
 on:
+  push:
+    branches: [test-snapmaker-durable-etape3-20261229]
+    paths:
+      - snapmaker-durable-step3-rev42-build-repo.zip
+      - .github/workflows/extract-rev42.yml
   workflow_dispatch:
 permissions:
   contents: write
@@ -14,6 +19,7 @@ jobs:
         run: |
           set -euo pipefail
           ZIP=snapmaker-durable-step3-rev42-build-repo.zip
+          if [ ! -f "$ZIP" ]; then echo 'Zip deja extrait, rien a faire'; exit 0; fi
           echo "79a2d02b6759b31bb74755c4a42a6660515734dab3bba0ab982843162a359ce1  $ZIP" | sha256sum -c -
           unzip -l "$ZIP" | head -n 100
           mkdir -p /tmp/extracted
