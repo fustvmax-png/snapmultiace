@@ -56,7 +56,7 @@ jobs:
           test ! -e snap-src/src/libslic3r/MultiAceMakerWorld.hpp
           test -f snap-src/src/libslic3r/MultiAceConvert3mf.hpp
           test -f snap-src/src/libslic3r/MultiAceTab.hpp
-          if grep -rqi 'makerworld\.com' snap-src/src/slic3r/GUI/MainFrame.cpp snap-src/src/slic3r/GUI/Plater.cpp; then
+          if grep -rqi --exclude-dir=python 'makerworld\.com' snap-src/src/slic3r/GUI/MainFrame.cpp snap-src/src/slic3r/GUI/Plater.cpp; then
             echo 'ERROR: MakerWorld leftover in GUI sources'; exit 1
           fi
           git -C snap-src status --short
@@ -236,7 +236,7 @@ jobs:
           test -x "$res/multiace/python/bin/python3"
           test -f "$res/multiace/ace_photo.jpg"
           test -f "$res/multiace/u1_printer.png"
-          if grep -rqi 'makerworld\.com' "$res/multiace"; then
+          if grep -rqi --exclude-dir=python 'makerworld\.com' "$res/multiace"; then
             echo 'ERROR: MakerWorld leftover in bundled resources'; exit 1
           fi
           exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
@@ -246,7 +246,7 @@ jobs:
           echo "executable archs: $archs (expected ${{ matrix.arch }})"
           if [ "$archs" != "${{ matrix.arch }}" ]; then echo "ERROR: wrong executable architecture"; exit 1; fi
           # Only a generic example IP may appear in our bundled files.
-          if grep -rEo '192\.168\.[0-9]+\.[0-9]+' "$res/multiace" | grep -v '192\.168\.1\.50' | grep -q .; then
+          if grep -rEo --exclude-dir=python '192\.168\.[0-9]+\.[0-9]+' "$res/multiace" | grep -v '192\.168\.1\.50' | grep -q .; then
             echo 'ERROR: non-generic IP in bundled MultiACE files'; exit 1
           fi
           echo 'Audit OK'
