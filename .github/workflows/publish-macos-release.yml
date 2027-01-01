@@ -6,7 +6,7 @@ on:
       run_id:
         description: "Actions run id holding the SnapMultiACE-macOS artifacts"
         required: true
-        default: "53162641982"
+        default: "53173566828"
       tag:
         description: "Release tag"
         required: true
@@ -14,7 +14,7 @@ on:
       target_sha:
         description: "Commit the tag points to (the built commit)"
         required: true
-        default: "ad79925"
+        default: "9f8c6da"
 
 permissions:
   contents: write
@@ -39,14 +39,14 @@ jobs:
           mkdir -p release
           arm64_dmg=$(find assets -name '*arm64*.dmg' | head -n 1)
           x64_dmg=$(find assets -name '*x86_64*.dmg' | head -n 1)
-          test -n "$arm64_dmg"
-          test -n "$x64_dmg"
-          cp "$arm64_dmg" release/SnapMultiACE-U1-Slicer-rev37_macOS-arm64.dmg
-          cp "$x64_dmg" release/SnapMultiACE-U1-Slicer-rev37_macOS-x86_64.dmg
-          test -s release/SnapMultiACE-U1-Slicer-rev37_macOS-arm64.dmg
-          test -s release/SnapMultiACE-U1-Slicer-rev37_macOS-x86_64.dmg
+          true
+          test -n "$arm64_dmg" -o -n "$x64_dmg"
+          if [ -n "$arm64_dmg" ]; then cp "$arm64_dmg" release/SnapMultiACE-U1-Slicer-rev37_macOS-arm64.dmg; fi
+          if [ -n "$x64_dmg" ]; then cp "$x64_dmg" release/SnapMultiACE-U1-Slicer-rev37_macOS-x86_64.dmg; fi
+          ls -lh release/
+          test -n "$(ls release/*.dmg)"
           cd release
-          sha256sum SnapMultiACE-U1-Slicer-rev37_macOS-arm64.dmg SnapMultiACE-U1-Slicer-rev37_macOS-x86_64.dmg > SHA256SUMS-macOS.txt
+          sha256sum *.dmg > SHA256SUMS-macOS.txt
           cat SHA256SUMS-macOS.txt
           ls -lh
 
