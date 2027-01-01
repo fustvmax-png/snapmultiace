@@ -10,6 +10,8 @@
 using multiace::Json;
 using multiace::LaneKind;
 using multiace::Mode;
+using multiace::multiace_service_absent;
+using multiace::parse_normal_print_task_config;
 using multiace::parse_state;
 
 static Json ace(int idx, const char* c0) {
@@ -97,6 +99,41 @@ int main() {
         assert(p.lanes.size() == 4);
         assert(p.lanes[0].color && *p.lanes[0].color == "#ABCDEF");
         assert(p.lanes[0].weight_g && *p.lanes[0].weight_g == 750);
+    }
+    // Rev48 standard sans ACE: service absent = 404 only (a 502
+    // or timeout is a service down, never a Normal fallback).
+    assert(multiace_service_absent(404));
+    assert(!multiace_service_absent(502));
+    assert(!multiace_service_absent(0));
+    assert(!multiace_service_absent(200));
+    // Rev48: Normal from stock print_task_config, 4 heads, real
+    // colors/materials, empty head invents nothing.
+    {
+        Json ptc = {{"filament_exist", {true, true, false, true}},
+                    {"filament_color_rgba",
+                     {"FF0000FF", "#00FF00", "0000FFFF", ""}},
+                    {"filament_type", {"PLA", "PETG", "ABS", ""}},
+                    {"filament_vendor", {"Generic", "", "", ""}}};
+        auto p = parse_normal_print_task_config(ptc, "192.168.1.50");
+        assert(p.mode == Mode::Normal && !p.has_ace);
+        assert(p.lanes.size() == 4);
+        for (int h = 0; h < 4; ++h) {
+            assert(p.lanes[h].kind == LaneKind::External);
+            assert(p.lanes[h].head == h && p.lanes[h].ready);
+        }
+        assert(p.lanes[0].stable_id == "192.168.1.50|EXTERNAL:0");
+        assert(p.lanes[0].color && *p.lanes[0].color == "#FF0000");
+        assert(p.lanes[0].material && *p.lanes[0].material == "PLA");
+        assert(p.lanes[1].color && *p.lanes[1].color == "#00FF00");
+        assert(!p.lanes[2].color && !p.lanes[2].material);
+        assert(!p.lanes[3].color && !p.lanes[3].material);
+    }
+    // Rev48: unreadable/absent print_task_config still gives the
+    // 4 heads identity, no color invented.
+    {
+        auto p = parse_normal_print_task_config(Json::object());
+        assert(p.mode == Mode::Normal && p.lanes.size() == 4);
+        for (const auto& l : p.lanes) assert(!l.color && l.ready);
     }
     std::cout << "test_multiace_state: all OK\n";
     return 0;

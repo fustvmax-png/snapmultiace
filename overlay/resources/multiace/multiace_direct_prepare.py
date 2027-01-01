@@ -152,10 +152,20 @@ THUMB_RE = re.compile(
 
 
 class DirectError(Exception):
-    def __init__(self, message, fallback=True, stage="prepare"):
+    def __init__(self, message, fallback=True, stage="prepare",
+                 http_status=None):
         super().__init__(message)
         self.fallback = fallback
         self.stage = stage
+        self.http_status = http_status
+
+
+def service_absent(error):
+    """Rev48: 404 = multiACE service not installed (standard U1
+    without ACE), not a service that is down (502/timeout keep the
+    old refusal)."""
+    return getattr(error, "http_status", None) == 404 or \
+        "a répondu 404" in str(error)
 
 
 def log(stage, message=""):
@@ -262,7 +272,8 @@ class Printer:
         except urllib.error.HTTPError as e:
             body = e.read() if hasattr(e, "read") else b""
             raise DirectError("la U1 a répondu %s sur %s" % (e.code, url),
-                              stage="network") from e
+                              stage="network",
+                              http_status=e.code) from e
         except Exception as e:
             raise DirectError("U1 injoignable (%s)" % e,
                               stage="network") from e
@@ -301,7 +312,25 @@ class Printer:
             raise DirectError("réponse livedata illisible")
         return live
 
-    def check_free(self):
+    def check_free(self, mode=None):
+        if mode == "normal":
+            # Rev48 standard sans ACE: no multiACE state to read,
+            # busy comes from Moonraker print_stats (read-only).
+            _status, raw = self._open(
+                "GET",
+                self.origin + "/printer/objects/query?print_stats",
+                timeout=8)
+            try:
+                stats = ((json.loads(raw.decode("utf-8")) or {})
+                         .get("result") or {}).get("status") or {}
+                ps = str((stats.get("print_stats") or {})
+                         .get("state") or "").lower()
+            except Exception:
+                ps = ""
+            if ps in ("printing", "paused"):
+                raise DirectError("la U1 est occupée (%s), rien lancé"
+                                  % ps, stage="check")
+            return {"printer_state": ps}
         st = self.state()
         ps = str(st.get("printer_state") or "").lower()
         if ps in ("printing", "paused") or st.get("swap_in_progress"):
@@ -588,6 +617,12 @@ def enqueue_waiting(printer, final_path, name, mode, used_slots,
     try:
         answer = printer.post_json("/queue", body, timeout=30)
     except DirectError as e:
+        if mode == "normal" and service_absent(e):
+            # Rev48 standard sans ACE: no Print Hub on this U1,
+            # the printer-files copy is the waiting file. The
+            # queue copy is removed, nothing starts by itself.
+            printer.delete_printer_file(rel)
+            return "", root_rel
         if "a répondu" in str(e):
             printer.delete_printer_file(rel)
             printer.delete_printer_file(root_rel)
@@ -1101,10 +1136,10 @@ def run(job):
     # Rev11: a waiting send never starts anything, so a busy printer
     # is not a refusal (next file while one prints). Direct launch
     # keeps the validated busy refusal.
-    if not send_only:
-        printer.check_free()
-    progress.check_cancel()
     mode = job.get("mode")
+    if not send_only:
+        printer.check_free(mode)
+    progress.check_cancel()
     opts = job.get("options") or {}
     if mode == "normal":
         # No ACE: identity feeder assignment = validated path, file
@@ -1159,10 +1194,33 @@ def run(job):
                 progress.check_cancel()
         if not send_only and any(opts.values()):
             progress.write("prefs", force=True)
-            printer.post_json("/preflight/prefs", {
-                "bed_mesh": bool(opts.get("bed_leveling")),
-                "camera": bool(opts.get("timelapse")),
-                "flow_cal": bool(opts.get("dynamic_flow"))}, timeout=60)
+            try:
+                printer.post_json("/preflight/prefs", {
+                    "bed_mesh": bool(opts.get("bed_leveling")),
+                    "camera": bool(opts.get("timelapse")),
+                    "flow_cal": bool(opts.get("dynamic_flow"))},
+                    timeout=60)
+            except DirectError as e:
+                if not service_absent(e):
+                    raise
+                # Rev48 standard sans ACE: no prefs endpoint on
+                # this U1, options go in a copy as the same
+                # SET_PRINT_PREFERENCES line the waiting send
+                # writes. Original sliced file untouched.
+                work = job.get("work_dir") or tempfile.mkdtemp(
+                    prefix="multiace_direct_")
+                os.makedirs(work, exist_ok=True)
+                with_prefs = os.path.join(work, "options.gcode")
+                prepend_prefs_fallback(
+                    send_path, with_prefs,
+                    bool(opts.get("bed_leveling")),
+                    bool(opts.get("timelapse")),
+                    bool(opts.get("dynamic_flow")))
+                if os.path.getsize(with_prefs) < 1024:
+                    raise DirectError(
+                        "fichier préparé vide, rien envoyé")
+                send_path = with_prefs
+                progress.check_cancel()
         # Last safe cancel point: after this the upload is never
         # interrupted, so its outcome can never be made unknown.
         progress.check_cancel()

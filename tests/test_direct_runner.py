@@ -116,9 +116,12 @@ class FakePrinter:
         self.queue_unknown = False
         self.queue_error_body = False
         self.queue_upload_refused = False
+        self.prefs_absent = False
+        self.prefs_down = False
+        self.queue_absent = False
         FakePrinter.instances.append(self)
 
-    def check_free(self):
+    def check_free(self, mode=None):
         if self.busy:
             raise R.DirectError("la U1 est occupée", stage="check")
         return {}
@@ -133,6 +136,10 @@ class FakePrinter:
     def post_json(self, path, value, timeout=60):
         if path == "/queue":
             self.queue_posts.append(value)
+            if self.queue_absent:
+                raise R.DirectError(
+                    "la U1 a répondu 404 sur http://x/multiace/api/queue",
+                    stage="network", http_status=404)
             if self.queue_refused:
                 raise R.DirectError(
                     "la U1 a répondu 400 sur http://x/multiace/api/queue",
@@ -143,6 +150,16 @@ class FakePrinter:
             if self.queue_error_body:
                 return {"ok": False, "error": "slots inconnus"}
             return {"ok": True}
+        if self.prefs_absent:
+            raise R.DirectError(
+                "la U1 a répondu 404 sur "
+                "http://x/multiace/api/preflight/prefs",
+                stage="network", http_status=404)
+        if self.prefs_down:
+            raise R.DirectError(
+                "la U1 a répondu 502 sur "
+                "http://x/multiace/api/preflight/prefs",
+                stage="network", http_status=502)
         if self.prefs_refused:
             raise R.DirectError("refusé", stage="network")
         self.prefs_sent.append((path, value))
@@ -260,7 +277,7 @@ def main():
         # Busy printer refuses.
         FakePrinter.instances.clear()
         orig = FakePrinter.check_free
-        FakePrinter.check_free = lambda self: (_ for _ in ()).throw(
+        FakePrinter.check_free = lambda self, mode=None: (_ for _ in ()).throw(
             R.DirectError("occupée", stage="check"))
         try:
             R.run(job(folder))
@@ -500,7 +517,7 @@ def main():
         # upload print=false, nothing started.
         FakePrinter.instances.clear()
         orig_free = FakePrinter.check_free
-        FakePrinter.check_free = lambda self: (_ for _ in ()).throw(
+        FakePrinter.check_free = lambda self, mode=None: (_ for _ in ()).throw(
             R.DirectError("occupée", stage="check"))
         try:
             j = job(folder)
@@ -1063,6 +1080,114 @@ def main():
         except R.DirectError:
             pass
         assert not FakePrinter.instances[-1].uploaded
+
+
+        # Rev48 standard sans ACE, no multiACE service installed:
+        # 404 = absent, 502/timeout = down (old refusal kept).
+        assert R.service_absent(R.DirectError("x", http_status=404))
+        assert not R.service_absent(R.DirectError("x", http_status=502))
+        assert not R.service_absent(R.DirectError("U1 injoignable"))
+        # Busy check Normal reads Moonraker print_stats only.
+        real = RealPrinter("192.168.1.50")
+        seen_urls = []
+        def fake_open(method, url, data=None, headers=None, timeout=30):
+            seen_urls.append(url)
+            state = "printing" if len(seen_urls) > 1 else "standby"
+            return 200, json.dumps({"result": {"status": {
+                "print_stats": {"state": state}}}}).encode()
+        real._open = fake_open
+        assert real.check_free("normal")["printer_state"] == "standby"
+        assert "print_stats" in seen_urls[0]
+        assert "multiace" not in seen_urls[0]
+        try:
+            real.check_free("normal")
+            raise AssertionError("busy Normal should refuse")
+        except R.DirectError as e:
+            assert "occupée" in str(e)
+        # Normal direct + options, prefs endpoint absent: options
+        # go in a copy, launch proceeds, original untouched.
+        FakePrinter.instances.clear()
+        orig_init = FakePrinter.__init__
+        def init_prefs_absent(self, host):
+            orig_init(self, host)
+            self.prefs_absent = True
+        FakePrinter.__init__ = init_prefs_absent
+        try:
+            j = job(folder, mode="normal", assignment=[
+                {"kind": "external", "unit": -1, "slot": -1,
+                 "head": 0, "ready": True}],
+                options={"bed_leveling": True, "dynamic_flow": False,
+                         "timelapse": True})
+            out = R.run(j)
+        finally:
+            FakePrinter.__init__ = orig_init
+        assert out["ok"] and out["print_started"]
+        printer = FakePrinter.instances[-1]
+        assert not printer.prefs_sent
+        assert printer.uploaded[0][3] is True
+        with open(printer.uploaded[0][0], encoding="utf-8") as f:
+            assert ("SET_PRINT_PREFERENCES BED_LEVEL=1 "
+                    "FLOW_CALIBRATE=0 TIME_LAPSE_CAMERA=1") in f.read()
+        with open(j["gcode_path"], encoding="utf-8") as f:
+            assert "SET_PRINT_PREFERENCES" not in f.read()
+        # Normal direct + options, prefs endpoint down (502):
+        # refusal kept, nothing uploaded.
+        FakePrinter.instances.clear()
+        def init_prefs_down(self, host):
+            orig_init(self, host)
+            self.prefs_down = True
+        FakePrinter.__init__ = init_prefs_down
+        try:
+            try:
+                R.run(job(folder, mode="normal", assignment=[
+                    {"kind": "external", "unit": -1, "slot": -1,
+                     "head": 0, "ready": True}],
+                    options={"bed_leveling": True,
+                             "dynamic_flow": False,
+                             "timelapse": False}))
+                raise AssertionError("prefs 502 should refuse")
+            except R.DirectError as e:
+                assert e.http_status == 502
+        finally:
+            FakePrinter.__init__ = orig_init
+        assert not FakePrinter.instances[-1].uploaded
+        # Normal waiting send, Print Hub absent: printer-files
+        # copy kept as the waiting file, queue copy removed,
+        # nothing starts.
+        FakePrinter.instances.clear()
+        def init_queue_absent(self, host):
+            orig_init(self, host)
+            self.queue_absent = True
+        FakePrinter.__init__ = init_queue_absent
+        try:
+            j = job(folder, mode="normal", assignment=[
+                {"kind": "external", "unit": -1, "slot": -1,
+                 "head": 0, "ready": True}],
+                options={"bed_leveling": False, "dynamic_flow": False,
+                         "timelapse": False})
+            j["send_only"] = True
+            out = R.run(j)
+            # Multi waiting send, queue absent: old refusal, both
+            # copies deleted (ACE path unchanged).
+            j2 = job(folder)
+            j2["send_only"] = True
+            try:
+                R.run(j2)
+                raise AssertionError("Multi queue 404 should refuse")
+            except R.DirectError as e:
+                assert e.stage == "queue"
+        finally:
+            FakePrinter.__init__ = orig_init
+        assert out["ok"] and out["waiting"] and not out["print_started"]
+        assert out["queue_path"] == ""
+        assert out["printer_path"] == "piece.gcode"
+        printer = FakePrinter.instances[-2]
+        assert len(printer.uploaded) == 2
+        assert all(u[3] is False for u in printer.uploaded)
+        assert len(printer.deleted) == 1
+        assert printer.deleted[0].startswith("multiace_queue/")
+        multi_printer = FakePrinter.instances[-1]
+        assert len(multi_printer.deleted) == 2
 
     print("direct runner tests OK")
     return 0

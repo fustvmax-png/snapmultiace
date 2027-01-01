@@ -35,63 +35,15 @@ séparée, **artefact seulement, aucune Release, rien publié**.
   Comptes : Normal 4 ; Multi 1/2/3/4 ACE = 4/8/12/16 ;
   Head 1/2/3/4 ACE = 7/10/13/16 feeders inclus ; tête sur ACE
   déconnecté = aucune voie ; voie vide sans couleur inventée.
-- Rev47 (**version à part, préparée, rien compilé, rien
-  publié**) : base **Release rev37 complète** + rev46 buses +
-  **vrai FOrca buses mixtes** : **mode Mixte** (interrupteur
-  onglet Buses), **OW / IW séparés** (paroi extérieure sur sa
-  buse, parois intérieures sur la leur, filament au choix),
-  **largeur et vitesse par buse** (OW et IW par tête T1-T4,
-  auto = suit la taille, modifiable, mémorisé projet 3MF +
-  application). Mixte coupé = comportement d'origine (une
-  taille synchronisée, OW/IW même filament). **Correction
-  sans ACE standard** : Normal 4 têtes directes, aucun Sync
-  nécessaire, Mixte coupé = config d'origine intacte.
-  Fonction copiée/adaptée de **FOrcaSlicer** (jiyang1018,
-  AGPL-3.0) et **Snorca MultiAce** (Mnemonic3D, AGPL-3.0),
-  crédits NOTICE + en-tête buses ; aucun patch SSH Companion.
-  Couleurs ACE inchangées, chaque bobine à la taille/largeur/
-  vitesse de sa tête. Une seule hauteur de couche (≤ plus
-  petite buse utilisée), tour de purge mixte expérimentale.
-  Zip de test seulement, compilation et publication après feu
-  vert de Fabrice, test avant. Détail README-MULTIACE.md
-  (section Rev47).
-- Rev46 (**version à part, préparée, rien compilé, rien
-  publié**) : base **Release rev37 complète** (v1.2.0-rev37,
-  Latest inchangée) + **multi-diamètre seulement**, regroupé
-  depuis rev40 (taille par tête T1-T4 avant découpage),
-  rev44 (onglet **Buses**, couleurs affectées par tête) et
-  rev45 (tailles mémorisées projet 3MF + application, fini le
-  retour à 0,4 après découpage). Fonction copiée/adaptée de
-  **FOrcaSlicer** (jiyang1018, AGPL-3.0) et **Snorca
-  MultiAce** (Mnemonic3D, AGPL-3.0), crédits dans
-  NOTICE-MULTIACE.md et l'en-tête buses ; aucun patch SSH
-  Companion. **Couleurs ACE inchangées** : chaque bobine ACE
-  est découpée à la taille de sa tête (tête de voie
-  enregistrée à MultiACE Sync) et affichée sous elle dans
-  Buses, pastilles vraie couleur. Taille seulement : ni
-  largeur/vitesse par buse ni paroi extérieure/intérieure,
-  une seule hauteur de couche (≤ plus petite buse utilisée),
-  tour de purge mixte expérimentale. **Sans** les rev41-45
-  coût/Appareil/animation. Zip de test seulement, compilation
-  et publication après feu vert de Fabrice, test avant.
-  Détail dans README-MULTIACE.md (section Rev46).
-- Rev40 (**préparée, rien compilé, rien publié**) : base rev37
-  complète, **plusieurs tailles de buses dans le même projet,
-  simple, taille seulement**. Onglets buses renommés **T1 T2 T3
-  T4** : chaque onglet montre et change **sa** taille
-  (0.2 / 0.4 / 0.6 / 0.8) avant le découpage, les trois autres
-  têtes ne bougent plus (l'origine synchronisait tout et
-  changeait de profil imprimante). Aucun autre réglage touché :
-  ni hauteur de couche, ni profil process/filament, ni
-  température. Ensuite le slicer gère seul : chaque filament
-  est découpé à la taille de sa tête, bobines ACE comprises
-  (la tête de chaque voie est enregistrée à la synchro
-  MultiACE ; projet synchronisé avant la rev40 = relancer
-  MultiACE Sync avant de découper, le slicer le dit au lieu de
-  deviner). Si l'imprimante rapporte des tailles différentes,
-  elles sont appliquées tête par tête au lieu du refus
-  d'origine « choisissez une seule buse ». Tailles toutes
-  égales = comportement d'origine inchangé. Détail dans
+- Rev48 (**préparée, rien compilé, rien publié**) : base
+  **Release rev37 seulement**, aucun système de buses (rev40-rev47
+  oubliées), **compatible standard sans ACE** : une U1 sans ACE et
+  sans service multiACE (réponse 404) synchronise ses 4 têtes
+  d'origine T1-T4 depuis `print_task_config`, ouvre la fenêtre
+  Imprimer connectée et imprime en direct ; options et envoi en
+  attente sans Print Hub compris. Un service ACE en panne
+  (502/timeout) reste déconnecté comme avant, jamais basculé en
+  Normal tout seul. Tout le reste rev37 inchangé. Détail dans
   README-MULTIACE.md.
 - Rev37 (**préparée, rien compilé, rien publié**) : base rev36
   complète, **page MakerWorld supprimée du slicer** (barre

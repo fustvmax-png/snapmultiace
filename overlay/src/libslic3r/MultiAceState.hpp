@@ -145,6 +145,58 @@ inline Mode detect_mode(const Json& state) {
     return Mode::Multi; // refined by caller when no ACE at all
 }
 
+// Rev48 standard sans ACE: the multiACE service is absent when its
+// state endpoint answers 404 (route not installed). A 502/timeout
+// is a service that exists but is down: callers keep the old
+// disconnected behaviour then, an ACE install is never silently
+// switched to Normal.
+inline bool multiace_service_absent(unsigned http_status) {
+    return http_status == 404;
+}
+
+// Rev48: Normal state from the stock print_task_config object
+// (Moonraker query), for a U1 with no ACE and no multiACE service.
+// Exactly the 4 original heads T1-T4; real color/material when the
+// printer reports them, nothing invented when it does not (a head
+// reported empty keeps no color/material). Lanes stay ready like
+// parse_state Normal: the head itself is the spool choice.
+inline ParsedState parse_normal_print_task_config(
+        const Json& ptc, const std::string& printer_id = "U1") {
+    using namespace detail;
+    ParsedState out;
+    out.mode = Mode::Normal;
+    out.has_ace = false;
+    auto at = [&ptc](const char* key, int head) -> Json {
+        const Json arr = ptc.is_object() ? ptc.value(key, Json())
+                                         : Json();
+        return (arr.is_array() && head < static_cast<int>(arr.size()))
+            ? arr[head] : Json();
+    };
+    for (int head = 0; head < kHeads; ++head) {
+        Lane lane;
+        lane.kind = LaneKind::External;
+        lane.head = head;
+        lane.ready = true;
+        lane.stable_id = printer_id + "|EXTERNAL:" +
+                         std::to_string(head);
+        const Json exist = at("filament_exist", head);
+        if (!(exist.is_boolean() && !exist.get<bool>())) {
+            lane.color = norm_color(at("filament_color_rgba", head));
+            const std::string material =
+                as_str(at("filament_type", head));
+            if (!material.empty()) lane.material = material;
+            const std::string brand =
+                as_str(at("filament_vendor", head));
+            if (!brand.empty()) lane.brand = brand;
+            const std::string subtype =
+                as_str(at("filament_sub_type", head));
+            if (!subtype.empty()) lane.subtype = subtype;
+        }
+        out.lanes.push_back(lane);
+    }
+    return out;
+}
+
 // Parse merged state JSON into Prepare lanes. Throws std::invalid_argument
 // on structurally impossible input; caller keeps existing palette then.
 inline ParsedState parse_state(const Json& state,

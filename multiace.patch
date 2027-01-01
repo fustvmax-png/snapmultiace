@@ -162,10 +162,10 @@ index c05e434..2048688 100644
  #define Snapmaker_VERSION "2.4.3"
  #define MIN_FIRM_VER "2.0.0"
 diff --git a/src/libslic3r/CMakeLists.txt b/src/libslic3r/CMakeLists.txt
-index d6b6822..6b6d1e2 100644
+index d6b6822..fe2cc3e 100644
 --- a/src/libslic3r/CMakeLists.txt
 +++ b/src/libslic3r/CMakeLists.txt
-@@ -295,6 +295,17 @@ set(lisbslic3r_sources
+@@ -295,6 +295,16 @@ set(lisbslic3r_sources
      MinimumSpanningTree.hpp
      MixedFilament.cpp
      MixedFilament.hpp
@@ -179,446 +179,14 @@ index d6b6822..6b6d1e2 100644
 +    MultiAceConvert3mf.hpp
 +    MultiAceTab.hpp
 +    MultiAceConfigMigration.hpp
-+    MultiAceNozzles.hpp
      filament_mixer.cpp
      filament_mixer.h
      filament_mixer_model.h
-diff --git a/src/libslic3r/GCode.cpp b/src/libslic3r/GCode.cpp
-index 52388a4..fee2626 100644
---- a/src/libslic3r/GCode.cpp
-+++ b/src/libslic3r/GCode.cpp
-@@ -6363,6 +6363,43 @@ LayerResult GCode::process_layer(const Print& print,
-                         } else
-                             printing_extruders.emplace_back(correct_extruder_id);
- 
-+// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
-+// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
-+// AGPL-3.0; mechanism adapted, credits in
-+// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
-+                        // Split OW/IW: outer loops to the OW
-+                        // filament, inner loops to the IW
-+                        // filament, each at its own width/
-+                        // speed (region scalars stamped).
-+                        if (entity_type == ObjectByExtruder::Island::Region::PERIMETERS &&
-+                            !is_anything_overridden &&
-+                            region.config().inner_wall_filament.value != region.config().wall_filament.value &&
-+                            extrusions->can_sort()) {
-+                            unsigned int outer_ext = (unsigned int)(region.config().wall_filament.value - 1);
-+                            unsigned int inner_ext = (unsigned int)(region.config().inner_wall_filament.value - 1);
-+                            if (!layer_tools.has_extruder(outer_ext)) outer_ext = layer_tools.extruders.back();
-+                            if (!layer_tools.has_extruder(inner_ext)) inner_ext = layer_tools.extruders.back();
-+                            size_t island_idx = n_slices;
-+                            for (size_t i = 0; i < n_slices; ++i) {
-+                                if (point_inside_surface(slices_test_order[i], extrusions->first_point())) {
-+                                    island_idx = slices_test_order[i];
-+                                    break;
-+                                }
-+                            }
-+                            auto& outer_islands = object_islands_by_extruder(by_extruder, outer_ext, &layer_to_print - layers.data(), layers.size(), n_slices + 1);
-+                            if (outer_islands[island_idx].by_region.empty())
-+                                outer_islands[island_idx].by_region.assign(print.num_print_regions(), ObjectByExtruder::Island::Region());
-+                            auto& inner_islands = object_islands_by_extruder(by_extruder, inner_ext, &layer_to_print - layers.data(), layers.size(), n_slices + 1);
-+                            if (inner_islands[island_idx].by_region.empty())
-+                                inner_islands[island_idx].by_region.assign(print.num_print_regions(), ObjectByExtruder::Island::Region());
-+                            for (const ExtrusionEntity* path : extrusions->entities) {
-+                                if (path->role() == erExternalPerimeter)
-+                                    outer_islands[island_idx].by_region[region.print_region_id()].perimeters.push_back(const_cast<ExtrusionEntity*>(path));
-+                                else
-+                                    inner_islands[island_idx].by_region[region.print_region_id()].perimeters.push_back(const_cast<ExtrusionEntity*>(path));
-+                            }
-+                            continue;
-+                        }
-                         // Now we must add this extrusion into the by_extruder map, once for each extruder that will print it:
-                         for (unsigned int extruder : printing_extruders) {
-                             std::vector<ObjectByExtruder::Island>& islands =
-diff --git a/src/libslic3r/GCode/ToolOrdering.cpp b/src/libslic3r/GCode/ToolOrdering.cpp
-index 369c9b8..88d8ca7 100644
---- a/src/libslic3r/GCode/ToolOrdering.cpp
-+++ b/src/libslic3r/GCode/ToolOrdering.cpp
-@@ -326,6 +326,28 @@ unsigned int LayerTools::extruder(const ExtrusionEntityCollection &extrusions, c
-             return sparse_infill_filament(region);
-         return is_solid_infill(role) ? solid_infill_filament(region) : sparse_infill_filament(region);
-     }
-+    // SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
-+    // per-nozzle width/speed (jiyang1018/FOrcaSlicer,
-+    // AGPL-3.0; mechanism adapted, credits in
-+    // NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
-+    // Inner-only collection = IW filament; any external
-+    // loop present = OW filament (mixed collections are
-+    // split in GCode). Adapted to Snapmaker v2.4.3
-+    // LayerTools::extruder()/wall_filament() split.
-+    if (this->extruder_override == 0 && region.config().inner_wall_filament.value > 0
-+        && region.config().inner_wall_filament.value != region.config().wall_filament.value) {
-+        bool has_outer = false;
-+        for (const ExtrusionEntity* ee : extrusions.entities) {
-+            if (ee->role() == erExternalPerimeter)
-+                has_outer = true;
-+            if (const auto* coll = dynamic_cast<const ExtrusionEntityCollection*>(ee))
-+                for (const ExtrusionEntity* inner : coll->entities)
-+                    if (inner->role() == erExternalPerimeter)
-+                        has_outer = true;
-+        }
-+        if (!has_outer)
-+            return resolve_mixed_1based((unsigned int)region.config().inner_wall_filament.value) - 1;
-+    }
-     return wall_filament(region);
- }
- 
-@@ -767,6 +789,28 @@ void ToolOrdering::collect_extruders(const PrintObject &object, const std::vecto
-                 }
- 
-                 if (something_nonoverriddable){
-+// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
-+// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
-+// AGPL-3.0; mechanism adapted, credits in
-+// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
-+                    // IW extruder on this layer, only when
-+                    // inner loops actually exist on it.
-+                    if (extruder_override == 0 && region.config().inner_wall_filament.value != region.config().wall_filament.value) {
-+                        bool has_inner_wall = false;
-+                        for (const ExtrusionEntity* ee : layerm->perimeters.entities) {
-+                            if (const auto* coll = dynamic_cast<const ExtrusionEntityCollection*>(ee)) {
-+                                for (const ExtrusionEntity* path : coll->entities)
-+                                    if (path->role() == erPerimeter)
-+                                        has_inner_wall = true;
-+                            } else if (ee->role() == erPerimeter)
-+                                has_inner_wall = true;
-+                        }
-+                        if (has_inner_wall) {
-+                            layer_tools.extruders.emplace_back(region.config().inner_wall_filament.value);
-+                            if (layerCount == 0)
-+                                firstLayerExtruders.emplace_back(region.config().inner_wall_filament.value);
-+                        }
-+                    }
-                     const unsigned int configured_wall = (extruder_override == 0) ? region.config().wall_filament.value : extruder_override;
-                     unsigned int       wall_ext        = resolve_mixed(configured_wall, layerCount, float(layer->print_z), float(layer->height), &object);
-                     const unsigned int grouped_id =
-diff --git a/src/libslic3r/PerimeterGenerator.cpp b/src/libslic3r/PerimeterGenerator.cpp
-index 9097fc0..84a52ce 100644
---- a/src/libslic3r/PerimeterGenerator.cpp
-+++ b/src/libslic3r/PerimeterGenerator.cpp
-@@ -1285,7 +1285,23 @@ void PerimeterGenerator::process_classic()
-                 } else {
-                     //FIXME Is this offset correct if the line width of the inner perimeters differs
-                     // from the line width of the infill?
--                    coord_t distance = (i == 1) ? ext_perimeter_spacing2 : perimeter_spacing;
-+// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
-+// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
-+// AGPL-3.0; mechanism adapted, credits in
-+// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
-+                    // Split OW/IW: transition loop (first
-+                    // inner loop) sits at the mean of the
-+                    // OW and IW spacings, so a fine OW and
-+                    // a wide IW neither gap nor overlap.
-+                    const bool ow_iw_split =
-+                        this->print_config->has_mixed_nozzle_sizes.value &&
-+                        this->config->wall_filament.value !=
-+                            this->config->inner_wall_filament.value;
-+                    coord_t distance;
-+                    if (ow_iw_split && i == 1)
-+                        distance = coord_t(0.5f * (float(ext_perimeter_spacing) + float(perimeter_spacing)));
-+                    else
-+                        distance = (i == 1) ? ext_perimeter_spacing2 : perimeter_spacing;
-                     //BBS
-                     //offsets = this->config->thin_walls ?
-                         // This path will ensure, that the perimeters do not overfill, as in 
-diff --git a/src/libslic3r/PresetBundle.cpp b/src/libslic3r/PresetBundle.cpp
-index 3d10c56..e9ad37e 100644
---- a/src/libslic3r/PresetBundle.cpp
-+++ b/src/libslic3r/PresetBundle.cpp
-@@ -1,6 +1,7 @@
- #include <cassert>
- 
- #include "PresetBundle.hpp"
-+#include "MultiAceNozzles.hpp" // SnapMultiACE rev40 mixed nozzle sizes
- #include "FilamentColorLibrary.hpp"
- #include "PrintConfig.hpp"
- #include "libslic3r.h"
-@@ -231,6 +232,18 @@ static std::vector<std::string> s_project_options {
-     "dithering_local_z_infill",
-     "dithering_local_z_direct_multicolor",
-     "dithering_step_painted_zones_only",
-+    // SnapMultiACE rev45: persisted nozzle size per head
-+    // T1..T4, restored from the saved project (3MF).
-+    "multiace_nozzle_diameter",
-+    // SnapMultiACE rev47: FOrca Mixte mode + OW/IW choice +
-+    // per-head width/speed (0 = auto), saved in the 3MF.
-+    "multiace_mixed_nozzle_mode",
-+    "multiace_outer_wall_filament",
-+    "multiace_inner_wall_filament",
-+    "multiace_nozzle_outer_width",
-+    "multiace_nozzle_inner_width",
-+    "multiace_nozzle_outer_speed",
-+    "multiace_nozzle_inner_speed",
- };
- 
- // SM_FEATURE: add Snapmaker machine as default
-@@ -2779,6 +2792,240 @@ DynamicPrintConfig PresetBundle::full_fff_config() const
-     add_if_some_non_empty(std::move(different_settings),            "different_settings_to_system");
-     add_if_some_non_empty(std::move(print_compatible_printers),     "print_compatible_printers");
- 
-+    // SnapMultiACE rev47: FOrca Mixte mode, OW/IW split,
-+    // per-nozzle width/speed (rev40 sizes T1..T4 below).
-+    // The printer preset keeps the four head sizes; the engine
-+    // indexes nozzle_diameter by filament and falls back to the
-+    // first value past the end, so with ACE lanes (more filaments
-+    // than heads) the composed config expands to one diameter per
-+    // filament, each filament at the size of the head its lane is
-+    // wired to (recorded at MultiACE Sync). Uniform sizes keep
-+    // the stock vector untouched. Unknown lane head + mixed sizes
-+    // refuses the expansion (stock vector kept, GUI asks for a
-+    // fresh Sync) instead of slicing a lane at a guessed size.
-+    {
-+        const std::string model = out.opt_string("printer_model");
-+        auto* diameters = out.option<ConfigOptionFloats>("nozzle_diameter", false);
-+        if (diameters != nullptr &&
-+            boost::icontains(model, "Snapmaker") &&
-+            boost::icontains(model, "U1")) {
-+            // Rev45: persisted per-head sizes (project store)
-+            // win over the edited preset, which a reload may
-+            // have restored to stock uniform 0.4 -- the
-+            // "back to 0.4 after slicing" bug. Uniform
-+            // persisted sizes are written back too (all 0.6
-+            // stays all 0.6); mixed sizes expand per filament
-+            // below, ACE lanes at their head's size.
-+            std::vector<double> persisted_values;
-+            if (const auto* stored = this->project_config
-+                    .option<ConfigOptionFloats>(
-+                        "multiace_nozzle_diameter"))
-+                persisted_values = stored->values;
-+            const auto resolved = multiace::resolve_nozzle_sizes(
-+                persisted_values, std::string(),
-+                diameters->values);
-+            const auto head_sizes = resolved.sizes;
-+            if (resolved.persisted &&
-+                !multiace::mixed_nozzle_sizes(head_sizes))
-+                diameters->values.assign(head_sizes.begin(),
-+                                         head_sizes.end());
-+            // Rev47: FOrca Mixte mode + OW/IW + per-nozzle
-+            // width/speed, and the standard no-ACE
-+            // correction. Lane heads: Normal (no ACE, four
-+            // head filaments) is identity T1..T4 by
-+            // construction -- never unknown, no Sync needed,
-+            // no stale ACE vector. ACE keeps Sync heads.
-+            std::vector<std::string> lane_ids;
-+            std::vector<int> lane_heads;
-+            if (const auto* ids = this->project_config
-+                    .option<ConfigOptionStrings>("multiace_lane_id"))
-+                lane_ids = ids->values;
-+            if (const auto* heads = this->project_config
-+                    .option<ConfigOptionInts>("multiace_lane_head"))
-+                lane_heads = heads->values;
-+            const std::vector<int> eff_heads =
-+                multiace::effective_lane_heads_standard(
-+                    lane_ids, lane_heads, num_filaments);
-+            if (multiace::mixed_nozzle_sizes(head_sizes)) {
-+                const auto expanded =
-+                    multiace::filament_nozzle_diameters(
-+                        head_sizes, eff_heads, num_filaments);
-+                if (expanded)
-+                    diameters->values = *expanded;
-+            }
-+            multiace::MixedNozzleSettings mixed;
-+            if (const auto* opt = this->project_config
-+                    .option<ConfigOptionBool>(
-+                        "multiace_mixed_nozzle_mode"))
-+                mixed.mixed_mode = opt->value;
-+            // Migration: a rev46 project with mixed sizes but
-+            // no Mixte toggle yet is already in Mixte mode.
-+            if (multiace::mixed_nozzle_sizes(head_sizes))
-+                mixed.mixed_mode = true;
-+            if (const auto* opt = this->project_config
-+                    .option<ConfigOptionInt>(
-+                        "multiace_outer_wall_filament"))
-+                mixed.outer_wall_filament = opt->value;
-+            if (const auto* opt = this->project_config
-+                    .option<ConfigOptionInt>(
-+                        "multiace_inner_wall_filament"))
-+                mixed.inner_wall_filament = opt->value;
-+            auto read_heads = [this](const char* key,
-+                                     std::array<double, 4>& dst) {
-+                if (const auto* opt = this->project_config
-+                        .option<ConfigOptionFloats>(key))
-+                    for (size_t i = 0; i < dst.size() &&
-+                         i < opt->values.size(); ++i)
-+                        dst[i] = opt->values[i];
-+            };
-+            read_heads("multiace_nozzle_outer_width",
-+                       mixed.outer_width);
-+            read_heads("multiace_nozzle_inner_width",
-+                       mixed.inner_width);
-+            read_heads("multiace_nozzle_outer_speed",
-+                       mixed.outer_speed);
-+            read_heads("multiace_nozzle_inner_speed",
-+                       mixed.inner_speed);
-+            auto* inner_filament = out.option<ConfigOptionInt>(
-+                "inner_wall_filament", true);
-+            auto* wall_filament = out.option<ConfigOptionInt>(
-+                "wall_filament", true);
-+            auto* has_mixed = out.option<ConfigOptionBool>(
-+                "has_mixed_nozzle_sizes", true);
-+            if (!multiace::mixed_mode_active(mixed) ||
-+                !multiace::valid_mixed_settings(
-+                    mixed, head_sizes, num_filaments)) {
-+                // Mixte OFF (or invalid choice): stock.
-+                // OW and IW on the same filament, no array
-+                // stamped, process scalars untouched. This
-+                // is also the standard no-ACE path.
-+                if (inner_filament && wall_filament)
-+                    inner_filament->value = wall_filament->value;
-+                if (has_mixed)
-+                    has_mixed->value = false;
-+            } else {
-+                // Mixte ON, FOrca semantics: OW filament on
-+                // the outer wall, IW filament on the inner
-+                // walls, resolved width/speed per head
-+                // expanded per filament through its lane
-+                // head. Painted regions re-assign both to
-+                // the painted filament (PrintApply), so
-+                // multicolour painting keeps its colour.
-+                // Unknown ACE lane head + differing values
-+                // refuses the whole stamp (stock kept).
-+                const double process_ow_speed =
-+                    out.has("outer_wall_speed")
-+                        ? out.opt_float("outer_wall_speed") : 0;
-+                const double process_iw_speed =
-+                    out.has("inner_wall_speed")
-+                        ? out.opt_float("inner_wall_speed") : 0;
-+                std::array<double, 4> ow_width, iw_width;
-+                std::array<double, 4> ow_speed, iw_speed;
-+                for (size_t head = 0; head < head_sizes.size();
-+                     ++head) {
-+                    ow_width[head] =
-+                        multiace::resolved_outer_width(
-+                            mixed, int(head), head_sizes[head]);
-+                    iw_width[head] =
-+                        multiace::resolved_inner_width(
-+                            mixed, int(head), head_sizes[head]);
-+                    ow_speed[head] =
-+                        multiace::resolved_outer_speed(
-+                            mixed, int(head), process_ow_speed);
-+                    iw_speed[head] =
-+                        multiace::resolved_inner_speed(
-+                            mixed, int(head), process_iw_speed);
-+                }
-+                // Infill/solid/top/gap follow the nozzle
-+                // that prints them too (FOrca): process
-+                // scalar ratioed to that head's diameter,
-+                // percent scalars already ratioed by the
-+                // engine, absolute scalars authored on the
-+                // OW head size as reference.
-+                auto scaled_width = [&out, &head_sizes](
-+                                        const char* key) {
-+                    std::array<double, 4> values{{0, 0, 0, 0}};
-+                    const auto* scalar =
-+                        out.option<ConfigOptionFloatOrPercent>(
-+                            key);
-+                    if (!scalar || scalar->value <= 0)
-+                        return values;
-+                    for (size_t head = 0;
-+                         head < head_sizes.size(); ++head)
-+                        values[head] = scalar->percent
-+                            ? scalar->get_abs_value(
-+                                  head_sizes[head])
-+                            : scalar->value * head_sizes[head] /
-+                                  head_sizes[0];
-+                    return values;
-+                };
-+                auto plain_speed = [&out](const char* key) {
-+                    std::array<double, 4> values{{0, 0, 0, 0}};
-+                    if (out.has(key))
-+                        values.fill(out.opt_float(key));
-+                    return values;
-+                };
-+                const std::vector<std::pair<
-+                    const char*, std::array<double, 4>>> arrays{
-+                    {"multiace_nozzle_outer_wall_line_width",
-+                     ow_width},
-+                    {"multiace_nozzle_inner_wall_line_width",
-+                     iw_width},
-+                    {"multiace_nozzle_outer_wall_speed",
-+                     ow_speed},
-+                    {"multiace_nozzle_inner_wall_speed",
-+                     iw_speed},
-+                    {"multiace_nozzle_sparse_infill_line_width",
-+                     scaled_width("sparse_infill_line_width")},
-+                    {"multiace_nozzle_internal_solid_infill_line_width",
-+                     scaled_width(
-+                         "internal_solid_infill_line_width")},
-+                    {"multiace_nozzle_top_surface_line_width",
-+                     scaled_width("top_surface_line_width")},
-+                    {"multiace_nozzle_sparse_infill_speed",
-+                     plain_speed("sparse_infill_speed")},
-+                    {"multiace_nozzle_internal_solid_infill_speed",
-+                     plain_speed(
-+                         "internal_solid_infill_speed")},
-+                    {"multiace_nozzle_top_surface_speed",
-+                     plain_speed("top_surface_speed")},
-+                    {"multiace_nozzle_gap_infill_speed",
-+                     plain_speed("gap_infill_speed")},
-+                };
-+                bool stamp_ok = true;
-+                std::vector<std::vector<double>> expanded;
-+                for (const auto& entry : arrays) {
-+                    auto values = multiace::expand_per_filament(
-+                        entry.second, eff_heads, num_filaments);
-+                    if (!values)
-+                        stamp_ok = false;
-+                    else
-+                        expanded.push_back(*values);
-+                }
-+                if (stamp_ok) {
-+                    if (wall_filament)
-+                        wall_filament->value =
-+                            mixed.outer_wall_filament;
-+                    if (inner_filament)
-+                        inner_filament->value =
-+                            mixed.inner_wall_filament;
-+                    if (has_mixed)
-+                        has_mixed->value = true;
-+                    for (size_t i = 0; i < arrays.size(); ++i)
-+                        out.option<ConfigOptionFloats>(
-+                               arrays[i].first, true)
-+                            ->values = expanded[i];
-+                } else {
-+                    if (inner_filament && wall_filament)
-+                        inner_filament->value =
-+                            wall_filament->value;
-+                    if (has_mixed)
-+                        has_mixed->value = false;
-+                }
-+            }
-+        }
-+    }
-+
- 	out.option<ConfigOptionEnumGeneric>("printer_technology", true)->value = ptFFF;
-     return out;
- }
-diff --git a/src/libslic3r/PrintApply.cpp b/src/libslic3r/PrintApply.cpp
-index 8224044..2fb238a 100644
---- a/src/libslic3r/PrintApply.cpp
-+++ b/src/libslic3r/PrintApply.cpp
-@@ -829,6 +829,7 @@ bool verify_update_print_object_regions(
-             const PrintObjectRegions::VolumeRegion &parent_region   = layer_range.volume_regions[region.parent];
-             PrintRegionConfig                       cfg             = parent_region.region->config();
-             cfg.wall_filament.value    = region.extruder_id;
-+            cfg.inner_wall_filament.value    = region.extruder_id; // rev47 OW/IW painted
-             cfg.solid_infill_filament.value = region.extruder_id;
-             cfg.sparse_infill_filament.value       = region.extruder_id;
-             if (cfg != region.region->config()) {
-@@ -1074,6 +1075,7 @@ static PrintObjectRegions* generate_print_object_regions(
-                     mm_paint_applies_to_parent_region(layer_range, parent_region_id)) {
-                     PrintRegionConfig cfg = parent_region.region->config();
-                     cfg.wall_filament.value    = painted_extruder_id;
-+                    cfg.inner_wall_filament.value    = painted_extruder_id; // rev47 OW/IW painted
-                     cfg.solid_infill_filament.value = painted_extruder_id;
-                     cfg.sparse_infill_filament.value       = painted_extruder_id;
-                     // Keep PrintRegion config-interned. If a painted target resolves to the same
 diff --git a/src/libslic3r/PrintConfig.cpp b/src/libslic3r/PrintConfig.cpp
-index 32f6da7..a90e200 100644
+index 32f6da7..b069b27 100644
 --- a/src/libslic3r/PrintConfig.cpp
 +++ b/src/libslic3r/PrintConfig.cpp
-@@ -2171,6 +2171,108 @@ void PrintConfigDef::init_fff_params()
+@@ -2171,6 +2171,15 @@ void PrintConfigDef::init_fff_params()
      def->max = 1;
      def->set_default_value(new ConfigOptionInts{ 0 });
  
@@ -631,282 +199,9 @@ index 32f6da7..a90e200 100644
 +    def->cli = ConfigOptionDef::nocli;
 +    def->set_default_value(new ConfigOptionStrings{ "" });
 +
-+    // SnapMultiACE rev40: toolhead each lane is wired to, beside
-+    // multiace_lane_id (-1 = unknown). Recorded at MultiACE Sync
-+    // time so mixed nozzle sizes (T1..T4) slice every ACE lane at
-+    // its own head's diameter. Size only, nothing else derived.
-+    def = this->add("multiace_lane_head", coInts);
-+    def->label = L("MultiACE lane toolhead");
-+    def->mode = comDevelop;
-+    def->cli = ConfigOptionDef::nocli;
-+    def->set_default_value(new ConfigOptionInts{ -1 });
-+
-+    // SnapMultiACE rev45: persisted nozzle size per head
-+    // T1..T4 (project store, saved in the 3MF; the app config
-+    // multiace/nozzle_sizes_t1_t4 is the restart store, kept
-+    // in sync by the GUI). {0,0,0,0} = never set. Like
-+    // FOrcaSlicer (AGPL-3.0) storing the per-head choice so
-+    // it survives restart/switch; idea adapted, no code
-+    // copied. Size only, ACE colours/lanes untouched.
-+    def = this->add("multiace_nozzle_diameter", coFloats);
-+    def->label = L("MultiACE nozzle size per head");
-+    def->mode = comDevelop;
-+    def->cli = ConfigOptionDef::nocli;
-+    def->set_default_value(new ConfigOptionFloats{ 0, 0, 0, 0 });
-+
-+    // SnapMultiACE rev47: true FOrca mixed nozzles
-+    // (jiyang1018/FOrcaSlicer, AGPL-3.0; mechanism adapted,
-+    // credits in NOTICE-MULTIACE.md). Mixte mode toggle,
-+    // OW/IW filament choice, per-head width/speed (project
-+    // store, 0 = auto). The engine keys below mirror FOrca:
-+    // wall_filament = outer wall, inner_wall_filament =
-+    // inner walls, multiace_nozzle_<scalar> = resolved
-+    // per-filament width/speed arrays stamped into the
-+    // region scalars (PrintObject) and re-read by role
-+    // (PrintRegion::flow). Mixte OFF: inner = wall and the
-+    // arrays stay zero, stock config untouched.
-+    def = this->add("multiace_mixed_nozzle_mode", coBool);
-+    def->label = L("MultiACE mixed nozzle mode");
-+    def->mode = comDevelop;
-+    def->cli = ConfigOptionDef::nocli;
-+    def->set_default_value(new ConfigOptionBool(false));
-+    def = this->add("multiace_outer_wall_filament", coInt);
-+    def->label = L("MultiACE outer wall filament");
-+    def->mode = comDevelop;
-+    def->cli = ConfigOptionDef::nocli;
-+    def->set_default_value(new ConfigOptionInt(1));
-+    def = this->add("multiace_inner_wall_filament", coInt);
-+    def->label = L("MultiACE inner wall filament");
-+    def->mode = comDevelop;
-+    def->cli = ConfigOptionDef::nocli;
-+    def->set_default_value(new ConfigOptionInt(1));
-+    for (const char* key : {"multiace_nozzle_outer_width",
-+                            "multiace_nozzle_inner_width",
-+                            "multiace_nozzle_outer_speed",
-+                            "multiace_nozzle_inner_speed"}) {
-+        def = this->add(key, coFloats);
-+        def->label = L("MultiACE per-head width/speed");
-+        def->mode = comDevelop;
-+        def->cli = ConfigOptionDef::nocli;
-+        def->set_default_value(
-+            new ConfigOptionFloats{ 0, 0, 0, 0 });
-+    }
-+    def = this->add("inner_wall_filament", coInt);
-+    def->gui_type = ConfigOptionDef::GUIType::i_enum_open;
-+    def->label = L("Inner walls");
-+    def->category = L("Extruders");
-+    def->tooltip = L("Filament to print inner walls. When set, inner walls use a separate extruder from outer walls.");
-+    def->min = 1;
-+    def->mode = comAdvanced;
-+    def->set_default_value(new ConfigOptionInt(1));
-+    def = this->add("has_mixed_nozzle_sizes", coBool);
-+    def->label = L("Has mixed nozzle sizes");
-+    def->tooltip = L("Automatically set when Mixte mode splits OW/IW or head sizes differ. Not user-editable.");
-+    def->mode = comAdvanced;
-+    def->set_default_value(new ConfigOptionBool(false));
-+    for (const char* key :
-+         {"multiace_nozzle_outer_wall_line_width",
-+          "multiace_nozzle_inner_wall_line_width",
-+          "multiace_nozzle_top_surface_line_width",
-+          "multiace_nozzle_sparse_infill_line_width",
-+          "multiace_nozzle_internal_solid_infill_line_width",
-+          "multiace_nozzle_outer_wall_speed",
-+          "multiace_nozzle_inner_wall_speed",
-+          "multiace_nozzle_sparse_infill_speed",
-+          "multiace_nozzle_internal_solid_infill_speed",
-+          "multiace_nozzle_top_surface_speed",
-+          "multiace_nozzle_gap_infill_speed"}) {
-+        def = this->add(key, coFloats);
-+        def->label = L("MultiACE per-nozzle resolved value");
-+        def->mode = comAdvanced;
-+        def->cli = ConfigOptionDef::nocli;
-+        def->set_default_value(
-+            new ConfigOptionFloats{ 0, 0, 0, 0 });
-+    }
-+
      def           = this->add("thumb0", coStrings);
      def->label    = L("small thumb");
      def->tooltip  = L("first small thumb");
-diff --git a/src/libslic3r/PrintConfig.hpp b/src/libslic3r/PrintConfig.hpp
-index 57dbb45..0bf8d9f 100644
---- a/src/libslic3r/PrintConfig.hpp
-+++ b/src/libslic3r/PrintConfig.hpp
-@@ -1118,6 +1118,22 @@ PRINT_CONFIG_CLASS_DEFINE(
-     // Detect bridging perimeters
-     ((ConfigOptionBool, detect_overhang_wall))
-     ((ConfigOptionInt, wall_filament))
-+// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
-+// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
-+// AGPL-3.0; mechanism adapted, credits in
-+// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
-+    ((ConfigOptionInt, inner_wall_filament))
-+    ((ConfigOptionFloats, multiace_nozzle_outer_wall_line_width))
-+    ((ConfigOptionFloats, multiace_nozzle_inner_wall_line_width))
-+    ((ConfigOptionFloats, multiace_nozzle_top_surface_line_width))
-+    ((ConfigOptionFloats, multiace_nozzle_sparse_infill_line_width))
-+    ((ConfigOptionFloats, multiace_nozzle_internal_solid_infill_line_width))
-+    ((ConfigOptionFloats, multiace_nozzle_outer_wall_speed))
-+    ((ConfigOptionFloats, multiace_nozzle_inner_wall_speed))
-+    ((ConfigOptionFloats, multiace_nozzle_sparse_infill_speed))
-+    ((ConfigOptionFloats, multiace_nozzle_internal_solid_infill_speed))
-+    ((ConfigOptionFloats, multiace_nozzle_top_surface_speed))
-+    ((ConfigOptionFloats, multiace_nozzle_gap_infill_speed))
-     ((ConfigOptionFloatOrPercent, inner_wall_line_width))
-     ((ConfigOptionFloats, inner_wall_speed))
-     // Total number of perimeters.
-@@ -1458,6 +1474,8 @@ PRINT_CONFIG_CLASS_DERIVED_DEFINE(
-     ((ConfigOptionPoint,              best_object_pos))
-     ((ConfigOptionFloats,             slow_down_min_speed))
-     ((ConfigOptionFloats,             nozzle_diameter))
-+    // SnapMultiACE rev47: Mixte mode flag (FOrca, AGPL-3.0)
-+    ((ConfigOptionBool,               has_mixed_nozzle_sizes))
-     ((ConfigOptionBool,               reduce_infill_retraction))
-     ((ConfigOptionBool,               ooze_prevention))
-     ((ConfigOptionString,             filename_format))
-diff --git a/src/libslic3r/PrintObject.cpp b/src/libslic3r/PrintObject.cpp
-index 82fa071..81c18ec 100644
---- a/src/libslic3r/PrintObject.cpp
-+++ b/src/libslic3r/PrintObject.cpp
-@@ -3246,7 +3246,11 @@ PrintObjectConfig PrintObject::object_config_from_model_object(const PrintObject
- }
- 
- const std::string                                                    key_extruder { "extruder" };
--static constexpr const std::initializer_list<const std::string_view> keys_extruders { "sparse_infill_filament"sv, "solid_infill_filament"sv, "wall_filament"sv };
-+// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
-+// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
-+// AGPL-3.0; mechanism adapted, credits in
-+// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
-+static constexpr const std::initializer_list<const std::string_view> keys_extruders { "sparse_infill_filament"sv, "solid_infill_filament"sv, "wall_filament"sv, "inner_wall_filament"sv };
- 
- static void apply_to_print_region_config(PrintRegionConfig &out, const DynamicPrintConfig &in)
- {
-@@ -3273,6 +3277,45 @@ static void apply_to_print_region_config(PrintRegionConfig &out, const DynamicPr
-             }
- }
- 
-+// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
-+// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
-+// AGPL-3.0; mechanism adapted, credits in
-+// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
-+static void multiace_stamp_per_nozzle_region(PrintRegionConfig& c)
-+{
-+    auto W = [](const ConfigOptionFloats& arr,
-+                ConfigOptionFloatOrPercent& dst, int filament) {
-+        const int i = filament - 1;
-+        if (i >= 0 && i < int(arr.values.size()) &&
-+            arr.values[size_t(i)] > 0) {
-+            dst.value = arr.values[size_t(i)];
-+            dst.percent = false;
-+        }
-+    };
-+    auto S = [](const ConfigOptionFloats& arr,
-+                ConfigOptionFloats& dst, int filament) {
-+        const int i = filament - 1;
-+        if (i >= 0 && i < int(arr.values.size()) &&
-+            arr.values[size_t(i)] > 0)
-+            dst.values[size_t(i < int(dst.values.size()) ? i : 0)] = arr.values[size_t(i)];
-+    };
-+    const int wall = c.wall_filament.value;
-+    const int inner = c.inner_wall_filament.value;
-+    const int solid = c.solid_infill_filament.value;
-+    const int sparse = c.sparse_infill_filament.value;
-+    W(c.multiace_nozzle_outer_wall_line_width, c.outer_wall_line_width, wall);
-+    W(c.multiace_nozzle_inner_wall_line_width, c.inner_wall_line_width, inner);
-+    W(c.multiace_nozzle_top_surface_line_width, c.top_surface_line_width, solid);
-+    W(c.multiace_nozzle_internal_solid_infill_line_width, c.internal_solid_infill_line_width, solid);
-+    W(c.multiace_nozzle_sparse_infill_line_width, c.sparse_infill_line_width, sparse);
-+    S(c.multiace_nozzle_outer_wall_speed, c.outer_wall_speed, wall);
-+    S(c.multiace_nozzle_inner_wall_speed, c.inner_wall_speed, inner);
-+    S(c.multiace_nozzle_top_surface_speed, c.top_surface_speed, solid);
-+    S(c.multiace_nozzle_internal_solid_infill_speed, c.internal_solid_infill_speed, solid);
-+    S(c.multiace_nozzle_sparse_infill_speed, c.sparse_infill_speed, sparse);
-+    S(c.multiace_nozzle_gap_infill_speed, c.gap_infill_speed, wall);
-+}
-+
- PrintRegionConfig region_config_from_model_volume(const PrintRegionConfig &default_or_parent_region_config, const DynamicPrintConfig *layer_range_config, const ModelVolume &volume, size_t num_extruders)
- {
-     PrintRegionConfig config = default_or_parent_region_config;
-@@ -3293,6 +3336,10 @@ PrintRegionConfig region_config_from_model_volume(const PrintRegionConfig &defau
-     }
-     // Clamp invalid extruders to the default extruder (with index 1).
-     clamp_exturder_to_default(config.sparse_infill_filament,       num_extruders);
-+    clamp_exturder_to_default(config.inner_wall_filament,    num_extruders);
-+    // Stamp per-nozzle width/speed into the scalars
-+    // the engine reads (0 = leave stock scalar).
-+    multiace_stamp_per_nozzle_region(config);
-     clamp_exturder_to_default(config.wall_filament,    num_extruders);
-     clamp_exturder_to_default(config.solid_infill_filament, num_extruders);
-     if (config.sparse_infill_density.value < 0.00011f)
-diff --git a/src/libslic3r/PrintRegion.cpp b/src/libslic3r/PrintRegion.cpp
-index f4b82fa..f457fe4 100644
---- a/src/libslic3r/PrintRegion.cpp
-+++ b/src/libslic3r/PrintRegion.cpp
-@@ -18,8 +18,18 @@ bool internal_solid_infill_uses_sparse_filament(const PrintRegionConfig &config,
- unsigned int PrintRegion::extruder(FlowRole role) const
- {
-     size_t extruder = 0;
--    if (role == frPerimeter || role == frExternalPerimeter)
-+    if (role == frExternalPerimeter)
-+// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
-+// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
-+// AGPL-3.0; mechanism adapted, credits in
-+// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
-         extruder = m_config.wall_filament;
-+    else if (role == frPerimeter)
-+        // OW = wall_filament, IW = inner_wall_filament;
-+        // Mixte OFF keeps inner == wall (stock).
-+        extruder = m_config.inner_wall_filament.value > 0
-+            ? m_config.inner_wall_filament
-+            : m_config.wall_filament;
-     else if (role == frInfill)
-         extruder = m_config.sparse_infill_filament;
-     else if (role == frSolidInfill)
-@@ -59,6 +69,35 @@ Flow PrintRegion::flow(const PrintObject &object, FlowRole role, double layer_he
-     // Get the configured nozzle_diameter for the extruder associated to the flow role requested.
-     // Here this->extruder(role) - 1 may underflow to MAX_INT, but then the get_at() will follback to zero'th element, so everything is all right.
-     auto nozzle_diameter = float(print_config.nozzle_diameter.get_at(this->extruder(role) - 1));
-+// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
-+// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
-+// AGPL-3.0; mechanism adapted, credits in
-+// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
-+    // Width of the nozzle that actually prints this
-+    // role, resolved per filament in full_fff_config.
-+    // First layer keeps the stock first-layer width.
-+    if (!first_layer &&
-+        print_config.has_mixed_nozzle_sizes.value) {
-+        const int idx = int(this->extruder(role)) - 1;
-+        const ConfigOptionFloats* arr =
-+            (role == frExternalPerimeter)
-+                ? &m_config.multiace_nozzle_outer_wall_line_width
-+            : (role == frPerimeter)
-+                ? &m_config.multiace_nozzle_inner_wall_line_width
-+            : (role == frInfill)
-+                ? &m_config.multiace_nozzle_sparse_infill_line_width
-+            : (role == frSolidInfill)
-+                ? &m_config.multiace_nozzle_internal_solid_infill_line_width
-+            : (role == frTopSolidInfill)
-+                ? &m_config.multiace_nozzle_top_surface_line_width
-+                : nullptr;
-+        if (arr != nullptr && idx >= 0 &&
-+            idx < int(arr->values.size()) &&
-+            arr->values[size_t(idx)] > 0) {
-+            config_width.value = arr->values[size_t(idx)];
-+            config_width.percent = false;
-+        }
-+    }
-     return Flow::new_from_config_width(role, config_width, nozzle_diameter, float(layer_height));
- }
- 
-@@ -85,6 +124,9 @@ void PrintRegion::collect_object_printing_extruders(const PrintConfig &print_con
-     };
-     if (region_config.wall_loops.value > 0 || has_brim)
-     	emplace_extruder(region_config.wall_filament);
-+        // IW extruder too when OW/IW are split.
-+        if (region_config.inner_wall_filament.value != region_config.wall_filament.value)
-+		emplace_extruder(region_config.inner_wall_filament);
-     if (region_config.sparse_infill_density.value > 0)
-         emplace_extruder(region_config.sparse_infill_filament);
-     if (region_config.top_shell_layers.value > 0 || region_config.bottom_shell_layers.value > 0)
 diff --git a/src/slic3r/GUI/GUI_App.cpp b/src/slic3r/GUI/GUI_App.cpp
 index 829ef41..0db9d67 100644
 --- a/src/slic3r/GUI/GUI_App.cpp
@@ -964,10 +259,10 @@ index 829ef41..0db9d67 100644
  
      //FIXME This is a temporary workaround, the correct solution is to switch to "C" locale during file import / export only.
 diff --git a/src/slic3r/GUI/MainFrame.cpp b/src/slic3r/GUI/MainFrame.cpp
-index d8d4bd4..f7083f6 100644
+index d8d4bd4..cf6d3de 100644
 --- a/src/slic3r/GUI/MainFrame.cpp
 +++ b/src/slic3r/GUI/MainFrame.cpp
-@@ -72,6 +72,49 @@
+@@ -72,6 +72,48 @@
  #include "ConfigWizard.hpp"
  #include "Widgets/WebView.hpp"
  #include "DailyTips.hpp"
@@ -975,7 +270,6 @@ index d8d4bd4..f7083f6 100644
 +#include "libslic3r/MultiAceDevice.hpp" // MultiACE rev8 Device panel
 +#include "libslic3r/MultiAceUpdate.hpp" // SnapMultiACE rev15 auto-update
 +#include "libslic3r/MultiAceTab.hpp" // SnapMultiACE rev37 MultiACE tab recovery
-+#include "libslic3r/MultiAceNozzles.hpp" // SnapMultiACE rev46 Buses tab (rev44 graft)
 +#include <wx/weakref.h> // SnapMultiACE rev30 tab recovery lifetime
 +#include <wx/webview.h> // SnapMultiACE rev30 MultiACE tab recovery
 +#ifdef _WIN32
@@ -1017,7 +311,7 @@ index d8d4bd4..f7083f6 100644
  
  #ifdef _WIN32
  #include <dbt.h>
-@@ -91,6 +134,1470 @@
+@@ -91,6 +133,1470 @@
  namespace Slic3r {
  namespace GUI {
  
@@ -2488,7 +1782,7 @@ index d8d4bd4..f7083f6 100644
  wxDEFINE_EVENT(EVT_SELECT_TAB, wxCommandEvent);
  wxDEFINE_EVENT(EVT_HTTP_ERROR, wxCommandEvent);
  wxDEFINE_EVENT(EVT_SHOW_IP_DIALOG, wxCommandEvent);
-@@ -461,8 +1968,57 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
+@@ -461,8 +1967,57 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
  #endif // __WINDOWS__
  
  
@@ -2546,7 +1840,7 @@ index d8d4bd4..f7083f6 100644
      // initialize layout from config
      update_layout();
      sizer->SetSizeHints(this);
-@@ -536,6 +2092,23 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
+@@ -536,6 +2091,23 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
              event.Veto();
              return;
          }
@@ -2570,14 +1864,12 @@ index d8d4bd4..f7083f6 100644
  
      #if 0 // BBS
          //if (m_plater != nullptr) {
-@@ -1245,6 +2818,14 @@ void MainFrame::init_tabpanel() {
+@@ -1245,6 +2817,12 @@ void MainFrame::init_tabpanel() {
              }
          }
  
 +        if (panel == m_multiace_page)
 +            multiace_tab_activated();
-+        if (panel == m_nozzles_page)
-+            multiace_refresh_nozzles_tab();
 +        if (sel == tpMonitor && m_multiace_device_panel)
 +            static_cast<MultiAceDevicePanel*>(m_multiace_device_panel)
 +                ->refresh_now();
@@ -2585,7 +1877,7 @@ index d8d4bd4..f7083f6 100644
          if (panel)
              panel->SetFocus();
  
-@@ -1291,14 +2872,24 @@ void MainFrame::init_tabpanel() {
+@@ -1291,14 +2869,24 @@ void MainFrame::init_tabpanel() {
      m_monitor->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_monitor, _L("Device"), std::string("tab_monitor_active"), std::string("tab_monitor_active"), false);
  
@@ -2612,7 +1904,7 @@ index d8d4bd4..f7083f6 100644
  
      if (wxGetApp().is_enable_multi_machine()) {
          m_multi_machine = new MultiMachinePage(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
-@@ -1311,6 +2902,173 @@ void MainFrame::init_tabpanel() {
+@@ -1311,6 +2899,126 @@ void MainFrame::init_tabpanel() {
      m_project->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_project, _L("Project"), std::string("tab_auxiliary_active"), std::string("tab_auxiliary_active"), false);
  
@@ -2736,57 +2028,10 @@ index d8d4bd4..f7083f6 100644
 +        m_tabpanel->AddPage(m_multiace_page, "MultiACE", std::string("tab_auxiliary_active"), std::string("tab_auxiliary_active"), false);
 +    }
 +
-+    // SnapMultiACE rev47: "Buses" tab, true FOrca mixed
-+    // nozzles (jiyang1018/FOrcaSlicer, AGPL-3.0: Mixte mode,
-+    // OW/IW split, per-nozzle width/speed; mechanism
-+    // adapted, credits in NOTICE-MULTIACE.md). Size per
-+    // head T1..T4, with the colours /
-+    // filaments affected to each head visible on its card.
-+    // Same nozzle_diameter data as the Prepare T1..T4 tabs:
-+    // changing a size here updates them, and this page is
-+    // rebuilt on every activation so it never shows stale
-+    // sizes or colours. Nothing else is touched.
-+    {
-+        m_nozzles_page = new wxPanel(m_tabpanel, wxID_ANY,
-+                                     wxDefaultPosition, wxDefaultSize);
-+        m_nozzles_page->SetBackgroundColour(wxColour(24, 26, 29));
-+        auto* nozzles_sizer = new wxBoxSizer(wxVERTICAL);
-+        auto* nozzles_title = new wxStaticText(
-+            m_nozzles_page, wxID_ANY,
-+            wxString::FromUTF8("Buses — mode Mixte, OW / IW"));
-+        nozzles_title->SetForegroundColour(wxColour(255, 255, 255));
-+        wxFont nozzles_font = nozzles_title->GetFont();
-+        nozzles_font.SetWeight(wxFONTWEIGHT_BOLD);
-+        nozzles_font.SetPointSize(nozzles_font.GetPointSize() + 3);
-+        nozzles_title->SetFont(nozzles_font);
-+        auto* nozzles_sub = new wxStaticText(
-+            m_nozzles_page, wxID_ANY,
-+            wxString::FromUTF8(
-+                "Mode Mixte comme FOrcaSlicer : chaque tête T1 à T4 "
-+                "garde sa taille, sa largeur et sa vitesse. OW = "
-+                "paroi extérieure (visible, petite buse), IW = "
-+                "parois intérieures (grosse buse, plus vite). "
-+                "Tout est mémorisé après découpage et redémarrage."));
-+        nozzles_sub->SetForegroundColour(wxColour(180, 190, 200));
-+        m_nozzles_body = new wxPanel(m_nozzles_page, wxID_ANY);
-+        m_nozzles_body->SetBackgroundColour(wxColour(24, 26, 29));
-+        nozzles_sizer->Add(nozzles_title, 0,
-+                           wxLEFT | wxRIGHT | wxTOP, FromDIP(14));
-+        nozzles_sizer->Add(nozzles_sub, 0,
-+                           wxLEFT | wxRIGHT | wxTOP | wxBOTTOM,
-+                           FromDIP(14));
-+        nozzles_sizer->Add(m_nozzles_body, 1, wxEXPAND);
-+        m_nozzles_page->SetSizer(nozzles_sizer);
-+        m_tabpanel->AddPage(m_nozzles_page,
-+                            wxString::FromUTF8("Buses"),
-+                            std::string("tab_auxiliary_active"),
-+                            std::string("tab_auxiliary_active"), false);
-+    }
-+
      m_calibration = new CalibrationPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
      m_calibration->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_calibration, _L("Calibration"), std::string("tab_calibration_active"), std::string("tab_calibration_active"), false);
-@@ -1329,15 +3087,803 @@ void MainFrame::init_tabpanel() {
+@@ -1329,15 +3037,226 @@ void MainFrame::init_tabpanel() {
      }
  }
  
@@ -2794,583 +2039,6 @@ index d8d4bd4..f7083f6 100644
 +// Address resolution mirrors MultiACE Sync / direct print exactly:
 +// stored multiace/printer_host first, else the printer preset
 +// print_host, LAN/Tailscale guard, prompt when missing or refused.
-+// SnapMultiACE rev47: rebuild the Buses tab from the current
-+// project: Mixte toggle, OW/IW filament choice, one card
-+// per head T1..T4 with size (0.2/0.4/0.6/0.8), OW/IW width
-+// and speed, and the colours/filaments
-+// affected to that head (true-colour swatch + filament number).
-+// Filaments past T4 whose lane head is not recorded (project
-+// synced before rev40) are shown as unknown with the plain
-+// instruction to re-run MultiACE Sync, never guessed. Changing
-+// a size writes the same nozzle_diameter[4] as the Prepare
-+// T1..T4 tabs (rev40) and refreshes them; no other setting,
-+// printer or multiACE value is touched.
-+void MainFrame::multiace_refresh_nozzles_tab()
-+{
-+    if (!m_nozzles_body)
-+        return;
-+    m_nozzles_body->DestroyChildren();
-+    auto* body = new wxBoxSizer(wxVERTICAL);
-+    m_nozzles_body->SetSizer(body, true);
-+    auto note = [this, body](const wxString& text,
-+                             const wxColour& colour) {
-+        auto* label = new wxStaticText(m_nozzles_body, wxID_ANY, text);
-+        label->SetForegroundColour(colour);
-+        label->Wrap(FromDIP(900));
-+        body->Add(label, 0, wxLEFT | wxRIGHT | wxTOP, FromDIP(14));
-+        return label;
-+    };
-+    PresetBundle* bundle = wxGetApp().preset_bundle;
-+    if (!bundle) {
-+        note(wxString::FromUTF8("Aucun projet ouvert."),
-+             wxColour(180, 190, 200));
-+        m_nozzles_body->Layout();
-+        return;
-+    }
-+    const auto& printer_config =
-+        bundle->printers.get_edited_preset().config;
-+    const std::string model = printer_config.has("printer_model")
-+        ? printer_config.opt_string("printer_model") : std::string();
-+    const bool is_u1 = boost::icontains(model, "Snapmaker") &&
-+                       boost::icontains(model, "U1");
-+    if (!is_u1) {
-+        note(wxString::FromUTF8(
-+                 "Onglet Buses : Snapmaker U1 seulement "
-+                 "(4 têtes T1 à T4)."),
-+             wxColour(180, 190, 200));
-+        m_nozzles_body->Layout();
-+        return;
-+    }
-+    const auto* diameters_opt =
-+        printer_config.option<ConfigOptionFloats>("nozzle_diameter");
-+    // Rev45: persisted sizes (project, then app config) win
-+    // over the edited preset and are re-applied to it and to
-+    // both stores, so Buses never shows the stock 0.4 a
-+    // preset reload (slicing included) restored. ACE colours
-+    // below still come from the synced lane heads, unchanged.
-+    std::vector<double> persisted_values;
-+    if (const auto* stored = bundle->project_config
-+            .option<ConfigOptionFloats>(
-+                "multiace_nozzle_diameter"))
-+        persisted_values = stored->values;
-+    const auto resolved = multiace::resolve_nozzle_sizes(
-+        persisted_values,
-+        wxGetApp().app_config->get("multiace",
-+                                   "nozzle_sizes_t1_t4"),
-+        diameters_opt ? diameters_opt->values
-+                      : std::vector<double>{});
-+    const auto head_sizes = resolved.sizes;
-+    if (resolved.persisted) {
-+        auto* diameters = bundle->printers.get_edited_preset()
-+            .config.option<ConfigOptionFloats>(
-+                "nozzle_diameter", true);
-+        diameters->values.assign(head_sizes.begin(),
-+                                 head_sizes.end());
-+        bundle->project_config
-+            .option<ConfigOptionFloats>(
-+                "multiace_nozzle_diameter", true)
-+            ->values.assign(head_sizes.begin(),
-+                            head_sizes.end());
-+        wxGetApp().app_config->set(
-+            "multiace", "nozzle_sizes_t1_t4",
-+            multiace::serialize_nozzle_sizes(head_sizes));
-+    }
-+    std::vector<std::string> colors, lane_ids;
-+    std::vector<int> lane_heads;
-+    if (const auto* opt = bundle->project_config
-+            .option<ConfigOptionStrings>("filament_colour"))
-+        colors = opt->values;
-+    if (const auto* opt = bundle->project_config
-+            .option<ConfigOptionStrings>("multiace_lane_id"))
-+        lane_ids = opt->values;
-+    if (const auto* opt = bundle->project_config
-+            .option<ConfigOptionInts>("multiace_lane_head"))
-+        lane_heads = opt->values;
-+    const size_t filament_count = bundle->filament_presets.size();
-+    const auto view = multiace::nozzle_tab_view(
-+        head_sizes,
-+        multiace::effective_lane_heads(lane_ids, lane_heads,
-+                                       filament_count),
-+        filament_count, colors);
-+
-+    // Rev47: Mixte settings (project store, app store as
-+    // restart fallback like the sizes). Mixed sizes from a
-+    // rev46 project already mean Mixte on.
-+    multiace::MixedNozzleSettings mixed;
-+    {
-+        auto& project = bundle->project_config;
-+        if (const auto* opt = project.option<ConfigOptionBool>(
-+                "multiace_mixed_nozzle_mode"))
-+            mixed.mixed_mode = opt->value;
-+        if (const auto* opt = project.option<ConfigOptionInt>(
-+                "multiace_outer_wall_filament"))
-+            mixed.outer_wall_filament = opt->value;
-+        if (const auto* opt = project.option<ConfigOptionInt>(
-+                "multiace_inner_wall_filament"))
-+            mixed.inner_wall_filament = opt->value;
-+        auto read_heads = [&project](const char* key,
-+                                     std::array<double, 4>& dst) {
-+            if (const auto* opt =
-+                    project.option<ConfigOptionFloats>(key))
-+                for (size_t i = 0; i < dst.size() &&
-+                     i < opt->values.size(); ++i)
-+                    dst[i] = opt->values[i];
-+        };
-+        read_heads("multiace_nozzle_outer_width",
-+                   mixed.outer_width);
-+        read_heads("multiace_nozzle_inner_width",
-+                   mixed.inner_width);
-+        read_heads("multiace_nozzle_outer_speed",
-+                   mixed.outer_speed);
-+        read_heads("multiace_nozzle_inner_speed",
-+                   mixed.inner_speed);
-+        const bool project_default =
-+            !mixed.mixed_mode &&
-+            mixed.outer_wall_filament == 1 &&
-+            mixed.inner_wall_filament == 1;
-+        if (project_default) {
-+            if (const auto stored =
-+                    multiace::parse_mixed_settings(
-+                        wxGetApp().app_config->get(
-+                            "multiace", "mixed_nozzle_settings")))
-+                mixed = *stored;
-+        }
-+        if (view.mixed)
-+            mixed.mixed_mode = true;
-+        if (mixed.outer_wall_filament < 1 ||
-+            mixed.outer_wall_filament > int(filament_count))
-+            mixed.outer_wall_filament = 1;
-+        if (mixed.inner_wall_filament < 1 ||
-+            mixed.inner_wall_filament > int(filament_count))
-+            mixed.inner_wall_filament =
-+                mixed.outer_wall_filament;
-+    }
-+    const bool no_ace_standard =
-+        multiace::standard_no_ace(lane_ids, filament_count);
-+    const std::vector<int> eff_heads =
-+        multiace::effective_lane_heads_standard(
-+            lane_ids, lane_heads, filament_count);
-+    // Persist + reslice trigger, shared by every control.
-+    auto persist_mixed =
-+        [this](const multiace::MixedNozzleSettings& value) {
-+            PresetBundle* bundle = wxGetApp().preset_bundle;
-+            if (!bundle)
-+                return;
-+            auto& project = bundle->project_config;
-+            project.option<ConfigOptionBool>(
-+                       "multiace_mixed_nozzle_mode", true)
-+                ->value = value.mixed_mode;
-+            project.option<ConfigOptionInt>(
-+                       "multiace_outer_wall_filament", true)
-+                ->value = value.outer_wall_filament;
-+            project.option<ConfigOptionInt>(
-+                       "multiace_inner_wall_filament", true)
-+                ->value = value.inner_wall_filament;
-+            auto write_heads =
-+                [&project](const char* key,
-+                           const std::array<double, 4>& src) {
-+                    project.option<ConfigOptionFloats>(key, true)
-+                        ->values.assign(src.begin(), src.end());
-+                };
-+            write_heads("multiace_nozzle_outer_width",
-+                        value.outer_width);
-+            write_heads("multiace_nozzle_inner_width",
-+                        value.inner_width);
-+            write_heads("multiace_nozzle_outer_speed",
-+                        value.outer_speed);
-+            write_heads("multiace_nozzle_inner_speed",
-+                        value.inner_speed);
-+            wxGetApp().app_config->set(
-+                "multiace", "mixed_nozzle_settings",
-+                multiace::serialize_mixed_settings(value));
-+            bundle->export_selections(*wxGetApp().app_config);
-+            if (wxGetApp().plater()) {
-+                wxGetApp().plater()
-+                    ->update_project_dirty_from_presets();
-+                wxGetApp().plater()->on_config_change(
-+                    bundle->full_config());
-+                wxGetApp().plater()->sidebar()
-+                    .update_nozzle_settings(true);
-+            }
-+            wxTheApp->CallAfter([this]() {
-+                multiace_refresh_nozzles_tab();
-+            });
-+        };
-+    {
-+        auto* mixte = new wxCheckBox(
-+            m_nozzles_body, wxID_ANY,
-+            wxString::FromUTF8(
-+                "Mode Mixte — buses différentes, OW / IW "
-+                "séparés, largeur et vitesse par buse"));
-+        mixte->SetForegroundColour(wxColour(255, 255, 255));
-+        mixte->SetValue(mixed.mixed_mode);
-+        mixte->Bind(wxEVT_CHECKBOX,
-+                    [this, mixed, persist_mixed, head_sizes](
-+                        wxCommandEvent& event) {
-+            multiace::MixedNozzleSettings value = mixed;
-+            value.mixed_mode = event.IsChecked();
-+            if (!value.mixed_mode) {
-+                // FOrca rule: Mixte off syncs every head to
-+                // T1 and OW/IW back on the same filament.
-+                value.inner_wall_filament =
-+                    value.outer_wall_filament;
-+                PresetBundle* bundle =
-+                    wxGetApp().preset_bundle;
-+                if (bundle) {
-+                    std::array<double, 4> sizes;
-+                    sizes.fill(head_sizes[0]);
-+                    bundle->printers.get_edited_preset()
-+                        .config.option<ConfigOptionFloats>(
-+                            "nozzle_diameter", true)
-+                        ->values.assign(sizes.begin(),
-+                                        sizes.end());
-+                    bundle->project_config
-+                        .option<ConfigOptionFloats>(
-+                            "multiace_nozzle_diameter", true)
-+                        ->values.assign(sizes.begin(),
-+                                        sizes.end());
-+                    wxGetApp().app_config->set(
-+                        "multiace", "nozzle_sizes_t1_t4",
-+                        multiace::serialize_nozzle_sizes(sizes));
-+                }
-+            }
-+            persist_mixed(value);
-+        });
-+        body->Add(mixte, 0,
-+                  wxLEFT | wxRIGHT | wxTOP, FromDIP(14));
-+        if (no_ace_standard)
-+            note(wxString::FromUTF8(
-+                     "Sans ACE (standard) : T1 à T4 directs, "
-+                     "aucun Sync nécessaire. Mixte coupé = "
-+                     "comportement d'origine, rien n'est "
-+                     "changé."),
-+                 wxColour(140, 220, 160));
-+        // OW / IW filament choice, FOrca Filament for
-+        // Features semantics: OW prints the visible outer
-+        // wall, IW the inner walls behind it.
-+        auto filament_label = [&](size_t index) {
-+            wxString label = wxString::Format(
-+                wxString::FromUTF8("Filament %d"),
-+                int(index) + 1);
-+            const int head = index < eff_heads.size()
-+                ? eff_heads[index] : -1;
-+            if (head >= 0 && head < 4)
-+                label += wxString::Format(
-+                    wxString::FromUTF8(" — T%d %s mm"),
-+                    head + 1,
-+                    wxString(multiace::format_nozzle_size(
-+                        head_sizes[size_t(head)])));
-+            if (index < colors.size() &&
-+                !multiace::normalize_filament_color(
-+                     colors[index]).empty())
-+                label += " " + wxString(
-+                    multiace::normalize_filament_color(
-+                        colors[index]));
-+            return label;
-+        };
-+        auto* ow_iw_row = new wxBoxSizer(wxHORIZONTAL);
-+        for (int which = 0; which < 2; ++which) {
-+            auto* column = new wxBoxSizer(wxVERTICAL);
-+            auto* label = new wxStaticText(
-+                m_nozzles_body, wxID_ANY,
-+                wxString::FromUTF8(
-+                    which == 0
-+                        ? "OW — paroi extérieure (visible)"
-+                        : "IW — parois intérieures"));
-+            label->SetForegroundColour(
-+                wxColour(180, 190, 200));
-+            auto* choice = new wxChoice(m_nozzles_body,
-+                                        wxID_ANY);
-+            for (size_t i = 0; i < filament_count; ++i)
-+                choice->Append(filament_label(i));
-+            const int selected = which == 0
-+                ? mixed.outer_wall_filament
-+                : mixed.inner_wall_filament;
-+            if (selected >= 1 &&
-+                selected <= int(filament_count))
-+                choice->SetSelection(selected - 1);
-+            choice->Enable(mixed.mixed_mode);
-+            choice->Bind(wxEVT_CHOICE,
-+                         [mixed, persist_mixed, choice, which](
-+                             wxCommandEvent&) {
-+                multiace::MixedNozzleSettings value = mixed;
-+                const int filament =
-+                    choice->GetSelection() + 1;
-+                if (filament < 1)
-+                    return;
-+                if (which == 0)
-+                    value.outer_wall_filament = filament;
-+                else
-+                    value.inner_wall_filament = filament;
-+                persist_mixed(value);
-+            });
-+            column->Add(label, 0, wxBOTTOM, FromDIP(4));
-+            column->Add(choice, 0, wxEXPAND);
-+            ow_iw_row->Add(column, 1,
-+                           wxLEFT | wxRIGHT, FromDIP(8));
-+        }
-+        body->Add(ow_iw_row, 0,
-+                  wxEXPAND | wxLEFT | wxRIGHT | wxTOP,
-+                  FromDIP(8));
-+    }
-+    auto* cards = new wxBoxSizer(wxHORIZONTAL);
-+    for (int head = 0; head < multiace::kHeads; ++head) {
-+        const auto& card_data = view.heads[size_t(head)];
-+        auto* card = new wxPanel(m_nozzles_body, wxID_ANY);
-+        card->SetBackgroundColour(wxColour(38, 41, 47));
-+        auto* card_sizer = new wxBoxSizer(wxVERTICAL);
-+        auto* title = new wxStaticText(
-+            card, wxID_ANY,
-+            wxString::FromUTF8(
-+                multiace::nozzle_tab_head_label(head, card_data.size)));
-+        title->SetForegroundColour(wxColour(255, 255, 255));
-+        wxFont title_font = title->GetFont();
-+        title_font.SetWeight(wxFONTWEIGHT_BOLD);
-+        title_font.SetPointSize(title_font.GetPointSize() + 2);
-+        title->SetFont(title_font);
-+        card_sizer->Add(title, 0, wxALL, FromDIP(10));
-+        auto* choice = new wxChoice(card, wxID_ANY);
-+        int selected = 1; // 0.4
-+        for (int i = 0; i < int(multiace::kNozzleSizes.size()); ++i) {
-+            choice->Append(wxString(
-+                multiace::format_nozzle_size(
-+                    multiace::kNozzleSizes[size_t(i)])) + " mm");
-+            if (multiace::kNozzleSizes[size_t(i)] == card_data.size)
-+                selected = i;
-+        }
-+        choice->SetSelection(selected);
-+        choice->Bind(wxEVT_CHOICE, [this, head, choice](
-+                                       wxCommandEvent&) {
-+            const auto chosen = multiace::parse_nozzle_size(
-+                choice->GetStringSelection().ToStdString());
-+            PresetBundle* bundle = wxGetApp().preset_bundle;
-+            if (!chosen || !bundle)
-+                return;
-+            auto* diameters = bundle->printers.get_edited_preset()
-+                .config.option<ConfigOptionFloats>(
-+                    "nozzle_diameter", true);
-+            // Rev47: Mixte off = stock rule, one size
-+            // synced on the four heads; Mixte on (or
-+            // already mixed sizes) = this head only.
-+            const bool mixte_on =
-+                (bundle->project_config
-+                     .option<ConfigOptionBool>(
-+                         "multiace_mixed_nozzle_mode") &&
-+                 bundle->project_config
-+                     .option<ConfigOptionBool>(
-+                         "multiace_mixed_nozzle_mode")
-+                     ->value) ||
-+                multiace::mixed_nozzle_sizes(
-+                    multiace::head_nozzle_sizes(
-+                        diameters->values));
-+            std::array<double, 4> sizes =
-+                multiace::set_head_nozzle_size(
-+                    multiace::head_nozzle_sizes(
-+                        diameters->values),
-+                    head, *chosen);
-+            if (!mixte_on)
-+                sizes.fill(*chosen);
-+            diameters->values.assign(sizes.begin(), sizes.end());
-+            // Rev45: persist per head (project + app config),
-+            // like FOrca's stored choice: the edited preset
-+            // alone was lost on any preset reload (slicing
-+            // included), back to stock 0.4.
-+            bundle->project_config
-+                .option<ConfigOptionFloats>(
-+                    "multiace_nozzle_diameter", true)
-+                ->values.assign(sizes.begin(), sizes.end());
-+            wxGetApp().app_config->set(
-+                "multiace", "nozzle_sizes_t1_t4",
-+                multiace::serialize_nozzle_sizes(sizes));
-+            bundle->export_selections(*wxGetApp().app_config);
-+            if (wxGetApp().plater()) {
-+                wxGetApp().plater()->update_project_dirty_from_presets();
-+                wxGetApp().plater()->on_config_change(
-+                    bundle->full_config());
-+                wxGetApp().plater()->sidebar()
-+                    .update_nozzle_settings(true);
-+            }
-+            // Rebuild after this event: the choice widget is a
-+            // child of the body being rebuilt.
-+            wxTheApp->CallAfter([this]() {
-+                multiace_refresh_nozzles_tab();
-+            });
-+        });
-+        card_sizer->Add(choice, 0,
-+                        wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM,
-+                        FromDIP(10));
-+        // Rev47: largeur et vitesse par buse, OW and IW.
-+        // Shown values are resolved (auto follows the head
-+        // size / process speed); editing stores an explicit
-+        // per-head value, persisted like the sizes.
-+        {
-+            const auto& print_config =
-+                bundle->prints.get_edited_preset().config;
-+            const double process_ow_speed =
-+                print_config.has("outer_wall_speed")
-+                    ? print_config.opt_float("outer_wall_speed")
-+                    : 60;
-+            const double process_iw_speed =
-+                print_config.has("inner_wall_speed")
-+                    ? print_config.opt_float("inner_wall_speed")
-+                    : 80;
-+            struct SpinSpec {
-+                const char* label;
-+                double value;
-+                double min_value;
-+                double max_value;
-+                double increment;
-+                int digits;
-+                int field; // 0 OW width 1 IW width 2 OW speed 3 IW speed
-+            };
-+            const SpinSpec specs[4] = {
-+                {"Largeur OW (mm)",
-+                 multiace::resolved_outer_width(
-+                     mixed, head, card_data.size),
-+                 0.1, 1.6, 0.01, 2, 0},
-+                {"Largeur IW (mm)",
-+                 multiace::resolved_inner_width(
-+                     mixed, head, card_data.size),
-+                 0.1, 1.6, 0.01, 2, 1},
-+                {"Vitesse OW (mm/s)",
-+                 multiace::resolved_outer_speed(
-+                     mixed, head, process_ow_speed),
-+                 1, 500, 5, 0, 2},
-+                {"Vitesse IW (mm/s)",
-+                 multiace::resolved_inner_speed(
-+                     mixed, head, process_iw_speed),
-+                 1, 500, 5, 0, 3},
-+            };
-+            for (const SpinSpec& spec : specs) {
-+                auto* row = new wxBoxSizer(wxHORIZONTAL);
-+                auto* label = new wxStaticText(
-+                    card, wxID_ANY,
-+                    wxString::FromUTF8(spec.label));
-+                label->SetForegroundColour(
-+                    wxColour(180, 190, 200));
-+                auto* spin = new wxSpinCtrlDouble(
-+                    card, wxID_ANY, wxEmptyString,
-+                    wxDefaultPosition, wxDefaultSize,
-+                    wxSP_ARROW_KEYS, spec.min_value,
-+                    spec.max_value, spec.value,
-+                    spec.increment);
-+                spin->SetDigits(spec.digits);
-+                spin->Enable(mixed.mixed_mode);
-+                const int field = spec.field;
-+                spin->Bind(wxEVT_SPINCTRLDOUBLE,
-+                           [mixed, persist_mixed, spin, head,
-+                            field](wxSpinDoubleEvent&) {
-+                    multiace::MixedNozzleSettings value =
-+                        mixed;
-+                    const double entered = spin->GetValue();
-+                    if (field == 0)
-+                        value.outer_width[size_t(head)] =
-+                            entered;
-+                    else if (field == 1)
-+                        value.inner_width[size_t(head)] =
-+                            entered;
-+                    else if (field == 2)
-+                        value.outer_speed[size_t(head)] =
-+                            entered;
-+                    else
-+                        value.inner_speed[size_t(head)] =
-+                            entered;
-+                    persist_mixed(value);
-+                });
-+                row->Add(label, 1,
-+                         wxALIGN_CENTER_VERTICAL | wxRIGHT,
-+                         FromDIP(6));
-+                row->Add(spin, 0);
-+                card_sizer->Add(row, 0,
-+                                wxEXPAND | wxLEFT | wxRIGHT |
-+                                    wxBOTTOM,
-+                                FromDIP(10));
-+            }
-+        }
-+        auto* colours_title = new wxStaticText(
-+            card, wxID_ANY,
-+            wxString::FromUTF8("Couleurs sur cette tête :"));
-+        colours_title->SetForegroundColour(wxColour(180, 190, 200));
-+        card_sizer->Add(colours_title, 0,
-+                        wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(10));
-+        if (card_data.filaments.empty()) {
-+            auto* none = new wxStaticText(
-+                card, wxID_ANY,
-+                wxString::FromUTF8("Aucune couleur affectée"));
-+            none->SetForegroundColour(wxColour(140, 150, 160));
-+            card_sizer->Add(none, 0,
-+                            wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(10));
-+        }
-+        for (const auto& filament : card_data.filaments) {
-+            auto* row = new wxBoxSizer(wxHORIZONTAL);
-+            auto* swatch = new wxPanel(card, wxID_ANY);
-+            swatch->SetMinSize(wxSize(FromDIP(22), FromDIP(22)));
-+            swatch->SetBackgroundColour(
-+                filament.color.empty()
-+                    ? wxColour(120, 120, 120)
-+                    : wxColour(wxString(filament.color)));
-+            wxString text = wxString::Format(
-+                wxString::FromUTF8("Filament %d"),
-+                filament.index + 1);
-+            if (!filament.color.empty())
-+                text += "  " + wxString(filament.color);
-+            auto* label = new wxStaticText(card, wxID_ANY, text);
-+            label->SetForegroundColour(wxColour(255, 255, 255));
-+            row->Add(swatch, 0,
-+                     wxALIGN_CENTER_VERTICAL | wxLEFT | wxBOTTOM,
-+                     FromDIP(10));
-+            row->Add(label, 1,
-+                     wxALIGN_CENTER_VERTICAL | wxLEFT | wxRIGHT |
-+                         wxBOTTOM,
-+                     FromDIP(8));
-+            card_sizer->Add(row, 0, wxEXPAND);
-+        }
-+        card->SetSizer(card_sizer);
-+        cards->Add(card, 1, wxEXPAND | wxALL, FromDIP(6));
-+    }
-+    body->Add(cards, 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(8));
-+
-+    if (!view.unknown.empty()) {
-+        wxString text = wxString::FromUTF8(
-+            "Filaments sans tête connue : ");
-+        for (size_t i = 0; i < view.unknown.size(); ++i) {
-+            if (i)
-+                text += ", ";
-+            text += wxString::Format(
-+                wxString::FromUTF8("Filament %d"),
-+                view.unknown[i].index + 1);
-+            if (!view.unknown[i].color.empty())
-+                text += " " + wxString(view.unknown[i].color);
-+        }
-+        text += wxString::FromUTF8(
-+            ". Relance MultiACE Sync avant de découper, pour que "
-+            "chaque bobine ACE soit affectée à sa vraie tête.");
-+        note(text, wxColour(245, 180, 90));
-+    }
-+    note(wxString::FromUTF8(
-+             view.mixed
-+                 ? "Tailles différentes : chaque couleur est "
-+                   "découpée à la taille de sa tête. Une seule "
-+                   "hauteur de couche pour tout le projet (la "
-+                   "plus petite buse utilisée la limite). "
-+                   "Redécoupe après un changement de taille."
-+                 : "Toutes les buses ont la même taille : "
-+                   "comportement d'origine. Change une tête "
-+                   "seulement si tu as monté une autre buse."),
-+         wxColour(180, 190, 200));
-+    note(wxString::FromUTF8(
-+             mixed.mixed_mode
-+                 ? "OW sur sa buse, IW sur la sienne, "
-+                   "chacune à sa largeur et sa vitesse. "
-+                   "Une seule hauteur de couche, limitée "
-+                   "par la plus petite buse utilisée. "
-+                   "Redécoupe après un changement."
-+                 : "Mixte coupé : comportement d'origine, "
-+                   "une taille pour les 4 têtes, OW et IW "
-+                   "sur le même filament."),
-+         wxColour(140, 150, 160));
-+    m_nozzles_body->Layout();
-+}
 +void MainFrame::multiace_prompt_address()
 +{
 +    std::string host = wxGetApp().app_config->get("multiace", "printer_host");
@@ -3593,7 +2261,7 @@ index d8d4bd4..f7083f6 100644
              m_tabpanel->RemovePage(idx);
          }
  
-@@ -1374,7 +3920,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1374,7 +3293,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
  #endif // _MSW_DARK_MODE
  
      } else {
@@ -3602,7 +2270,7 @@ index d8d4bd4..f7083f6 100644
              return;
  
          if ((idx = m_tabpanel->FindPage(m_calibration)) != wxNOT_FOUND) {
-@@ -1389,16 +3935,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1389,16 +3308,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
              m_monitor->Show(false);
              m_tabpanel->RemovePage(idx);
          }
@@ -3629,7 +2297,7 @@ index d8d4bd4..f7083f6 100644
                                 std::string("tab_monitor_active"));
      }
  }
-@@ -2397,6 +4949,444 @@ static const wxString sep = " - ";
+@@ -2397,6 +4322,444 @@ static const wxString sep = " - ";
  static const wxString sep = "\t";
  #endif
  
@@ -4074,7 +2742,7 @@ index d8d4bd4..f7083f6 100644
  static wxMenu* generate_help_menu()
  {
      wxMenu* helpMenu = new wxMenu();
-@@ -2431,7 +5421,10 @@ static wxMenu* generate_help_menu()
+@@ -2431,7 +4794,10 @@ static wxMenu* generate_help_menu()
      append_menu_item(
          helpMenu, wxID_ANY, _L("Check for Update"), _L("Check for Update"),
          [](wxCommandEvent&) {
@@ -4087,7 +2755,7 @@ index d8d4bd4..f7083f6 100644
              return true;
          });
 diff --git a/src/slic3r/GUI/MainFrame.hpp b/src/slic3r/GUI/MainFrame.hpp
-index b56d19e..471201d 100644
+index b56d19e..97910a7 100644
 --- a/src/slic3r/GUI/MainFrame.hpp
 +++ b/src/slic3r/GUI/MainFrame.hpp
 @@ -1,6 +1,7 @@
@@ -4098,7 +2766,7 @@ index b56d19e..471201d 100644
  #include "libslic3r/PrintConfig.hpp"
  
  #include <wx/frame.h>
-@@ -389,10 +390,62 @@ public:
+@@ -389,10 +390,57 @@ public:
      //AuxiliaryPanel*       m_auxiliary{ nullptr };
      MultiMachinePage*     m_multi_machine{ nullptr };
      ProjectPanel*         m_project{ nullptr };
@@ -4123,11 +2791,6 @@ index b56d19e..471201d 100644
 +    void*                 m_multiace_health_timer{ nullptr };
 +    void multiace_tab_activated(bool force_reload = false);
 +    void multiace_prompt_address();
-+    // SnapMultiACE rev44: Buses tab (size per head T1..T4,
-+    // colour assignment visible), rebuilt on activation.
-+    wxPanel* m_nozzles_page{ nullptr };
-+    wxPanel* m_nozzles_body{ nullptr };
-+    void multiace_refresh_nozzles_tab();
 +    void multiace_mark_needs_reload(const char* reason);
 +    void multiace_install_recovery_handlers();
 +    // SnapMultiACE rev15: automatic update from our GitHub Releases
@@ -4162,10 +2825,10 @@ index b56d19e..471201d 100644
      // BBS
      //wxBookCtrlBase*       m_tabpanel { nullptr };
 diff --git a/src/slic3r/GUI/Plater.cpp b/src/slic3r/GUI/Plater.cpp
-index e8894df..85b8ac0 100644
+index e8894df..27023b4 100644
 --- a/src/slic3r/GUI/Plater.cpp
 +++ b/src/slic3r/GUI/Plater.cpp
-@@ -10,6 +10,13 @@
+@@ -10,6 +10,12 @@
  #include "libslic3r/Config.hpp"
  #include "libslic3r/MixedFilament.hpp"
  #include "libslic3r/MixedFilamentConfigRemap.hpp"
@@ -4173,13 +2836,12 @@ index e8894df..85b8ac0 100644
 +#include "libslic3r/MultiAcePrint.hpp" // MultiACE durable step 2 print core
 +#include "libslic3r/MultiAceDevice.hpp" // MultiACE rev8 compact plans + Device
 +#include "libslic3r/MultiAceConvert3mf.hpp" // SnapMultiACE rev25 any foreign 3MF -> U1
-+#include "libslic3r/MultiAceNozzles.hpp" // SnapMultiACE rev40 mixed nozzle sizes T1-T4
 +#include <climits> // SnapMultiACE rev29 INT_MIN/INT_MAX option ranges
 +#include "../Utils/Http.hpp"
  #include "libslic3r/filament_mixer.h"
  #include "common_func/common_func.hpp"
  #include "slic3r/Utils/SnapLogClient.hpp"
-@@ -69,6 +76,20 @@
+@@ -69,6 +75,20 @@
  #include <wx/gauge.h>
  #include <wx/slider.h>
  #include <wx/textctrl.h>
@@ -4200,7 +2862,7 @@ index e8894df..85b8ac0 100644
  #include <wx/weakref.h>
  #ifdef _WIN32
  #include <wx/richtooltip.h>
-@@ -3142,6 +3163,16 @@ Sidebar::Sidebar(Plater *parent)
+@@ -3142,6 +3162,16 @@ Sidebar::Sidebar(Plater *parent)
      });
      p->m_bpButton_add_filament = add_btn;
  
@@ -4217,7 +2879,7 @@ index e8894df..85b8ac0 100644
      h_physical_title->Add(sync_filament_btn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
      h_physical_title->Add(del_btn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(4));
      h_physical_title->Add(add_btn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
-@@ -3610,7 +3641,11 @@ void Sidebar::update_all_preset_comboboxes(bool reload_printer_view)
+@@ -3610,7 +3640,11 @@ void Sidebar::update_all_preset_comboboxes(bool reload_printer_view)
  
              p_mainframe->set_print_button_to_default(print_btn_type);
          } else {
@@ -4230,127 +2892,10 @@ index e8894df..85b8ac0 100644
                                                               MainFrame::PrintSelectType::eSendGcode;
              p_mainframe->set_print_button_to_default(print_btn_type);
  
-@@ -8991,117 +9026,3951 @@ void Sidebar::cleanup_unused_filaments_after_batch_match(const BatchMatchResult
-             } else if (mapped != static_cast<unsigned int>(old)) {
-                 cfg.set_key_value("extruder", new ConfigOptionInt(static_cast<int>(mapped)));
-             }
--        };
--        for (ModelObject* mo : wxGetApp().model().objects) {
--            remap_config_extruder(mo->config);
--            for (ModelVolume* mv : mo->volumes)
--                remap_config_extruder(mv->config);
--            for (auto &lr : mo->layer_config_ranges)
--                remap_config_extruder(lr.second);
-+        };
-+        for (ModelObject* mo : wxGetApp().model().objects) {
-+            remap_config_extruder(mo->config);
-+            for (ModelVolume* mv : mo->volumes)
-+                remap_config_extruder(mv->config);
-+            for (auto &lr : mo->layer_config_ranges)
-+                remap_config_extruder(lr.second);
-+        }
-+    }
-+
-+    // Final authoritative serialization of the post-cleanup state (it must
-+    // include the `deleted` markings above).  Each delete_filament call above
-+    // also serialized once inside update_multi_material_filament_presets — that
-+    // per-iteration write is the carrier of the physical-deletion round-trip
-+    // and is NOT skippable.
-+    if (auto *opt = pb->project_config.option<ConfigOptionString>("mixed_filament_definitions"))
-+        opt->value = pb->mixed_filaments.serialize_custom_entries();
-+
-+    // Rebuild panels once (skipped per-deletion in the loop above). The object-list
-+    // refresh performs the single final Plater update through its model sync path.
-+    update_mixed_filament_panel();
-+    update_color_mix_panel();
-+    obj_list()->update_objects_list_filament_column(pb->filament_presets.size());
-+    obj_list()->refresh_layer_range_filament_items();
-+}
-+
-+void Sidebar::add_custom_filament(wxColour new_col) {
-+    if (p->combos_filament.size() >= MAXIMUM_EXTRUDER_NUMBER) return;
-+    PresetBundle* pb = wxGetApp().preset_bundle;
-+    if (!pb || pb->mixed_filaments.total_filaments(p->combos_filament.size()) >= MAXIMUM_FILAMENT_NUMBER) return;
-+
-+    int         filament_count = p->combos_filament.size() + 1;
-+    wxGetApp().plater()->confirm_auto_generated_gradients(filament_count);
-+    std::string new_color      = new_col.GetAsString(wxC2S_HTML_SYNTAX).ToStdString();
-+    pb->set_num_filaments(filament_count, new_color);
-+    wxGetApp().plater()->on_filaments_change(filament_count);
-+    wxGetApp().get_tab(Preset::TYPE_PRINT)->update();
-+    pb->export_selections(*wxGetApp().app_config);
-+    auto_calc_flushing_volumes(filament_count - 1);
-+}
-+
-+void Sidebar::on_bed_type_change(BedType bed_type)
-+{
-+    // btDefault option is not included in global bed type setting
-+    int sel_idx = (int)bed_type - 1;
-+    if (m_bed_type_list != nullptr)
-+        m_bed_type_list->SetSelection(sel_idx);
-+}
-+
-+std::map<int, DynamicPrintConfig> Sidebar::build_filament_ams_list(MachineObject* obj)
-+{
-+    std::map<int, DynamicPrintConfig> filament_ams_list;
-+    if (!obj) return filament_ams_list;
-+
-+    auto vt_tray = obj->vt_tray;
-+    if (obj->ams_support_virtual_tray) {
-+        DynamicPrintConfig vt_tray_config;
-+        vt_tray_config.set_key_value("filament_id", new ConfigOptionStrings{ vt_tray.setting_id });
-+        vt_tray_config.set_key_value("tag_uid", new ConfigOptionStrings{ vt_tray.tag_uid });
-+        vt_tray_config.set_key_value("filament_type", new ConfigOptionStrings{ vt_tray.type });
-+        vt_tray_config.set_key_value("tray_name", new ConfigOptionStrings{ std::string("Ext") });
-+        vt_tray_config.set_key_value("filament_colour", new ConfigOptionStrings{ into_u8(wxColour("#" + vt_tray.color).GetAsString(wxC2S_HTML_SYNTAX)) });
-+        vt_tray_config.set_key_value("filament_exist", new ConfigOptionBools{ true });
-+
-+        vt_tray_config.set_key_value("filament_multi_colors", new ConfigOptionStrings{});
-+        for (int i = 0; i < vt_tray.cols.size(); ++i) {
-+            vt_tray_config.opt<ConfigOptionStrings>("filament_multi_colors")->values.push_back(into_u8(wxColour("#" + vt_tray.cols[i]).GetAsString(wxC2S_HTML_SYNTAX)));
-+        }
-+        filament_ams_list.emplace(VIRTUAL_TRAY_ID, std::move(vt_tray_config));
-+    }
-+
-+    auto list = obj->amsList;
-+    for (auto ams : list) {
-+        char n = ams.first.front() - '0' + 'A';
-+        for (auto tray : ams.second->trayList) {
-+            BOOST_LOG_TRIVIAL(info) << __FUNCTION__
-+                << boost::format(": ams %1% tray %2% id %3% color %4%") % ams.first % tray.first % tray.second->setting_id % tray.second->color;
-+            char t = tray.first.front() - '0' + '1';
-+            DynamicPrintConfig tray_config;
-+            tray_config.set_key_value("filament_id", new ConfigOptionStrings{ tray.second->setting_id });
-+            tray_config.set_key_value("tag_uid", new ConfigOptionStrings{ tray.second->tag_uid });
-+            tray_config.set_key_value("filament_type", new ConfigOptionStrings{ tray.second->type });
-+            tray_config.set_key_value("tray_name", new ConfigOptionStrings{ std::string(1, n) + std::string(1, t) });
-+            tray_config.set_key_value("filament_colour", new ConfigOptionStrings{ into_u8(wxColour("#" + tray.second->color).GetAsString(wxC2S_HTML_SYNTAX)) });
-+            tray_config.set_key_value("filament_exist", new ConfigOptionBools{ tray.second->is_exists });
-+
-+            tray_config.set_key_value("filament_multi_colors", new ConfigOptionStrings{});
-+            for (int i = 0; i < tray.second->cols.size(); ++i) {
-+                tray_config.opt<ConfigOptionStrings>("filament_multi_colors")->values.push_back(into_u8(wxColour("#" + tray.second->cols[i]).GetAsString(wxC2S_HTML_SYNTAX)));
-+            }
-+            filament_ams_list.emplace(((n - 'A') * 4 + t - '1'), std::move(tray_config));
-+        }
-+    }
-+    return filament_ams_list;
-+}
-+
-+void Sidebar::load_ams_list(std::string const &device, MachineObject* obj)
-+{
-+    std::map<int, DynamicPrintConfig> filament_ams_list = build_filament_ams_list(obj);
-+
-+    p->ams_list_device = device;
-+    BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(": %1% items") % filament_ams_list.size();
-+    if (wxGetApp().preset_bundle->filament_ams_list == filament_ams_list)
-+        return;
-+    wxGetApp().preset_bundle->filament_ams_list = filament_ams_list;
-+
-+    for (auto c : p->combos_filament)
-+        c->update();
-+}
-+
+@@ -9101,7 +9135,3888 @@ void Sidebar::load_ams_list(std::string const &device, MachineObject* obj)
+         c->update();
+ }
+ 
 +// ---------------------------------------------------------------------------
 +// MultiACE durable step 2 (unofficial, base Snapmaker Orca 2.4.3).
 +// Read-only state fetch from the printer (LAN/Tailscale only, no redirect,
@@ -4395,6 +2940,35 @@ index e8894df..85b8ac0 100644
 +    return out;
 +}
 +
++// SnapMultiACE rev48: standard U1 without ACE and without the
++// multiACE service. The state endpoint answers 404 there (service
++// absent, not down), so Sync and the print window read the 4
++// original heads from print_task_config instead, exactly like the
++// Device tab already did. A 502/timeout never reaches here: an ACE
++// install whose service hiccups stays disconnected, never silently
++// switched to Normal. Read-only, nothing invented.
++template <typename Fetch>
++std::optional<multiace::ParsedState> multiace_normal_fallback(
++    Fetch&& fetch, const std::string& host)
++{
++    const auto query_body =
++        fetch("/printer/objects/query?print_task_config");
++    if (!query_body)
++        return std::nullopt;
++    try {
++        const multiace::Json query =
++            multiace::Json::parse(*query_body);
++        const multiace::Json status =
++            query.value("result", multiace::Json::object())
++                .value("status", multiace::Json::object());
++        if (status.contains("print_task_config") &&
++            status["print_task_config"].is_object())
++            return multiace::parse_normal_print_task_config(
++                status["print_task_config"], host);
++    } catch (const std::exception&) {
++    }
++    return std::nullopt;
++}
 +
 +// ---------------------------------------------------------------------------
 +// SnapMultiACE rev25: any foreign 3MF -> Snapmaker U1 conversion
@@ -5419,7 +3993,9 @@ index e8894df..85b8ac0 100644
 +    const std::string before = multiace_palette_fingerprint(pb);
 +    wxWeakRef<Sidebar> weak_this(this);
 +    std::thread([weak_this, host, before]() {
-+        auto fetch = [&host](const std::string& path) -> std::optional<std::string> {
++        auto fetch = [&host](const std::string& path,
++                             unsigned* status_out = nullptr)
++            -> std::optional<std::string> {
 +            std::string body;
 +            unsigned status = 0;
 +            Http::get("http://" + host + path)
@@ -5435,6 +4011,8 @@ index e8894df..85b8ac0 100644
 +                    status = s;
 +                })
 +                .perform_sync();
++            if (status_out)
++                *status_out = status;
 +            if (status == 200 && !body.empty())
 +                return body;
 +            return std::nullopt;
@@ -5443,10 +4021,23 @@ index e8894df..85b8ac0 100644
 +        bool ok = false;
 +        std::string error;
 +        multiace::ParsedState parsed;
-+        const auto state_body = fetch(multiace::kStatePath);
-+        if (!state_body) {
++        unsigned state_status = 0;
++        const auto state_body =
++            fetch(multiace::kStatePath, &state_status);
++        if (!state_body &&
++            multiace::multiace_service_absent(state_status)) {
++            // Rev48 standard sans ACE : 4 têtes d'origine.
++            if (auto normal = multiace_normal_fallback(
++                    [&fetch](const std::string& path) {
++                        return fetch(path);
++                    }, host)) {
++                parsed = *normal;
++                ok = !parsed.lanes.empty();
++            }
++        }
++        if (!state_body && !ok) {
 +            error = "U1 injoignable ou multiACE absent : palette gardée telle quelle.";
-+        } else {
++        } else if (state_body) {
 +            try {
 +                multiace::Json state = multiace::Json::parse(*state_body);
 +                if (const auto live_body = fetch(multiace::kLiveDataPath)) {
@@ -5503,13 +4094,6 @@ index e8894df..85b8ac0 100644
 +            if (const auto* ids =
 +                    bundle->project_config.option<ConfigOptionStrings>("multiace_lane_id"))
 +                old_ids = ids->values;
-+            // Rev40: lane heads recorded beside the lane identities,
-+            // so mixed nozzle sizes slice each ACE lane at its own
-+            // head's size. Absent in older projects = unknown.
-+            std::vector<int> old_heads;
-+            if (const auto* heads =
-+                    bundle->project_config.option<ConfigOptionInts>("multiace_lane_head"))
-+                old_heads = heads->values;
 +
 +            // Rev9 exact sync (Fabrice 22:34: 11 filaments for 8
 +            // spools): palette becomes EXACTLY the present spools,
@@ -5577,7 +4161,6 @@ index e8894df..85b8ac0 100644
 +            }
 +
 +            std::vector<std::string> new_presets, new_colors, new_ids;
-+            std::vector<int> new_heads;
 +            for (size_t idx = 0; idx < plan.rows.size(); ++idx) {
 +                const multiace::PaletteRow& row = plan.rows[idx];
 +                int old_idx = -1;
@@ -5601,7 +4184,6 @@ index e8894df..85b8ac0 100644
 +                              : (idx < old_colors.size() ? old_colors[idx]
 +                                                         : std::string("#B0B0B0")));
 +                new_ids.push_back(row.stable_id);
-+                new_heads.push_back(row.head);
 +            }
 +
 +            try {
@@ -5617,9 +4199,6 @@ index e8894df..85b8ac0 100644
 +                bundle->project_config
 +                    .option<ConfigOptionStrings>("multiace_lane_id", true)
 +                    ->values = new_ids;
-+                bundle->project_config
-+                    .option<ConfigOptionInts>("multiace_lane_head", true)
-+                    ->values = new_heads;
 +            } catch (const std::exception&) {
 +                // Rollback: palette back exactly as before the sync.
 +                bundle->set_num_filaments(
@@ -5631,9 +4210,6 @@ index e8894df..85b8ac0 100644
 +                bundle->project_config
 +                    .option<ConfigOptionStrings>("multiace_lane_id", true)
 +                    ->values = old_ids;
-+                bundle->project_config
-+                    .option<ConfigOptionInts>("multiace_lane_head", true)
-+                    ->values = old_heads;
 +                wxGetApp().plater()->on_filaments_change(old_count);
 +                show_error(self, wxString::FromUTF8(
 +                    "Synchro échouée : palette restaurée telle quelle."));
@@ -5794,7 +4370,9 @@ index e8894df..85b8ac0 100644
 +    }
 +    wxGetApp().app_config->set("multiace", "printer_host", host);
 +
-+    auto fetch = [&host](const std::string& path) -> std::optional<std::string> {
++    auto fetch = [&host](const std::string& path,
++                         unsigned* status_out = nullptr)
++        -> std::optional<std::string> {
 +        std::string body;
 +        unsigned status = 0;
 +        Http::get("http://" + host + path)
@@ -5810,6 +4388,8 @@ index e8894df..85b8ac0 100644
 +                status = s;
 +            })
 +            .perform_sync();
++        if (status_out)
++            *status_out = status;
 +        if (status == 200 && !body.empty())
 +            return body;
 +        return std::nullopt;
@@ -5820,8 +4400,19 @@ index e8894df..85b8ac0 100644
 +    // Reads into a temporary: a failed refresh keeps the shown state.
 +    auto fetch_parsed = [&](std::string& error) -> bool {
 +        multiace::ParsedState fresh;
-+        const auto state_body = fetch(multiace::kStatePath);
++        unsigned state_status = 0;
++        const auto state_body =
++            fetch(multiace::kStatePath, &state_status);
 +        if (!state_body) {
++            // Rev48 standard sans ACE : 4 têtes d'origine.
++            if (multiace::multiace_service_absent(state_status))
++                if (auto normal = multiace_normal_fallback(
++                        [&fetch](const std::string& path) {
++                            return fetch(path);
++                        }, host)) {
++                    parsed = *normal;
++                    return !parsed.lanes.empty();
++                }
 +            error = "U1 injoignable ou multiACE absent : "
 +                    "palette gardée telle quelle.";
 +            return false;
@@ -5874,7 +4465,6 @@ index e8894df..85b8ac0 100644
 +    std::vector<std::string> colors, types, lane_ids;
 +    size_t project_count = 0;
 +    std::string fingerprint_before;
-+    std::vector<int> lane_heads; // rev40, beside lane_ids
 +    std::vector<multiace::PaletteRow> current;
 +    std::vector<multiace::ProjectColor> project;
 +    // Rev7: project colors re-read at opening and by "Actualiser".
@@ -5882,7 +4472,6 @@ index e8894df..85b8ac0 100644
 +        colors.clear();
 +        types.clear();
 +        lane_ids.clear();
-+        lane_heads.clear();
 +        if (const auto* opt = pb->project_config
 +                .option<ConfigOptionStrings>("filament_colour"))
 +            colors = opt->values;
@@ -5892,9 +4481,6 @@ index e8894df..85b8ac0 100644
 +        if (const auto* opt = pb->project_config
 +                .option<ConfigOptionStrings>("multiace_lane_id"))
 +            lane_ids = opt->values;
-+        if (const auto* opt = pb->project_config
-+                .option<ConfigOptionInts>("multiace_lane_head"))
-+            lane_heads = opt->values;
 +        project_count = pb->filament_presets.size();
 +        fingerprint_before = multiace_palette_fingerprint(pb);
 +        current.clear();
@@ -5908,7 +4494,6 @@ index e8894df..85b8ac0 100644
 +            if (i < types.size() && !types[i].empty())
 +                row.material = types[i];
 +            row.manual = row.stable_id.empty();
-+            row.head = i < lane_heads.size() ? lane_heads[i] : -1;
 +            current.push_back(row);
 +            multiace::ProjectColor pc;
 +            if (i < colors.size() && colors[i].size() == 7)
@@ -6559,18 +5144,15 @@ index e8894df..85b8ac0 100644
 +    }
 +    std::vector<std::string> new_colors = colors, new_types = types,
 +                             new_ids = lane_ids;
-+    std::vector<int> new_heads = lane_heads;
 +    new_colors.resize(project_count);
 +    new_types.resize(project_count);
 +    new_ids.resize(project_count);
-+    new_heads.resize(project_count, -1);
 +    for (size_t i = 0; i < project_count; ++i) {
 +        if (plan.rows[i].color)
 +            new_colors[i] = *plan.rows[i].color;
 +        if (plan.rows[i].material)
 +            new_types[i] = *plan.rows[i].material;
 +        new_ids[i] = plan.rows[i].stable_id;
-+        new_heads[i] = plan.rows[i].head;
 +    }
 +    try {
 +        pb->project_config.option<ConfigOptionStrings>("filament_colour")
@@ -6583,9 +5165,6 @@ index e8894df..85b8ac0 100644
 +        pb->project_config
 +            .option<ConfigOptionStrings>("multiace_lane_id", true)
 +            ->values = new_ids;
-+        pb->project_config
-+            .option<ConfigOptionInts>("multiace_lane_head", true)
-+            ->values = new_heads;
 +    } catch (const std::exception&) {
 +        pb->project_config.option<ConfigOptionStrings>("filament_colour")
 +            ->values = colors;
@@ -6597,9 +5176,6 @@ index e8894df..85b8ac0 100644
 +        pb->project_config
 +            .option<ConfigOptionStrings>("multiace_lane_id", true)
 +            ->values = lane_ids;
-+        pb->project_config
-+            .option<ConfigOptionInts>("multiace_lane_head", true)
-+            ->values = lane_heads;
 +        wxGetApp().plater()->on_filaments_change(project_count);
 +        show_error(this, wxString::FromUTF8(
 +            "Synchro échouée : palette restaurée telle quelle."));
@@ -6699,7 +5275,8 @@ index e8894df..85b8ac0 100644
 +    wxGetApp().app_config->set("multiace", "printer_host", host);
 +
 +    auto fetch_from = [](const std::string& from_host,
-+                         const std::string& path)
++                         const std::string& path,
++                         unsigned* status_out = nullptr)
 +        -> std::optional<std::string> {
 +        std::string body;
 +        unsigned status = 0;
@@ -6716,6 +5293,8 @@ index e8894df..85b8ac0 100644
 +                status = s;
 +            })
 +            .perform_sync();
++        if (status_out)
++            *status_out = status;
 +        if (status == 200 && !body.empty())
 +            return body;
 +        return std::nullopt;
@@ -6727,8 +5306,21 @@ index e8894df..85b8ac0 100644
 +    auto fetch_parsed = [&](const std::string& from_host,
 +                            multiace::ParsedState& out,
 +                            std::string& error) {
-+        const auto state_body = fetch_from(from_host, multiace::kStatePath);
++        unsigned state_status = 0;
++        const auto state_body = fetch_from(
++            from_host, multiace::kStatePath, &state_status);
 +        if (!state_body) {
++            // Rev48 standard sans ACE : 4 têtes d'origine,
++            // fenêtre connectée, impression directe possible.
++            if (multiace::multiace_service_absent(state_status))
++                if (auto normal = multiace_normal_fallback(
++                        [&fetch_from, &from_host](
++                            const std::string& path) {
++                            return fetch_from(from_host, path);
++                        }, from_host)) {
++                    out = *normal;
++                    return !out.lanes.empty();
++                }
 +            error = "U1 injoignable à l'adresse configurée (" +
 +                    multiace::printer_host_kind_label(from_host) +
 +                    ") ou multiACE absent.";
@@ -6926,29 +5518,9 @@ index e8894df..85b8ac0 100644
 +                grams_per_filament[idx] = volume * densities[idx] * 0.001;
 +                total_grams += grams_per_filament[idx];
 +            }
-         }
-     }
- 
--    // Final authoritative serialization of the post-cleanup state (it must
--    // include the `deleted` markings above).  Each delete_filament call above
--    // also serialized once inside update_multi_material_filament_presets — that
--    // per-iteration write is the carrier of the physical-deletion round-trip
--    // and is NOT skippable.
--    if (auto *opt = pb->project_config.option<ConfigOptionString>("mixed_filament_definitions"))
--        opt->value = pb->mixed_filaments.serialize_custom_entries();
--
--    // Rebuild panels once (skipped per-deletion in the loop above). The object-list
--    // refresh performs the single final Plater update through its model sync path.
--    update_mixed_filament_panel();
--    update_color_mix_panel();
--    obj_list()->update_objects_list_filament_column(pb->filament_presets.size());
--    obj_list()->refresh_layer_range_filament_items();
--}
--
--void Sidebar::add_custom_filament(wxColour new_col) {
--    if (p->combos_filament.size() >= MAXIMUM_EXTRUDER_NUMBER) return;
--    PresetBundle* pb = wxGetApp().preset_bundle;
--    if (!pb || pb->mixed_filaments.total_filaments(p->combos_filament.size()) >= MAXIMUM_FILAMENT_NUMBER) return;
++        }
++    }
++
 +    // Rev6: page VERTICALE en hauteur comme l'originale Print
 +    // Preprocessing (correction Fabrice : "C'est en hauteur
 +    // l'original"), de haut en bas : Model Information,
@@ -7024,16 +5596,7 @@ index e8894df..85b8ac0 100644
 +        }
 +        return label;
 +    };
- 
--    int         filament_count = p->combos_filament.size() + 1;
--    wxGetApp().plater()->confirm_auto_generated_gradients(filament_count);
--    std::string new_color      = new_col.GetAsString(wxC2S_HTML_SYNTAX).ToStdString();
--    pb->set_num_filaments(filament_count, new_color);
--    wxGetApp().plater()->on_filaments_change(filament_count);
--    wxGetApp().get_tab(Preset::TYPE_PRINT)->update();
--    pb->export_selections(*wxGetApp().app_config);
--    auto_calc_flushing_volumes(filament_count - 1);
--}
++
 +    // Model Information, real sliced-plate thumbnail
 +    // (same 300x300 G-code header PNG as the original screen),
 +    // recolored live below; absent thumbnail = no image invented.
@@ -7280,14 +5843,7 @@ index e8894df..85b8ac0 100644
 +            refresh_thumbnail();
 +        });
 +    refresh_thumbnail();
- 
--void Sidebar::on_bed_type_change(BedType bed_type)
--{
--    // btDefault option is not included in global bed type setting
--    int sel_idx = (int)bed_type - 1;
--    if (m_bed_type_list != nullptr)
--        m_bed_type_list->SetSelection(sel_idx);
--}
++
 +    // Print Preferences.
 +    auto remembered = [](const char* key) {
 +        return wxGetApp().app_config->get("multiace", key) == "1";
@@ -7502,11 +6058,7 @@ index e8894df..85b8ac0 100644
 +        reconnect_btn->Refresh();
 +        outer->Layout();
 +    };
- 
--std::map<int, DynamicPrintConfig> Sidebar::build_filament_ams_list(MachineObject* obj)
--{
--    std::map<int, DynamicPrintConfig> filament_ams_list;
--    if (!obj) return filament_ams_list;
++
 +    // Rev12 Reconnecter: re-read the configured LAN/Tailscale
 +    // address, retest multiACE/printer read-only, resync mode and
 +    // lanes into every spool menu (user choices kept by identity),
@@ -7667,16 +6219,7 @@ index e8894df..85b8ac0 100644
 +            "Annulation en cours… rien ne sera envoyé."));
 +        outer->Layout();
 +    };
- 
--    auto vt_tray = obj->vt_tray;
--    if (obj->ams_support_virtual_tray) {
--        DynamicPrintConfig vt_tray_config;
--        vt_tray_config.set_key_value("filament_id", new ConfigOptionStrings{ vt_tray.setting_id });
--        vt_tray_config.set_key_value("tag_uid", new ConfigOptionStrings{ vt_tray.tag_uid });
--        vt_tray_config.set_key_value("filament_type", new ConfigOptionStrings{ vt_tray.type });
--        vt_tray_config.set_key_value("tray_name", new ConfigOptionStrings{ std::string("Ext") });
--        vt_tray_config.set_key_value("filament_colour", new ConfigOptionStrings{ into_u8(wxColour("#" + vt_tray.color).GetAsString(wxC2S_HTML_SYNTAX)) });
--        vt_tray_config.set_key_value("filament_exist", new ConfigOptionBools{ true });
++
 +    // send_only=false: validated direct launch. send_only=true
 +    // (rev11): identical assignment/options/preparation, runner
 +    // uploads print=false, file waits on the printer.
@@ -7747,10 +6290,7 @@ index e8894df..85b8ac0 100644
 +                "feeder (T1 à T4) : rien envoyé."));
 +            return;
 +        }
- 
--        vt_tray_config.set_key_value("filament_multi_colors", new ConfigOptionStrings{});
--        for (int i = 0; i < vt_tray.cols.size(); ++i) {
--            vt_tray_config.opt<ConfigOptionStrings>("filament_multi_colors")->values.push_back(into_u8(wxColour("#" + vt_tray.cols[i]).GetAsString(wxC2S_HTML_SYNTAX)));
++
 +        const boost::filesystem::path res_dir(Slic3r::resources_dir());
 +        const boost::filesystem::path python_exe =
 +            res_dir / "multiace" / "python" / "python.exe";
@@ -7765,32 +6305,13 @@ index e8894df..85b8ac0 100644
 +                : "Lancement direct incomplet dans cette installation "
 +                  "(interpréteur embarqué absent) : rien envoyé."));
 +            return;
-         }
--        filament_ams_list.emplace(VIRTUAL_TRAY_ID, std::move(vt_tray_config));
--    }
- 
--    auto list = obj->amsList;
--    for (auto ams : list) {
--        char n = ams.first.front() - '0' + 'A';
--        for (auto tray : ams.second->trayList) {
--            BOOST_LOG_TRIVIAL(info) << __FUNCTION__
--                << boost::format(": ams %1% tray %2% id %3% color %4%") % ams.first % tray.first % tray.second->setting_id % tray.second->color;
--            char t = tray.first.front() - '0' + '1';
--            DynamicPrintConfig tray_config;
--            tray_config.set_key_value("filament_id", new ConfigOptionStrings{ tray.second->setting_id });
--            tray_config.set_key_value("tag_uid", new ConfigOptionStrings{ tray.second->tag_uid });
--            tray_config.set_key_value("filament_type", new ConfigOptionStrings{ tray.second->type });
--            tray_config.set_key_value("tray_name", new ConfigOptionStrings{ std::string(1, n) + std::string(1, t) });
--            tray_config.set_key_value("filament_colour", new ConfigOptionStrings{ into_u8(wxColour("#" + tray.second->color).GetAsString(wxC2S_HTML_SYNTAX)) });
--            tray_config.set_key_value("filament_exist", new ConfigOptionBools{ tray.second->is_exists });
++        }
++
 +        upload_name = multiace::sanitize_upload_name(
 +            boost::filesystem::path(gcode_path).filename().string());
 +        if (upload_name.rfind(".gcode") == std::string::npos)
 +            upload_name += ".gcode";
- 
--            tray_config.set_key_value("filament_multi_colors", new ConfigOptionStrings{});
--            for (int i = 0; i < tray.second->cols.size(); ++i) {
--                tray_config.opt<ConfigOptionStrings>("filament_multi_colors")->values.push_back(into_u8(wxColour("#" + tray.second->cols[i]).GetAsString(wxC2S_HTML_SYNTAX)));
++
 +        work_dir = boost::filesystem::temp_directory_path() /
 +            ("multiace_direct_" + std::to_string(static_cast<long long>(
 +                wxGetLocalTimeMillis().GetValue())));
@@ -7849,8 +6370,7 @@ index e8894df..85b8ac0 100644
 +                    << ",\"head\":" << lane.head
 +                    << ",\"ready\":" << (lane.ready ? "true" : "false")
 +                    << "}";
-             }
--            filament_ams_list.emplace(((n - 'A') * 4 + t - '1'), std::move(tray_config));
++            }
 +            job << "]}";
 +        }
 +
@@ -7889,15 +6409,9 @@ index e8894df..85b8ac0 100644
 +                queue_btn->Hide();
 +            }
 +            outer->Layout();
-         }
--    }
--    return filament_ams_list;
--}
++        }
 +    };
- 
--void Sidebar::load_ams_list(std::string const &device, MachineObject* obj)
--{
--    std::map<int, DynamicPrintConfig> filament_ams_list = build_filament_ams_list(obj);
++
 +    // Step 2 secours, also on this page with the bar (rev9): prefs,
 +    // then inbox + confirmation page. Runs on a thread so the bar
 +    // and the page stay alive; cancel is off during the send (the
@@ -7984,12 +6498,7 @@ index e8894df..85b8ac0 100644
 +                state->done = true;
 +            });
 +    };
- 
--    p->ams_list_device = device;
--    BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << boost::format(": %1% items") % filament_ams_list.size();
--    if (wxGetApp().preset_bundle->filament_ams_list == filament_ams_list)
--        return;
--    wxGetApp().preset_bundle->filament_ams_list = filament_ams_list;
++
 +    auto finish_direct = [&]() {
 +        std::string result_text;
 +        {
@@ -8111,9 +6620,7 @@ index e8894df..85b8ac0 100644
 +            break; // handled above
 +        }
 +    };
- 
--    for (auto c : p->combos_filament)
--        c->update();
++
 +    wxTimer progress_timer(&dlg);
 +    dlg.Bind(wxEVT_TIMER, [&](wxTimerEvent&) {
 +        const wxLongLong now = wxGetLocalTimeMillis();
@@ -8268,84 +6775,13 @@ index e8894df..85b8ac0 100644
 +    progress_timer.Stop();
 +    if (fallback_thread.joinable())
 +        fallback_thread.join();
- }
--
++}
  void Sidebar::sync_ams_list()
 +
  {
      // Force load ams list
      auto obj = wxGetApp().getDeviceManager()->get_selected_machine();
-@@ -9259,15 +13128,52 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
-     const bool         mixed_diameters = std::any_of(nozzle_diameters.begin() + 1,
-                                                      nozzle_diameters.end(),
-                                                      [&](const std::string& diameter) { return diameter != first_diameter; });
-+    bool mixed_applied = false;
-     if (mixed_diameters) {
--        NozzleDiameterSelectDialog dlg(wxGetApp().mainframe,
--                                       _L("Note: Inconsistent nozzle diameters. Current version does not support mixed diameter printing. Please select one nozzle for this print."),
--                                       _L("Set Nozzle Diameter"),
--                                       nozzle_diameters);
--        if (dlg.ShowModal() == wxID_OK) {
--            std::string selected_diameter = dlg.GetSelectedDiameter();
--            if (!selected_diameter.empty())
--                apply_nozzle_preset(selected_diameter);
-+        // SnapMultiACE rev40: mixed sizes are supported, size only.
-+        // The printer reports one diameter per head T1..T4; each is
-+        // applied to its own head, no uniform preset is selected
-+        // and no other setting is touched. An unreadable report
-+        // keeps the stock one-nozzle dialog below.
-+        std::array<double, 4> sizes;
-+        sizes.fill(multiace::kDefaultNozzleSize);
-+        bool readable = nozzle_diameters.size() <= sizes.size();
-+        for (size_t i = 0; readable && i < nozzle_diameters.size(); ++i) {
-+            if (auto size = multiace::parse_nozzle_size(nozzle_diameters[i]))
-+                sizes[i] = *size;
-+            else
-+                readable = false;
-+        }
-+        if (readable) {
-+            PresetBundle* bundle = wxGetApp().preset_bundle;
-+            auto* diameters = bundle->printers.get_edited_preset()
-+                .config.option<ConfigOptionFloats>("nozzle_diameter", true);
-+            diameters->values.assign(sizes.begin(), sizes.end());
-+            // Rev45: sizes the printer itself reports are the
-+            // physical heads: persist them per head too, so
-+            // they survive slicing / restart like a manual
-+            // Buses / Prepare choice.
-+            bundle->project_config
-+                .option<ConfigOptionFloats>(
-+                    "multiace_nozzle_diameter", true)
-+                ->values.assign(sizes.begin(), sizes.end());
-+            wxGetApp().app_config->set(
-+                "multiace", "nozzle_sizes_t1_t4",
-+                multiace::serialize_nozzle_sizes(sizes));
-+            bundle->export_selections(*wxGetApp().app_config);
-+            wxGetApp().plater()->update_project_dirty_from_presets();
-+            wxGetApp().plater()->on_config_change(bundle->full_config());
-+            mixed_applied = true;
-+        } else {
-+            NozzleDiameterSelectDialog dlg(wxGetApp().mainframe,
-+                                           _L("Note: Inconsistent nozzle diameters. Current version does not support mixed diameter printing. Please select one nozzle for this print."),
-+                                           _L("Set Nozzle Diameter"),
-+                                           nozzle_diameters);
-+            if (dlg.ShowModal() == wxID_OK) {
-+                std::string selected_diameter = dlg.GetSelectedDiameter();
-+                if (!selected_diameter.empty())
-+                    apply_nozzle_preset(selected_diameter);
-+            }
-         }
-     } else {
-         std::string diameter = first_diameter;
-@@ -9283,7 +13189,7 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
-     if (!machine_info.nozzle_volume_types.empty())
-         GUI::FlowType::set_nozzle_volume_types(machine_info.nozzle_volume_types);
-     wxGetApp().plater()->sidebar().update_nozzle_settings(true);
--    if (!mixed_diameters)
-+    if (!mixed_diameters || mixed_applied)
-         wxTheApp->CallAfter([this]() {
-             MessageDialog dlg(wxGetApp().mainframe, _L("Nozzle settings synchronized successfully"), _L("Note"), wxOK);
-             dlg.ShowModal();
-@@ -9291,6 +13197,24 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
+@@ -9291,6 +13129,24 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
  }
  void Sidebar::show_sync_filament_dialog()
  {
@@ -8370,221 +6806,7 @@ index e8894df..85b8ac0 100644
      if (!wxGetApp().plater())
          return;
  
-@@ -9544,6 +13468,65 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
-     auto* nozzle_diameter = dynamic_cast<const ConfigOptionFloats*>(printer_config.option("nozzle_diameter"));
-     size_t new_nozzle_count = nozzle_diameter ? nozzle_diameter->values.size() : 1;
- 
-+    // SnapMultiACE rev40: mixed nozzle sizes on the U1, size only.
-+    // The four tabs are the four heads T1..T4, each showing and
-+    // changing its own size; the stock behaviour (one change syncs
-+    // every nozzle and selects the uniform printer preset) stays
-+    // for every other printer. A per-filament expanded vector in
-+    // the edited preset still shows four head tabs, never eight.
-+    const std::string printer_model =
-+        printer_config.has("printer_model")
-+            ? printer_config.opt_string("printer_model")
-+            : std::string();
-+    const bool is_snapmaker_u1 =
-+        boost::icontains(printer_model, "Snapmaker") &&
-+        boost::icontains(printer_model, "U1");
-+    std::array<double, 4> head_sizes = multiace::head_nozzle_sizes(
-+        nozzle_diameter ? nozzle_diameter->values
-+                        : std::vector<double>{});
-+    if (is_snapmaker_u1) {
-+        // Rev45: persisted per-head sizes (project, then app
-+        // config) win over the edited preset and are
-+        // re-applied to it and to both stores. The edited
-+        // preset alone was unsaved dirty state: a preset
-+        // reload (slicing included) restored stock 0.4 and
-+        // the chosen sizes were lost. Like FOrcaSlicer
-+        // (AGPL-3.0) storing the choice so it survives
-+        // restart/switch; idea adapted, no code copied.
-+        // ACE colours/lane heads are untouched.
-+        if (PresetBundle* bundle = wxGetApp().preset_bundle) {
-+            std::vector<double> persisted_values;
-+            if (const auto* stored = bundle->project_config
-+                    .option<ConfigOptionFloats>(
-+                        "multiace_nozzle_diameter"))
-+                persisted_values = stored->values;
-+            const auto resolved = multiace::resolve_nozzle_sizes(
-+                persisted_values,
-+                wxGetApp().app_config->get(
-+                    "multiace", "nozzle_sizes_t1_t4"),
-+                nozzle_diameter ? nozzle_diameter->values
-+                                : std::vector<double>{});
-+            head_sizes = resolved.sizes;
-+            if (resolved.persisted) {
-+                auto* diameters = bundle->printers
-+                    .get_edited_preset()
-+                    .config.option<ConfigOptionFloats>(
-+                        "nozzle_diameter", true);
-+                diameters->values.assign(head_sizes.begin(),
-+                                         head_sizes.end());
-+                bundle->project_config
-+                    .option<ConfigOptionFloats>(
-+                        "multiace_nozzle_diameter", true)
-+                    ->values.assign(head_sizes.begin(),
-+                                    head_sizes.end());
-+                wxGetApp().app_config->set(
-+                    "multiace", "nozzle_sizes_t1_t4",
-+                    multiace::serialize_nozzle_sizes(head_sizes));
-+            }
-+        }
-+        new_nozzle_count = multiace::kHeads;
-+    }
-+
-     std::string diam_str = "";
-     if (const auto* pv = printer_config.option<ConfigOptionString>("printer_variant")) // absent in bare configs
-         diam_str = pv->value;
-@@ -9596,14 +13579,20 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
-                                                 nullptr, wxCB_READONLY);
-         
- 
--        for (auto& diameter : diameters) {
--            diameter_combo->AppendString(wxString(diameter) + "mm");
--        }
--        if (diameter_combo->GetCount() == 0 && !diam_str.empty()) {
--            diameter_combo->AppendString(wxString(diam_str) + "mm");
--        }
--        if (diameters.size() < 2) {
--            diameter_combo->Enable(false);
-+        if (is_snapmaker_u1) {
-+            for (double size : multiace::kNozzleSizes)
-+                diameter_combo->AppendString(
-+                    wxString(multiace::format_nozzle_size(size)) + "mm");
-+        } else {
-+            for (auto& diameter : diameters) {
-+                diameter_combo->AppendString(wxString(diameter) + "mm");
-+            }
-+            if (diameter_combo->GetCount() == 0 && !diam_str.empty()) {
-+                diameter_combo->AppendString(wxString(diam_str) + "mm");
-+            }
-+            if (diameters.size() < 2) {
-+                diameter_combo->Enable(false);
-+            }
-         }
- 
-         diameter_combo->Bind(wxEVT_COMBOBOX, [this, diameter_combo, i](wxCommandEvent& event) {
-@@ -9622,6 +13611,92 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
-                 std::string printer_model   = printer_model_opt->value;
-                 bool        is_snapmaker_u1 = boost::icontains(printer_model, "Snapmaker") && boost::icontains(printer_model, "U1");
- 
-+                // SnapMultiACE rev40: on the U1 this tab changes
-+                // ONLY this head's size (T1..T4, before slicing).
-+                // No sync-all, no uniform preset switch, no other
-+                // setting touched; the slicer then slices each
-+                // filament at its head's size alone (ACE lanes
-+                // included, see full_fff_config expansion).
-+                if (is_snapmaker_u1 && i < size_t(multiace::kHeads))
-+                {
-+                    const auto chosen = multiace::parse_nozzle_size(
-+                        diameter_combo->GetValue().ToStdString());
-+                    if (!chosen)
-+                        return;
-+                    PresetBundle* bundle = wxGetApp().preset_bundle;
-+                    auto* diameters = bundle->printers.get_edited_preset()
-+                        .config.option<ConfigOptionFloats>(
-+                            "nozzle_diameter", true);
-+                    // Rev47: Mixte off syncs the four heads
-+                    // (stock), Mixte on changes this head
-+                    // only, like FOrcaSlicer (AGPL-3.0).
-+                    const bool mixte_on =
-+                        (bundle->project_config
-+                             .option<ConfigOptionBool>(
-+                                 "multiace_mixed_nozzle_mode") &&
-+                         bundle->project_config
-+                             .option<ConfigOptionBool>(
-+                                 "multiace_mixed_nozzle_mode")
-+                             ->value) ||
-+                        multiace::mixed_nozzle_sizes(
-+                            multiace::head_nozzle_sizes(
-+                                diameters->values));
-+                    std::array<double, 4> sizes =
-+                        multiace::set_head_nozzle_size(
-+                            multiace::head_nozzle_sizes(
-+                                diameters->values),
-+                            int(i), *chosen);
-+                    if (!mixte_on)
-+                        sizes.fill(*chosen);
-+                    diameters->values.assign(sizes.begin(), sizes.end());
-+                    // Rev45: persist per head (project + app
-+                    // config), like FOrca's stored choice: the
-+                    // edited preset alone was lost on any
-+                    // preset reload (slicing included), back
-+                    // to stock 0.4.
-+                    bundle->project_config
-+                        .option<ConfigOptionFloats>(
-+                            "multiace_nozzle_diameter", true)
-+                        ->values.assign(sizes.begin(),
-+                                        sizes.end());
-+                    wxGetApp().app_config->set(
-+                        "multiace", "nozzle_sizes_t1_t4",
-+                        multiace::serialize_nozzle_sizes(sizes));
-+                    bundle->export_selections(*wxGetApp().app_config);
-+                    wxGetApp().plater()->update_project_dirty_from_presets();
-+                    wxGetApp().plater()->on_config_change(
-+                        bundle->full_config());
-+                    // Mixed sizes + ACE palette whose lane heads are
-+                    // not recorded yet (project synced before rev40):
-+                    // say it plainly, never slice at a guessed size.
-+                    if (multiace::mixed_nozzle_sizes(sizes) &&
-+                        bundle->filament_presets.size() >
-+                            size_t(multiace::kHeads)) {
-+                        std::vector<std::string> lane_ids;
-+                        std::vector<int> lane_heads;
-+                        if (const auto* ids = bundle->project_config
-+                                .option<ConfigOptionStrings>(
-+                                    "multiace_lane_id"))
-+                            lane_ids = ids->values;
-+                        if (const auto* heads = bundle->project_config
-+                                .option<ConfigOptionInts>(
-+                                    "multiace_lane_head"))
-+                            lane_heads = heads->values;
-+                        if (!multiace::filament_nozzle_diameters(
-+                                sizes,
-+                                multiace::effective_lane_heads(
-+                                    lane_ids, lane_heads,
-+                                    bundle->filament_presets.size()),
-+                                bundle->filament_presets.size()))
-+                            show_info(this, wxString::FromUTF8(
-+                                "Buses de tailles différentes : relance "
-+                                "MultiACE Sync avant de découper, pour "
-+                                "que chaque bobine ACE soit découpée à "
-+                                "la taille de sa tête."));
-+                    }
-+                    return;
-+                }
-+
-                 if (is_snapmaker_u1)
-                 {
-                     //check the config has flags to tips switch nozzle and all nozzle will be changed to the same type
-@@ -9666,7 +13741,12 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
-             // Do not event.Skip(): the sidebar-level handler would treat this combo as the bed-type combo.
-         });
-         
--        diameter_combo->SetValue(diam_str.empty() ? wxString() : wxString(diam_str) + "mm");
-+        if (is_snapmaker_u1 && i < head_sizes.size())
-+            diameter_combo->SetValue(
-+                wxString(multiace::format_nozzle_size(head_sizes[i])) +
-+                "mm");
-+        else
-+            diameter_combo->SetValue(diam_str.empty() ? wxString() : wxString(diam_str) + "mm");
- 
-         p->m_nozzle_diameter_lists.push_back(diameter_combo);
- 
-@@ -9726,7 +13806,10 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
-         }
-         default:
-         {
--            tab_name = wxString(_L("Nozzle")) + wxString::Format(" %d", i + 1);
-+            // Rev40: the U1 tabs are the heads themselves, T1..T4.
-+            tab_name = is_snapmaker_u1
-+                ? wxString::Format("T%d", int(i) + 1)
-+                : wxString(_L("Nozzle")) + wxString::Format(" %d", i + 1);
-         }
-             
-         }
-@@ -11634,6 +15717,10 @@ void read_binary_stl(const std::string& filename, std::string& model_id, std::st
+@@ -11634,6 +15490,10 @@ void read_binary_stl(const std::string& filename, std::string& model_id, std::st
  std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_files, LoadStrategy strategy, bool ask_multi)
  {
      std::vector<size_t> empty_result;
@@ -8595,7 +6817,7 @@ index e8894df..85b8ac0 100644
      bool dlg_cont = true;
      bool is_user_cancel = false;
      bool translate_old = false;
-@@ -11783,6 +15870,30 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
+@@ -11783,6 +15643,30 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
  
                      handle_newer_3mf_schema(q, config_loaded);
  
@@ -8626,7 +6848,7 @@ index e8894df..85b8ac0 100644
                      auto imported_string_count = [&config_loaded](const char *key) -> size_t {
                          if (const auto *opt = config_loaded.option<ConfigOptionStrings>(key))
                              return opt->values.size();
-@@ -12716,6 +16827,27 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
+@@ -12716,6 +16600,27 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
              if (msg.ShowModal() == wxID_YES) {}
          }
      }
@@ -8654,7 +6876,7 @@ index e8894df..85b8ac0 100644
      return obj_idxs;
  }
  
-@@ -15838,6 +19970,20 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
+@@ -15838,6 +19743,20 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
      }
  
      PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
@@ -8675,7 +6897,7 @@ index e8894df..85b8ac0 100644
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
-@@ -15963,6 +20109,26 @@ void Plater::priv::on_action_print_all(SimpleEvent&)
+@@ -15963,6 +19882,26 @@ void Plater::priv::on_action_print_all(SimpleEvent&)
      }
  
      PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
@@ -8702,7 +6924,7 @@ index e8894df..85b8ac0 100644
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
-@@ -15988,6 +20154,27 @@ void Plater::priv::on_action_send_gcode(SimpleEvent&)
+@@ -15988,6 +19927,27 @@ void Plater::priv::on_action_send_gcode(SimpleEvent&)
  {
      if (q != nullptr) {
          BOOST_LOG_TRIVIAL(debug) << __FUNCTION__ << ":received export gcode event\n" ;
@@ -8730,7 +6952,7 @@ index e8894df..85b8ac0 100644
          q->send_gcode_legacy();
      }
  }
-@@ -17862,7 +22049,12 @@ void Plater::load_project(wxString const& filename2,
+@@ -17862,7 +21822,12 @@ void Plater::load_project(wxString const& filename2,
      } else if (originfile != "-") {
          strategy = strategy | LoadStrategy::Restore;
      } else {
@@ -8744,7 +6966,7 @@ index e8894df..85b8ac0 100644
              case LoadType::OpenProject: break; // Do nothing
              case LoadType::LoadGeometry:; strategy = LoadStrategy::LoadModel; break;
              default: return; // User cancelled
-@@ -20052,7 +24244,14 @@ bool Plater::open_3mf_file(const fs::path &file_path)
+@@ -20052,7 +24017,14 @@ bool Plater::open_3mf_file(const fs::path &file_path)
  
      bool not_empty_plate = !model().objects.empty();
      bool load_setting_ask_when_relevant = wxGetApp().app_config->get(SETTING_PROJECT_LOAD_BEHAVIOUR) == OPTION_PROJECT_LOAD_BEHAVIOUR_ASK_WHEN_RELEVANT;
@@ -8791,7 +7013,7 @@ index fcb188f..8b4758c 100644
      language_infos.emplace_back(wxLocale::GetLanguageInfo(wxLANGUAGE_ENGLISH));
      for (size_t i = 0; i < translations.GetCount(); ++i) {
 diff --git a/src/slic3r/Utils/Http.cpp b/src/slic3r/Utils/Http.cpp
-index 2337017..e71d163 100644
+index 2337017..0a89a47 100644
 --- a/src/slic3r/Utils/Http.cpp
 +++ b/src/slic3r/Utils/Http.cpp
 @@ -121,6 +121,14 @@ struct Http::priv
@@ -8879,7 +7101,7 @@ index 2337017..e71d163 100644
  {
  	if (timeout < 1) { timeout = priv::DEFAULT_TIMEOUT_CONNECT; }
 diff --git a/src/slic3r/Utils/Http.hpp b/src/slic3r/Utils/Http.hpp
-index 7b2c05b..5bdfa37 100644
+index 7b2c05b..d50a4d1 100644
 --- a/src/slic3r/Utils/Http.hpp
 +++ b/src/slic3r/Utils/Http.hpp
 @@ -98,6 +98,8 @@ public:

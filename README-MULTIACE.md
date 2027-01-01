@@ -2306,213 +2306,48 @@ zip de test seulement, compilation après feu vert de Fabrice.
   en rev36. Tant que ce test n'est pas fait : préparé et testé
   hors ligne, pas « réglé ».
 
+## Rev48 — standard sans ACE, base Release rev37 (2027-01-01)
 
-## Rev40 — plusieurs tailles de buses, même projet, taille seulement (2027-01-01)
+Base **Release rev37 seulement** (`kCurrentRev = 48`), **rien
+compilé (slicer), rien publié** : zip de test seulement. Aucun
+système de buses : rev40-rev47 oubliées à la demande de Fabrice
+(« On oublie », « Répart juste sur la version realases et rend la
+compatible aussi sans ACE »). Un seul changement de fonction :
+le mode standard sans ACE.
 
-Base **rev37 complète** (MakerWorld supprimé, convertisseur,
-Sync, impression directe, Appareil/séchage, onglet MultiACE,
-mise à jour auto : inchangés), **rien compilé (slicer), rien
-publié** : zip de test seulement, compilation après feu vert de
-Fabrice. `kCurrentRev = 40`. Demande : multi-buses simple,
-juste la taille par tête T1/T2/T3/T4 avant découpage, puis le
-slicer gère seul ACE et couleurs.
-
-- **Constat d'origine** : l'interface a déjà un onglet par
-  buse, mais changer une taille synchronisait les quatre et
-  sélectionnait le profil imprimante uniforme correspondant ;
-  et une imprimante rapportant des diamètres différents était
-  refusée (« Current version does not support mixed diameter
-  printing. Please select one nozzle for this print »). Le
-  moteur, lui, indexe `nozzle_diameter` par filament et
-  accepte déjà des diamètres différents (avertissement tour de
-  purge, hauteur de couche ≤ plus petite buse utilisée).
-- **Choix simple, taille seulement** : onglets renommés
-  **T1 T2 T3 T4**, chaque onglet montre la taille de sa tête
-  et ne change qu'elle (0.2 / 0.4 / 0.6 / 0.8, liste fixe U1).
-  Aucun profil imprimante/process/filament sélectionné, aucune
-  hauteur de couche, largeur, température ou autre réglage
-  réécrit. Découpage invalidé comme un changement de réglage
-  d'origine. Autres imprimantes : comportement d'origine
-  inchangé, dialogue de synchronisation compris.
-- **Le slicer gère seul ensuite** : le profil imprimante garde
-  les 4 tailles de têtes ; la configuration composée du
-  découpage (`full_fff_config`) les étend à un diamètre par
-  filament quand les tailles sont mixtes, chaque filament à la
-  taille de la tête où sa voie est branchée. La tête de chaque
-  voie est enregistrée à la synchro MultiACE
-  (`multiace_lane_head`, à côté de `multiace_lane_id`, synchro
-  exacte et Match Mapping, retour arrière compris) : Multi
-  (emplacement = tête), Head (ACE = sa tête, chargeurs
-  d'origine = leur tête), Normal (filaments 1-4 = T1-T4).
-  Sans cet enregistrement (projet synchronisé avant la rev40)
-  et tailles mixtes, aucune taille n'est devinée : l'extension
-  est refusée, le vecteur d'origine est gardé, et le slicer dit
-  de relancer MultiACE Sync avant de découper. Tailles toutes
-  égales : vecteur d'origine inchangé, comportement actuel
-  préservé au caractère près.
-- **Imprimante rapportant des tailles mixtes** : appliquées
-  tête par tête (T1..T4 dans l'ordre rapporté) au lieu du
-  refus d'origine ; rapport illisible = dialogue d'origine
-  gardé. Rapport uniforme : chemin d'origine inchangé.
-- **Limites dites plainement** : une seule hauteur de couche
-  pour tout le projet (le moteur refuse une couche plus haute
-  que la plus petite buse utilisée : choisir le profil process
-  en conséquence, le slicer ne le change pas tout seul) ;
-  tour de purge avec diamètres différents = avertissement
-  d'origine, expérimental ; largeurs de ligne en % suivent le
-  diamètre de chaque filament, largeurs absolues inchangées ;
-  `num_extruders` du G-code composé vaut le nombre de
-  filaments en tailles mixtes (à vérifier sur la U1) ;
-  attribution des couleurs à l'impression inchangée, mais une
-  couleur découpée pour une tête doit être imprimée par une
-  bobine de cette tête pour garder sa largeur de ligne.
-- **Tests** : `test_multiace_nozzles.cpp` (4 tailles, analyse
-  « 0.4mm », une tête à la fois, têtes de voies, extension
-  Normal / Multi 8 / Head 7, refus sans tête connue en mixte,
-  uniforme inchangé, plans de synchro enregistrant les têtes)
-  + `test_nozzles_integration.py` (onglets T1-T4, pas de
-  synchronisation totale sur U1, rapport mixte appliqué,
-  extension seulement en mixte, rev37 gardée entière) + mise
-  à jour rev40. Suite hors ligne : voir rapport. Patch :
-  régénéré depuis la source 2.4.3 propre + rev37, écart avec
-  le patch rev37 limité à cette fonction.
-- **À prouver en vrai, après feu vert de compilation** :
-  onglets T1-T4 visibles, changer T3 seul (les trois autres
-  tailles ne bougent pas, aucun profil ne change) ; projet
-  2 couleurs sur T1 0.4 / T3 0.6 découpé sans erreur,
-  largeurs visiblement différentes dans l'aperçu ; MultiACE
-  Sync puis pièce ACE découpée et imprimée surveillée ;
-  retour à 4×0.4 = comme avant ; synchro des buses depuis
-  l'imprimante avec tailles mixtes appliquées tête par tête.
-  Tant que ce test n'est pas fait : préparé et testé hors
-  ligne, pas « réglé ».
-
-
-## Rev46 — version à part multi-diamètre, base Release rev37 (2027-01-01)
-
-Base **Release rev37 complète** (v1.2.0-rev37 Latest, inchangée,
-rien republié) + **un seul changement de fonction : le
-multi-diamètre**, regroupé depuis les préparations rev40
-(taille par tête T1-T4 dans Préparer), rev44 (onglet Buses,
-couleurs affectées visibles) et rev45 (tailles persistantes),
-**sans** rev41-45 coût/Appareil/animation. **Rien compilé
-(slicer), rien publié** : zip de test seulement, Fabrice teste
-avant toute publication. `kCurrentRev = 46`.
-
-- **Crédits AGPL** : fonction copiée/adaptée de FOrcaSlicer
-  (jiyang1018/FOrcaSlicer, AGPL-3.0 : taille par tête, onglets
-  par buse, choix mémorisé) et Snorca MultiAce
-  (Mnemonic3D/Snorca-MultiAce, AGPL-3.0 : correspondance
-  filament → buse, grille par buse, construit sur
-  FOrcaSlicer). Crédits dans NOTICE-MULTIACE.md et
-  `MultiAceNozzles.hpp` ; code AGPL-3.0, source dans le zip.
-  Aucun patch SSH Companion Snorca, aucun réglage
-  imprimante/multiACE/firmware touché.
-- **Couleurs ACE gardées** : synchro, palette, attribution et
-  impression directe rev37 inchangées ; la tête de chaque voie
-  ACE est enregistrée à MultiACE Sync, chaque filament est
-  découpé à la taille de sa tête et affiché sous elle dans
-  Buses (pastille vraie couleur + numéro). Projet synchronisé
-  avant rev40 et tailles mixtes : relancer MultiACE Sync, le
-  slicer le dit, aucune taille devinée.
-- **Taille seulement** : 0.2 / 0.4 / 0.6 / 0.8 par tête avant
-  découpage (Préparer T1-T4 ou onglet Buses, même donnée),
-  mémorisée dans le projet (3MF) et l'application (redémarrage,
-  nouveau projet, rechargement de profil). Imprimante
-  rapportant des tailles mixtes : appliquées tête par tête.
-  Uniforme = comportement rev37 inchangé.
-- **Limites** : une seule hauteur de couche (≤ plus petite
-  buse utilisée), tour de purge mixte expérimentale, couleur
-  découpée pour une tête à imprimer par une bobine de cette
-  tête. Ni largeur/vitesse par buse ni paroi
-  extérieure/intérieure séparées.
-- **Tests hors ligne** : `test_multiace_nozzles.cpp`,
-  `test_nozzles_integration.py` (crédits FOrca/Snorca, aucun
-  coût/Appareil rev41-45, couleurs ACE, persistance),
-  `test_no_makerworld.py`, `test_multiace_update.cpp` rev46,
-  suite complète du paquet. À prouver en vrai après feu vert
-  de compilation : Buses T1 0,4 / T3 0,6, découpage 2 couleurs
-  ACE, tailles gardées après découpage/redémarrage, pièce ACE
-  surveillée, retour 4×0,4. Pas « réglé » avant ce test.
-
-## Rev47 — vrai FOrca buses mixtes, OW/IW, largeur/vitesse par buse (2027-01-01)
-
-Base **Release rev37 complète** (v1.2.0-rev37 Latest, inchangée,
-rien republié) + rev46 (taille par tête, onglet Buses, tailles
-mémorisées) + **un seul changement de fonction : les buses
-mixtes exactement comme FOrcaSlicer**, plus la **correction du
-mode standard sans ACE**. **Rien compilé (slicer), rien
-publié** : zip de test seulement, Fabrice teste avant toute
-publication. `kCurrentRev = 47`.
-
-- **Crédits AGPL** : FOrcaSlicer (jiyang1018/FOrcaSlicer,
-  https://github.com/jiyang1018/FOrcaSlicer, AGPL-3.0) et
-  Snorca MultiAce (Mnemonic3D/Snorca-MultiAce,
-  https://github.com/Mnemonic3D/Snorca-MultiAce, AGPL-3.0,
-  construit sur FOrcaSlicer). Mécanisme adapté, crédits dans
-  NOTICE-MULTIACE.md, `MultiAceNozzles.hpp` et chaque fichier
-  moteur touché ; code AGPL-3.0, source dans le zip. Aucun
-  patch SSH Companion, aucun réglage imprimante/multiACE/
-  firmware touché.
-- **Mode Mixte** (interrupteur onglet Buses, comme le
-  désync FOrca) : coupé = origine, une taille synchronisée
-  sur les 4 têtes, OW et IW sur le même filament, aucun
-  réglage process touché. Allumé = chaque tête garde sa
-  taille, sa largeur et sa vitesse, même à diamètre égal.
-  Un projet rev46 déjà en tailles mixtes passe en Mixte tout
-  seul. Couper Mixte resynchronise sur T1.
-- **OW / IW séparés** : OW (paroi extérieure visible) et IW
-  (parois intérieures) choisies par filament dans Buses
-  (numéro, tête, taille, couleur affichés), comme FOrca
-  `wall_filament` = OW + `inner_wall_filament` = IW. Le
-  moteur suit jusqu'au bout : région (extrudeur par rôle),
-  espacement OW→IW à la moyenne des deux largeurs, ordre des
-  outils (IW collecté seulement si boucles intérieures sur la
-  couche), G-code (collections de périmètres séparées par
-  rôle), peinture multicolore (OW+IW = filament peint, la
-  couleur peinte est gardée).
-- **Largeur et vitesse par buse** : par tête T1-T4, largeur
-  OW, largeur IW, vitesse OW, vitesse IW dans Buses. Auto :
-  largeur OW 105 % et IW 112,5 % du diamètre de la tête
-  (0,42/0,45 sur 0,4 comme l'origine), vitesse = profil
-  process ; toute valeur modifiée est mémorisée (projet 3MF +
-  application, redémarrage compris). Tableaux résolus par
-  buse, étendus par filament via la tête de voie ACE, posés
-  dans les réglages de région que le moteur lit ; remplissage,
-  solide, surface supérieure et gap suivent aussi la buse qui
-  les imprime (scalaire process ramené à son diamètre).
-  Valeur absurde (ex. ligne 1,0 sur buse 0,2) ou tête de voie
-  ACE inconnue avec valeurs différentes : rien n'est posé,
-  config d'origine gardée, jamais deviné.
-- **Correction sans ACE standard** : installation Normal =
-  4 filaments de têtes, aucune voie ACE. Têtes = identité
-  T1-T4 par construction : aucun MultiACE Sync nécessaire
-  pour découper, un vieux vecteur de voies ACE ne fuit pas
-  dans le projet, Mixte coupé = config d'origine intacte,
-  Mixte allumé = OW/IW directement sur les têtes.
-- **Couleurs ACE gardées** : synchro, palette, attribution,
-  impression directe rev37 inchangées ; chaque bobine ACE est
-  découpée à la taille/largeur/vitesse de sa tête.
-- **Limites dites** : une seule hauteur de couche (≤ 0,75 ×
-  plus petite buse utilisée, garde FOrca), tour de purge et
-  supports pas encore par buse, réglage OW/IW dans l'onglet
-  Buses seulement (pas dans l'onglet process), envoi direct
-  depuis le slicer (écran imprimante et buses mixtes : comme
-  FOrca, non garanti par le firmware). Contexte des nouveaux
-  hunks moteur pris sur les lignes d'origine autour de la
-  fonction FOrca (base FOrca 2.3.2, nous 2.4.3) : le
-  `git apply --check` du workflow de compilation les vérifiera
-  bruyamment avant tout build, rien n'est publié avant.
-- **Tests hors ligne** : `test_multiace_nozzles.cpp` étendu
-  (Mixte, OW/IW, auto largeur/vitesse, refus, expansion ACE,
-  espacement OW/IW, hauteur de couche, sans ACE identité ;
-  logique buses compilée seule verte, le test complet exige
-  `nlohmann/json.hpp` absent ici comme avant),
-  `test_nozzles_integration.py` (fichiers moteur, crédits,
-  Mixte coupé = origine), suite Python complète verte, C++
-  compilables ici verts (8 sans nlohmann, comme avant).
-  À prouver en vrai après feu vert de compilation : Mixte
-  coupé sans ACE = comme avant ; Mixte T1 0,2 OW / T3 0,6 IW
-  découpé, aperçu OW fine IW large, vitesses différentes
-  dans le G-code ; pièce ACE surveillée ; retour Mixte coupé
-  4×0,4. Pas « réglé » avant ce test.
+- **Blocage rev37 trouvé** : une U1 sans ACE et sans service
+  multiACE installé répond 404 sur `/multiace/api/state`.
+  MultiACE Sync (exacte et fenêtre) refusait alors la synchro,
+  la fenêtre Imprimer ouvrait déconnectée avec Imprimer/Envoyer
+  désactivés, et l'aide de lancement direct exigeait encore le
+  service (état « imprimante libre », options, file Print Hub)
+  même en Normal. Seul l'onglet Appareil savait déjà lire les
+  4 têtes d'origine depuis `print_task_config`.
+- **Correction** : 404 sur l'état = service absent (pas en
+  panne) + `print_task_config` lisible → état Normal, exactement
+  les 4 têtes d'origine T1-T4, vraies couleurs/matières quand
+  l'imprimante les donne, rien inventé (tête vide = aucune
+  couleur). Sync exacte, fenêtre Sync et fenêtre Imprimer
+  utilisent ce repli ; la fenêtre Imprimer ouvre connectée en
+  Normal, attribution T1-T4, impression directe possible.
+- **ACE inchangé** : service présent = chemins rev37 exacts.
+  Service en panne (502/timeout) = comportement rev37
+  (déconnecté, palette gardée), jamais de bascule silencieuse
+  en Normal sur une installation ACE.
+- **Lancement direct Normal sans service** : imprimante libre
+  lue via Moonraker `print_stats` (lecture seule) ; options
+  Nivellement/Dynamic flow/Timelapse écrites en ligne
+  `SET_PRINT_PREFERENCES` dans une copie si l'endpoint options
+  répond 404 (même ligne que l'envoi en attente, fichier
+  d'origine intact) ; envoi sans imprimer gardé dans les
+  fichiers imprimante si la file Print Hub répond 404 (copie
+  file retirée, rien ne démarre tout seul). Tout autre refus
+  garde le comportement rev37.
+- **À prouver en vrai, après feu vert de compilation** : U1
+  sans ACE ni service multiACE — Sync donne 4 filaments T1-T4
+  aux vraies couleurs, découper, Imprimer lance en direct
+  (options cochées comprises), Envoyer sans imprimer dépose le
+  fichier dans les fichiers imprimante ; et chez Fabrice en
+  Multi 2 ACE, Sync/direct/séchage comme en rev37. Tant que ce
+  test n'est pas fait : préparé et testé hors ligne, pas
+  « réglé ».
