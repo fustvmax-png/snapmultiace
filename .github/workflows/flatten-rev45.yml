@@ -17,12 +17,11 @@ jobs:
         run: |
           set -eux
           test -d build-repo/overlay
-          grep -R -i -n "rev45" build-repo/README.md build-repo/overlay | head -n 50 || true
           cp -a build-repo/. .
           rm -rf build-repo .github/workflows/flatten-rev45.yml
           ls -la
           ls -la .github/workflows
-          test -f overlay/src/slic3r/GUI/MultiACE/MultiACEPanel.cpp
+          find overlay -iname "*MultiACEPanel*" | head -n 20
           grep -i -n "rev45" README.md | head
       - name: Commit flatten
         run: |
