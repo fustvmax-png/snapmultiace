@@ -7,7 +7,7 @@
 using namespace multiace;
 
 int main() {
-    // Stage order, labels the tester asked for, percent increasing.
+    // Stage order, labels Fabrice asked for, percent increasing.
     auto spools = print_progress(PrintStage::Spools);
     auto prepare = print_progress(PrintStage::Prepare);
     auto prefs = print_progress(PrintStage::Prefs);
@@ -104,6 +104,53 @@ int main() {
         "{\"ok\": false, \"stage\": \"prepare\", \"fallback_inbox\": true, "
         "\"error\": \"bobine \\\"vide\\\"\\nréessaie \\u00e9\"}");
     assert(esc.error == "bobine \"vide\"\nréessaie é");
+
+    // Rev11 send-without-printing: same percents, waiting wording,
+    // cancel rules unchanged, print wording untouched by default.
+    auto waiting = print_progress(PrintStage::Waiting, -1, -1, true);
+    assert(waiting.percent == 97 && !waiting.cancel_allowed);
+    assert(waiting.label.find("file MultiACE (Print Hub)") !=
+           std::string::npos); // rev16 queue registration
+    assert(print_stage_from_name("waiting") == PrintStage::Waiting);
+    auto done_wait = print_progress(PrintStage::Done, -1, -1, true);
+    assert(done_wait.percent == 100);
+    assert(done_wait.label.find("Envoyé sans imprimer") !=
+           std::string::npos);
+    assert(done_wait.label.find("file MultiACE (Print Hub)") !=
+           std::string::npos);
+    assert(print_progress(PrintStage::Done).label ==
+           "Impression lancée.");
+    assert(print_progress(PrintStage::Cancelled, -1, -1, true)
+               .label.find("rien n'a été envoyé") !=
+           std::string::npos);
+    assert(print_progress(PrintStage::Cancelled)
+               .label.find("rien n'a été lancé") != std::string::npos);
+    assert(print_progress(PrintStage::Upload, 500, 1000, true)
+               .percent == 78);
+    assert(!print_progress(PrintStage::Upload, 500, 1000, true)
+                .cancel_allowed);
+    assert(print_progress(PrintStage::Prepare, -1, -1, true)
+               .cancel_allowed);
+    auto parsed_wait = parse_progress_json(
+        "{\"stage\":\"waiting\"}", true);
+    assert(parsed_wait && parsed_wait->stage == PrintStage::Waiting);
+    assert(parsed_wait->percent == 97);
+    auto parsed_done_wait = parse_progress_json(
+        "{\"stage\":\"done\"}", true);
+    assert(parsed_done_wait &&
+           parsed_done_wait->label.find("sans imprimer") !=
+               std::string::npos);
+
+    // Rev11 result: waiting success closes the page, print_started
+    // false, send_only/waiting parsed; direct result unchanged.
+    auto wait_ok = parse_direct_result(
+        "{\"ok\": true, \"stage\": \"done\", \"error\": \"\", "
+        "\"fallback_inbox\": false, \"print_started\": false, "
+        "\"send_only\": true, \"waiting\": true}");
+    assert(wait_ok.present && wait_ok.ok && wait_ok.send_only);
+    assert(wait_ok.waiting && !wait_ok.print_started);
+    assert(direct_outcome(wait_ok) == DirectOutcome::SuccessClose);
+    assert(ok.print_started && !ok.send_only && !ok.waiting);
 
     std::cout << "multiace progress tests OK\n";
     return 0;

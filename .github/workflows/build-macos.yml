@@ -1,0 +1,335 @@
+name: SnapMultiACE macOS Build (rev37 test)
+# Rev37 Mac TEST build only: workflow artifacts, publishes NOTHING
+# (no Release, no tag, permissions read-only). Base = rev36 with
+# the MakerWorld page removed and the foreign-3MF converter kept,
+# exactly the rev37 Windows code: multiace.patch is byte-identical,
+# the two Windows-only spots (python.exe path, hidden console flag)
+# are rewritten below with exact-match checks, like the identity
+# rewrites of the Windows workflow.
+# NOT tested on a real Mac (Fabrice has none): first run is for the
+# Mac tester. Ad-hoc signature only (no paid Apple Developer
+# account, no notarization): Gatekeeper warns on first launch,
+# right-click the app > Open. Separate DMG per architecture
+# (arm64 = Apple Silicon, x86_64 = Intel), like Snapmaker's own
+# Mac downloads, because the bundled Python interpreter is
+# per-architecture. Auto-update stays Windows-only (the slicer
+# already says so clearly on Mac).
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: snapmultiace-macos-rev37
+  cancel-in-progress: false
+jobs:
+  build:
+    name: Build macOS ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x86_64]
+    runs-on: macos-15
+    timeout-minutes: 360
+    steps:
+      - name: Checkout test overlay
+        uses: actions/checkout@v5
+        with:
+          path: overlay-repo
+          lfs: 'false'
+      - name: Checkout Snapmaker Orca v2.4.3
+        uses: actions/checkout@v5
+        with:
+          repository: Snapmaker/OrcaSlicer
+          ref: v2.4.3
+          path: snap-src
+          lfs: 'true'
+          submodules: recursive
+      - name: Apply SnapMultiACE patch and overlay
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C snap-src apply --check ../overlay-repo/multiace.patch
+          git -C snap-src apply ../overlay-repo/multiace.patch
+          cp -R overlay-repo/overlay/. snap-src/
+          cp overlay-repo/README-MULTIACE.md overlay-repo/NOTICE-MULTIACE.md snap-src/
+          # MakerWorld page must stay gone, converter must stay in.
+          test ! -e snap-src/src/libslic3r/MultiAceMakerWorld.hpp
+          test -f snap-src/src/libslic3r/MultiAceConvert3mf.hpp
+          test -f snap-src/src/libslic3r/MultiAceTab.hpp
+          if grep -rqi 'makerworld\.com' snap-src/src/slic3r/GUI/MainFrame.cpp snap-src/src/slic3r/GUI/Plater.cpp; then
+            echo 'ERROR: MakerWorld leftover in GUI sources'; exit 1
+          fi
+          git -C snap-src status --short
+      - name: SnapMultiACE identity and Mac rewrites (exact-match checked)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib, sys
+          def replace_checked(path, old, new, required=True, count=None):
+              p = pathlib.Path(path)
+              text = p.read_text()
+              n = text.count(old)
+              if n == 0:
+                  if required:
+                      print(f'ERROR: anchor not found in {path}: {old}'); sys.exit(1)
+                  print(f'optional anchor absent in {path}: {old}'); return
+              if count is not None and n != count:
+                  print(f'ERROR: anchor count {n} != {count} in {path}: {old}'); sys.exit(1)
+              p.write_text(text.replace(old, new))
+              print(f'{path}: {n} x {old!r} -> {new!r}')
+          # Same identity anchors as the Windows workflow (no .rc on Mac).
+          replace_checked('snap-src/src/CMakeLists.txt',
+              'OUTPUT_NAME "snapmaker-orca"', 'OUTPUT_NAME "SnapMultiACE"')
+          replace_checked('snap-src/src/CMakeLists.txt',
+              'SLIC3R_APP_CMD "snapmaker-orca"', 'SLIC3R_APP_CMD "SnapMultiACE"', required=False)
+          replace_checked('snap-src/src/libslic3r/libslic3r.h',
+              'SLIC3R_APP_FULL_NAME "Snapmaker Orca"', 'SLIC3R_APP_FULL_NAME "SnapMultiACE"')
+          replace_checked('snap-src/src/libslic3r/libslic3r.h',
+              'GCODEVIEWER_APP_NAME "Snapmaker_Orca G-code Viewer"',
+              'GCODEVIEWER_APP_NAME "SnapMultiACE G-code Viewer"', required=False)
+          replace_checked('snap-src/src/libslic3r/libslic3r.h',
+              '"Snapmaker_OrcaGcodeViewer"', '"SnapMultiACEGcodeViewer"')
+          replace_checked('snap-src/CMakeLists.txt',
+              'SLIC3R_APP_CMD "snapmaker-orca"', 'SLIC3R_APP_CMD "SnapMultiACE"', required=False)
+          replace_checked('snap-src/src/slic3r/GUI/GUI_App.cpp',
+              'title    = "Snapmaker Orca";', 'title    = "SnapMultiACE";')
+          replace_checked('snap-src/src/slic3r/GUI/GUI_App.cpp',
+              'version_display = std::string("Snapmaker Orca ")',
+              'version_display = std::string("SnapMultiACE ")')
+          replace_checked('snap-src/src/slic3r/GUI/AboutDialog.cpp',
+              '_L("Snapmaker Orca ")', '_L("SnapMultiACE ")')
+          replace_checked('snap-src/src/slic3r/GUI/AboutDialog.cpp',
+              'ScalableBitmap(this, "Snapmaker_Orca_about", 250)',
+              'ScalableBitmap(this, Slic3r::var("Snapmaker_Orca_192px.png"), wxBITMAP_TYPE_PNG)')
+          # Config migration hook, identical to Windows.
+          gui = pathlib.Path('snap-src/src/slic3r/GUI/GUI_App.cpp')
+          text = gui.read_text()
+          anchor = 'SetAppName(SLIC3R_APP_KEY);'
+          if text.count(anchor) != 1:
+              print('ERROR: SetAppName anchor count != 1'); sys.exit(1)
+          call = anchor + '\n    multiace::migrate_legacy_config(wxStandardPaths::Get().GetUserDataDir().ToUTF8().data(), wxStandardPaths::Get().GetExecutablePath().ToUTF8().data()); // SnapMultiACE rev20'
+          text = text.replace(anchor, call)
+          text = '#include "libslic3r/MultiAceConfigMigration.hpp" // SnapMultiACE rev20\n' + text
+          gui.write_text(text)
+          print('config migration hook installed')
+          # --- Mac-only rewrites (patch itself stays byte-identical) ---
+          # 1. Bundled interpreter: python/bin/python3 wrapper (below),
+          #    never python.exe. Exactly one call site.
+          replace_checked('snap-src/src/slic3r/GUI/Plater.cpp',
+              'res_dir / "multiace" / "python" / "python.exe"',
+              'res_dir / "multiace" / "python" / "bin" / "python3"', count=1)
+          # 2. wxEXEC_HIDE_CONSOLE is a Windows flag: drop it on Mac.
+          #    Two occurrences in the patched tree (direct launch in
+          #    Plater.cpp, update helper in MainFrame.cpp which is
+          #    already inside #ifdef _WIN32 and stays uncompiled).
+          total = 0
+          for path in ('snap-src/src/slic3r/GUI/Plater.cpp',
+                       'snap-src/src/slic3r/GUI/MainFrame.cpp'):
+              p = pathlib.Path(path); t = p.read_text()
+              n = t.count('wxEXEC_ASYNC | wxEXEC_HIDE_CONSOLE')
+              total += n
+              p.write_text(t.replace('wxEXEC_ASYNC | wxEXEC_HIDE_CONSOLE', 'wxEXEC_ASYNC'))
+              print(f'{path}: {n} x hide-console flag dropped')
+          if total != 2:
+              print(f'ERROR: hide-console occurrences {total} != 2'); sys.exit(1)
+          PY
+          for icon in Snapmaker_Orca_192px.png SnapMultiACE.png; do
+            test -f "snap-src/resources/images/$icon" || { echo "logo overlay missing: $icon"; exit 1; }
+          done
+          test -f snap-src/src/libslic3r/MultiAceConfigMigration.hpp
+          ls snap-src/resources/images/*.icns 2>/dev/null || echo 'no upstream .icns in resources/images (generated at packaging)'
+      - name: Bundle Python interpreter for direct launch (per arch)
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Direct launch runs multiace_direct_prepare.py (stdlib only)
+          # with a bundled interpreter, no user Python needed, exactly
+          # like Windows. python-build-standalone install_only build
+          # for this architecture; a tiny wrapper falls back to the
+          # system /usr/bin/python3 if the bundled one cannot run, so
+          # direct launch degrades clearly instead of breaking.
+          # NOTE before any public Mac release: pin + verify the
+          # SHA256 of this archive (not pinned for this test build).
+          arch='${{ matrix.arch }}'
+          if [ "$arch" = arm64 ]; then pbs_arch=aarch64; else pbs_arch=x86_64; fi
+          url="https://github.com/astral-sh/python-build-standalone/releases/download/20241219/cpython-3.12.8+20241219-${pbs_arch}-apple-darwin-install_only.tar.gz"
+          mkdir -p snap-src/resources/multiace/python/bin
+          if curl -fsSL "$url" -o python-standalone.tar.gz; then
+            mkdir -p snap-src/resources/multiace/python/python-real
+            tar -xzf python-standalone.tar.gz -C snap-src/resources/multiace/python/python-real --strip-components=1
+            ls snap-src/resources/multiace/python/python-real/bin/
+          else
+            echo "::warning::bundled Python download failed ($url); wrapper will use /usr/bin/python3"
+          fi
+          cat > snap-src/resources/multiace/python/bin/python3 <<'EOF'
+          #!/bin/sh
+          # SnapMultiACE rev37 Mac: bundled interpreter first,
+          # system python3 as fallback (direct launch helper).
+          here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+          real="$here/../python-real/bin/python3"
+          if [ -x "$real" ]; then exec "$real" "$@"; fi
+          exec /usr/bin/python3 "$@"
+          EOF
+          chmod +x snap-src/resources/multiace/python/bin/python3
+          test -f snap-src/resources/multiace/multiace_direct_prepare.py
+          test -f snap-src/resources/multiace/ace_photo.jpg
+          test -f snap-src/resources/multiace/u1_printer.png
+          # The wrapper must run the runner's syntax check on the
+          # runner arch; cross-arch (x86_64 on arm64) may need Rosetta,
+          # so only hard-fail for arm64.
+          if [ "$arch" = arm64 ]; then
+            snap-src/resources/multiace/python/bin/python3 --version
+            snap-src/resources/multiace/python/bin/python3 -m py_compile snap-src/resources/multiace/multiace_direct_prepare.py
+          else
+            snap-src/resources/multiace/python/bin/python3 --version || echo '::warning::x86_64 python not runnable on this runner (Rosetta absent?), bundle kept as-is'
+          fi
+      - uses: lukka/get-cmake@latest
+        with:
+          cmakeVersion: '~3.28.0'
+      - name: Install build tools
+        shell: bash
+        run: |
+          brew install automake texinfo libtool pkgconf yasm nasm ninja gettext autoconf
+          mkdir -p "snap-src/deps/build/${{ matrix.arch }}"
+          df -hI /
+          ./snap-src/build_release_macos.sh -h || true
+      - name: Restore deps cache
+        id: deps-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: snap-src/deps/build/${{ matrix.arch }}/OrcaSlicer_dep
+          key: macos15-${{ matrix.arch }}-snapmaker-orca-243-deps-${{ hashFiles('snap-src/deps/**') }}
+      - name: Build dependencies
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        shell: bash
+        working-directory: snap-src
+        run: ./build_release_macos.sh -dx -j 3 -a ${{ matrix.arch }} -t 10.15
+      - name: Save deps cache
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: snap-src/deps/build/${{ matrix.arch }}/OrcaSlicer_dep
+          key: ${{ steps.deps-cache.outputs.cache-primary-key }}
+      - name: Prune deps build tree
+        shell: bash
+        run: |
+          cd "snap-src/deps/build/${{ matrix.arch }}"
+          find . -mindepth 1 -maxdepth 1 ! -name 'OrcaSlicer_dep' -exec rm -rf {} +
+          df -hI /
+      - name: Build slicer
+        shell: bash
+        working-directory: snap-src
+        run: ./build_release_macos.sh -sx -j 3 -a ${{ matrix.arch }} -t 10.15
+      - name: Audit bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          # App bundle name is upstream's (Snapmaker_Orca.app or
+          # similar): discover it, expect exactly one, fail loud.
+          apps=$(find "snap-src/build/${{ matrix.arch }}" -maxdepth 3 -name '*.app' -type d)
+          echo "app bundles found:"; echo "$apps"
+          count=$(printf '%s\n' "$apps" | grep -c . || true)
+          if [ "$count" != 1 ]; then echo "ERROR: expected exactly 1 .app, got $count"; exit 1; fi
+          app=$(printf '%s\n' "$apps" | head -n 1)
+          echo "APP=$app" >> "$GITHUB_ENV"
+          res="$app/Contents/Resources"
+          test -f "$res/multiace/multiace_direct_prepare.py"
+          test -x "$res/multiace/python/bin/python3"
+          test -f "$res/multiace/ace_photo.jpg"
+          test -f "$res/multiace/u1_printer.png"
+          if grep -rqi 'makerworld\.com' "$res/multiace"; then
+            echo 'ERROR: MakerWorld leftover in bundled resources'; exit 1
+          fi
+          exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          echo "CFBundleExecutable=$exe"
+          test -x "$app/Contents/MacOS/$exe"
+          lipo -info "$app/Contents/MacOS/$exe" || true
+          # Only a generic example IP may appear in our bundled files.
+          if grep -rEo '192\.168\.[0-9]+\.[0-9]+' "$res/multiace" | grep -v '192\.168\.1\.50' | grep -q .; then
+            echo 'ERROR: non-generic IP in bundled MultiACE files'; exit 1
+          fi
+          echo 'Audit OK'
+      - name: Build preset cache if upstream script exists
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f snap-src/scripts/build_preset_cache.sh ]; then
+            ./snap-src/scripts/build_preset_cache.sh -b "snap-src/build/${{ matrix.arch }}" "$APP/Contents/Resources/profiles" || echo '::warning::preset cache step failed, continuing (first launch builds it)'
+          else
+            echo 'no build_preset_cache.sh in Snapmaker Orca v2.4.3, skipped'
+          fi
+      - name: Rename, icon, ad-hoc sign and create DMG
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dmg-root
+          cp -R "$APP" dmg-root/SnapMultiACE.app
+          app=dmg-root/SnapMultiACE.app
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleName SnapMultiACE' "$app/Contents/Info.plist" || true
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleDisplayName string SnapMultiACE' "$app/Contents/Info.plist" 2>/dev/null \
+            || /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName SnapMultiACE' "$app/Contents/Info.plist"
+          # Our logo as the app icon (.icns generated from the
+          # overlay PNG, sizes up to 256px source).
+          iconset=SnapMultiACE.iconset
+          mkdir -p "$iconset"
+          src=overlay-repo/overlay/resources/images/SnapMultiACE.png
+          for size in 16 32 64 128 256; do
+            sips -z $size $size "$src" --out "$iconset/icon_${size}x${size}.png" >/dev/null
+          done
+          cp "$iconset/icon_32x32.png" "$iconset/icon_16x16@2x.png"
+          cp "$iconset/icon_64x64.png" "$iconset/icon_32x32@2x.png"
+          cp "$iconset/icon_256x256.png" "$iconset/icon_128x128@2x.png"
+          iconutil -c icns "$iconset" -o "$app/Contents/Resources/SnapMultiACE.icns"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleIconFile SnapMultiACE.icns' "$app/Contents/Info.plist" \
+            || /usr/libexec/PlistBuddy -c 'Add :CFBundleIconFile string SnapMultiACE.icns' "$app/Contents/Info.plist"
+          # Ad-hoc signature only (no paid Apple Developer account,
+          # no notarization): Gatekeeper warns, right-click > Open.
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          ln -sfn /Applications dmg-root/Applications
+          cp overlay-repo/README-MULTIACE.md overlay-repo/NOTICE-MULTIACE.md dmg-root/
+          cat > dmg-root/LISEZ-MOI-MAC.txt <<'EOF'
+          SnapMultiACE rev37 - version Mac de TEST, non officielle,
+          pas encore testee sur un vrai Mac. Base rev36, page
+          MakerWorld supprimee, convertisseur 3MF garde (un fichier
+          telecharge ailleurs s'ouvre converti pour la U1).
+          Glissez SnapMultiACE.app dans Applications.
+          Premier lancement : clic droit sur l'application > Ouvrir
+          (pas de signature Apple payante, macOS avertit, c'est normal).
+          Configurez votre propre imprimante Snapmaker U1.
+          Mise a jour automatique : Windows seulement pour l'instant.
+
+          SnapMultiACE rev37 - Mac TEST build, unofficial, not yet
+          tested on a real Mac. MakerWorld page removed, foreign
+          3MF converter kept. Drag SnapMultiACE.app into
+          Applications. First launch: right-click the app > Open
+          (no paid Apple signature, macOS warns, this is expected).
+          Configure your own Snapmaker U1 printer.
+          Automatic update: Windows only for now.
+          EOF
+          dmg="SnapMultiACE-rev37_Mac_${{ matrix.arch }}.dmg"
+          hdiutil create -volname 'SnapMultiACE rev37' -srcfolder dmg-root -ov -format UDZO "$dmg"
+          shasum -a 256 "$dmg" > "SHA256SUMS-${{ matrix.arch }}.txt"
+          cat "SHA256SUMS-${{ matrix.arch }}.txt"
+      - name: Upload DMG artifact (test only, nothing published)
+        uses: actions/upload-artifact@v4
+        with:
+          name: SnapMultiACE-rev37-Mac-${{ matrix.arch }}-test
+          path: |
+            SnapMultiACE-rev37_Mac_${{ matrix.arch }}.dmg
+            SHA256SUMS-${{ matrix.arch }}.txt
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failure-logs-macos-rev37-${{ matrix.arch }}
+          path: |
+            snap-src/deps/build/**/*-err.log
+            snap-src/deps/build/**/*-out.log
+            snap-src/build/**/CMakeFiles/CMake*.log
+          if-no-files-found: ignore
+          retention-days: 3

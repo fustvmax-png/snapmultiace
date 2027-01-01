@@ -95,10 +95,16 @@ int main() {
         for (size_t i = 0; i < 8; ++i)
             assert(match.old_to_new[i] == static_cast<int>(i));
 
-        // Same lane twice refused; empty lane refused; missing refused.
+        // Rev13: same lane twice allowed (Fabrice Head 7, ACE 1-1
+        // for two present colors): both rows take that spool,
+        // count unchanged. Empty lane / missing still refused.
         assignment[3] = 6;
-        assert(!plan_match_mapping(project, {1, 3, 5},
-                                   state.lanes, assignment).apply);
+        SyncPlan same_spool = plan_match_mapping(
+            project, {1, 3, 5}, state.lanes, assignment);
+        assert(same_spool.apply && same_spool.rows.size() == 8);
+        assert(same_spool.rows[1].stable_id == "U1|ACE:1:2");
+        assert(same_spool.rows[3].stable_id == "U1|ACE:1:2");
+        assert(same_spool.rows[1].color == same_spool.rows[3].color);
         assignment[3] = 0;
         state.lanes[7].ready = false;
         state.lanes[7].color.reset();
@@ -183,7 +189,7 @@ int main() {
         assert(exact.width <= 1180 && exact.height <= 940);
     }
 
-    // Rev8 crash fix, real case the tester 2026-12-29: assigning colors
+    // Rev8 crash fix, real case Fabrice 2026-12-29: assigning colors
     // BEFORE slicing crashed; slicing first then Sync worked.
     // Unsliced = no volumes, no thumbnail, ALL project colors shown.
     {
@@ -203,21 +209,24 @@ int main() {
         UsedFilaments unsliced = used_filaments({}, project.size());
         assert(!unsliced.from_slice);
         assert(unsliced.indices.size() == project.size());
-        // Match Mapping opening + menu preselection: no throw, spools
-        // filled uniquely, extra colors left unselected (-1).
+        // Match Mapping opening + menu preselection: no throw.
+        // Rev13: distinct spools first, extra colors reuse their
+        // best spool (same bobine), none left unselected.
         std::vector<int> assignment = default_assignment_used(
             project, parsed.lanes, {}, unsliced.indices);
         assert(assignment.size() == project.size());
         int assigned = 0;
         std::vector<bool> taken(parsed.lanes.size(), false);
         for (int lane : assignment) {
-            if (lane < 0) continue;
+            assert(lane >= 0);
             assert(lane < static_cast<int>(parsed.lanes.size()));
-            assert(!taken[lane]);
             taken[lane] = true;
             ++assigned;
         }
-        assert(assigned == 8);
+        assert(assigned == 12);
+        int distinct = 0;
+        for (bool t : taken) distinct += t ? 1 : 0;
+        assert(distinct == 8); // every spool used, extras reuse
         // Menu change simulation: user picks another spool for color
         // 0 (swap with its current holder), plan still computable.
         std::vector<int> edited = assignment;
@@ -226,8 +235,14 @@ int main() {
             if (edited[i] == 7) holder = static_cast<int>(i);
         assert(holder >= 0);
         std::swap(edited[0], edited[holder]);
-        // Sync Now with extras unassigned: clean refusal, no crash,
+        // Sync Now with duplicate spools (12 colors, 8 spools):
+        // applies, palette count unchanged.
+        SyncPlan dup_plan = plan_match_mapping(
+            rows, unsliced.indices, parsed.lanes, edited);
+        assert(dup_plan.apply && dup_plan.rows.size() == 12);
+        // A color left unassigned: clean refusal, no crash,
         // palette rows returned empty (nothing written).
+        edited[11] = -1;
         SyncPlan refused_plan = plan_match_mapping(
             rows, unsliced.indices, parsed.lanes, edited);
         assert(!refused_plan.apply && refused_plan.rows.empty());
@@ -241,7 +256,7 @@ int main() {
         assert(rows.size() == before.size());
         for (size_t i = 0; i < rows.size(); ++i)
             assert(rows[i].color == before[i].color);
-        // Unsliced 8 colors / 8 spools (the real case): Match works
+        // Unsliced 8 colors / 8 spools (Fabrice case): Match works
         // end to end before slicing, Sync Now plan applies.
         std::vector<ProjectColor> project8(project.begin(),
                                            project.begin() + 8);
@@ -264,7 +279,7 @@ int main() {
         assert(match_sliced.apply && match_sliced.rows.size() == 12);
     }
 
-    // Rev9 exact sync, the real case 22:34: project with more
+    // Rev9 exact sync, Fabrice real case 22:34: project with more
     // colors than spools must give exactly the present spools.
     for (int project_count : {11, 16}) {
         ParsedState state = multi8();

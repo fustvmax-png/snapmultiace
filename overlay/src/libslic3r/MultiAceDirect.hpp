@@ -34,7 +34,13 @@ namespace multiace {
 // Multi: remap_override {"t": ace*4+slot}, only entries that differ
 // from identity, exactly as the Pro forced_remap builds it. Every
 // chosen lane must be a ready ACE spool; an empty lane refuses direct
-// launch (the printer would have nothing to load).
+// launch (the printer would have nothing to load). Rev13: the same
+// spool may be the target of several filaments; the runner
+// collapses those filaments onto the first of them before the
+// printer code runs, so the code only ever sees an injective
+// assignment over the representatives (the proven unused-filament
+// shape), and no swap is generated between two colors that share
+// one spool.
 inline std::optional<std::string> remap_override_json(
     const std::vector<Lane>& lanes, const std::vector<int>& assignment,
     std::string* error = nullptr) {
@@ -79,7 +85,9 @@ inline std::string head_target_id(const Lane& lane) {
 
 // Head: head_assignment {"t": target_id} for plan "loadout"
 // (Comme chargé), feeders included, manual choice wins because the
-// assignment itself is the user's. Empty ACE lane refuses.
+// assignment itself is the user's. Empty ACE lane refuses. Rev13:
+// same spool / feeder for several filaments allowed, collapsed by
+// the runner exactly as in Multi (above).
 inline std::optional<std::string> head_assignment_json(
     const std::vector<Lane>& lanes, const std::vector<int>& assignment,
     std::string* error = nullptr) {
@@ -108,10 +116,14 @@ inline std::optional<std::string> head_assignment_json(
     return out;
 }
 
-// Normal (no ACE): direct launch needs no preparation only when every
-// filament stays on its own feeder head. A permuted feeder assignment
-// would need a tool remap we do not invent: refuse direct, keep the
-// step 2 confirmation path.
+// Normal (no ACE): identity = every filament on its own feeder
+// head, no preparation needed (validated path, file sent as
+// sliced). Rev13: the same feeder spool may also serve several
+// filaments (and a feeder choice may differ from the filament
+// index): the runner then rewrites the tool references of the
+// prepared copy (T<t> and M104/M109 T<t>) onto the chosen head,
+// refusing before upload on any tool reference it does not
+// recognize. The original sliced file is never modified.
 inline bool normal_identity_assignment(const std::vector<Lane>& lanes,
                                        const std::vector<int>& assignment) {
     for (size_t t = 0; t < assignment.size(); ++t) {
@@ -120,6 +132,23 @@ inline bool normal_identity_assignment(const std::vector<Lane>& lanes,
         if (j < 0 || j >= int(lanes.size())) return false;
         const Lane& lane = lanes[j];
         if (lane.kind != LaneKind::External || lane.head != int(t))
+            return false;
+    }
+    return true;
+}
+
+// Rev13 Normal guard used by the print page: every used filament
+// points at a real feeder head (duplicates allowed); anything
+// else refuses before anything is sent.
+inline bool normal_feeder_assignment(const std::vector<Lane>& lanes,
+                                     const std::vector<int>& assignment) {
+    for (size_t t = 0; t < assignment.size(); ++t) {
+        const int j = assignment[t];
+        if (j == -1) continue; // unused on this plate
+        if (j < 0 || j >= int(lanes.size())) return false;
+        const Lane& lane = lanes[j];
+        if (lane.kind != LaneKind::External ||
+            lane.head < 0 || lane.head >= kHeads)
             return false;
     }
     return true;

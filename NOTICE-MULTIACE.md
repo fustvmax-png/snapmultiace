@@ -1,17 +1,13 @@
-# Notice — SnapMultiACE U1 Slicer rev9
+# Notice — SnapMultiACE (projet non officiel)
 
 Projet indépendant et non officiel, non affilié à Snapmaker, Anycubic
 ou OrcaSlicer. Aucun logo de ces marques n'est repris comme le nôtre ;
 les noms cités le sont pour compatibilité et crédits seulement.
 
-Independent, unofficial project, not affiliated with Snapmaker, Anycubic
-or OrcaSlicer. No logo of those brands is used as ours; names are
-mentioned for compatibility and credits only.
-
 - Base : Snapmaker Orca officiel stable 2.4.3
   (https://github.com/Snapmaker/OrcaSlicer), lui-même dérivé
   d'OrcaSlicer / Bambu Studio / PrusaSlicer / Slic3r. Licence
-  AGPL-3.0, voir `LICENSE`.
+  AGPL-3.0, voir LICENSE.txt de l'arbre amont.
 - Full Spectrum d'origine Snapmaker gardé tel quel.
 - multiACE côté imprimante : projet de decay71. État et code
   Preflight lus en lecture seule (`/multiace/api/state`, livedata,
@@ -24,14 +20,10 @@ mentioned for compatibility and credits only.
   (GPL-3.0) pour l'historique du projet MultiACE U1 ; aucun code
   Snorca (Mnemonic3D) copié, référence comportementale seulement.
 - Code MultiACE de ce paquet : cœur C++ natif voies/état/synchro/
-  impression directe, fenêtre Sync, page Imprimer, onglet MultiACE,
-  panneau ACE Appareil, aide de lancement direct, identité séparée.
-  AGPL-3.0.
+  impression directe, bouton Sync Préparer, aide de lancement
+  direct, identité séparée. AGPL-3.0.
 - Interpréteur CPython 3.12 embarqué (paquet embeddable python.org
   épinglé et vérifié par empreinte dans le workflow) : licence PSF,
   texte de licence dans le paquet embarqué.
 - Aucune adresse personnelle, aucun identifiant, aucune clé dans ce
   paquet : chaque utilisateur saisit l'adresse de sa propre U1.
-  Les adresses IP visibles dans le code et les tests sont des
-  exemples génériques (réseau local / Tailscale), pas des adresses
-  réelles d'utilisateur.

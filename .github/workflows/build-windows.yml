@@ -1,4 +1,4 @@
-name: SnapMultiACE U1 Slicer Windows Build
+name: SnapMultiACE Windows Build
 on:
   workflow_dispatch:
 permissions:
@@ -24,7 +24,7 @@ jobs:
           path: snap-src
           lfs: 'true'
           submodules: recursive
-      - name: Apply MultiACE durable step 3
+      - name: Apply SnapMultiACE patch and overlay
         shell: pwsh
         run: |
           git -C snap-src apply --check ../overlay-repo/multiace.patch
@@ -35,6 +35,62 @@ jobs:
           Copy-Item overlay-repo/README-MULTIACE.md,overlay-repo/NOTICE-MULTIACE.md snap-src/
           git -C snap-src status --short
 
+      - name: SnapMultiACE identity (exe name, window name, config migration)
+        shell: pwsh
+        run: |
+          # Rev20 rename. The patch already sets SLIC3R_APP_NAME /
+          # SLIC3R_APP_KEY / CPack names to SnapMultiACE; these three
+          # upstream spots have no stable patch context, so they are
+          # rewritten here with exact-match verification: the build
+          # fails loudly instead of shipping a half-renamed app.
+          function Replace-Checked($path, $old, $new, $required) {
+            $text = Get-Content -Raw $path
+            $count = ([regex]::Matches($text, [regex]::Escape($old))).Count
+            if ($count -eq 0) {
+              if ($required) { Write-Error "identity anchor not found in ${path}: $old"; exit 1 }
+              Write-Host "optional identity anchor absent in ${path}: $old"
+              return
+            }
+            Set-Content -NoNewline -Path $path -Value $text.Replace($old, $new)
+            Write-Host "${path}: $count x '$old' -> '$new'"
+          }
+          # Exe file name: SnapMultiACE.exe (wrapper + unix output).
+          Replace-Checked 'snap-src/src/CMakeLists.txt' 'OUTPUT_NAME "snapmaker-orca"' 'OUTPUT_NAME "SnapMultiACE"' $true
+          Replace-Checked 'snap-src/src/CMakeLists.txt' 'SLIC3R_APP_CMD "snapmaker-orca"' 'SLIC3R_APP_CMD "SnapMultiACE"' $false
+          # Window / About / Quit name.
+          Replace-Checked 'snap-src/src/libslic3r/libslic3r.h' 'SLIC3R_APP_FULL_NAME "Snapmaker Orca"' 'SLIC3R_APP_FULL_NAME "SnapMultiACE"' $true
+          Replace-Checked 'snap-src/src/libslic3r/libslic3r.h' 'GCODEVIEWER_APP_NAME "Snapmaker_Orca G-code Viewer"' 'GCODEVIEWER_APP_NAME "SnapMultiACE G-code Viewer"' $false
+          Replace-Checked 'snap-src/src/libslic3r/libslic3r.h' '"Snapmaker_OrcaGcodeViewer"' '"SnapMultiACEGcodeViewer"' $true
+          Replace-Checked 'snap-src/CMakeLists.txt' 'SLIC3R_APP_CMD "snapmaker-orca"' 'SLIC3R_APP_CMD "SnapMultiACE"' $false
+          # Exe version resource: ProductName/FileDescription already
+          # follow SLIC3R_APP_NAME; CompanyName must not claim Snapmaker.
+          Replace-Checked 'snap-src/src/dev-utils/platform/msw/Snapmaker_Orca.rc.in' 'VALUE "CompanyName", "Snapmaker"' 'VALUE "CompanyName", "SnapMultiACE unofficial"' $true
+          Replace-Checked 'snap-src/src/dev-utils/platform/msw/Snapmaker_Orca-gcodeviewer.rc.in' 'VALUE "CompanyName", "Snapmaker"' 'VALUE "CompanyName", "SnapMultiACE unofficial"' $false
+          # Splash title, displayed version, About dialog name + logo.
+          Replace-Checked 'snap-src/src/slic3r/GUI/GUI_App.cpp' 'title    = "Snapmaker Orca";' 'title    = "SnapMultiACE";' $true
+          Replace-Checked 'snap-src/src/slic3r/GUI/GUI_App.cpp' 'version_display = std::string("Snapmaker Orca ")' 'version_display = std::string("SnapMultiACE ")' $true
+          Replace-Checked 'snap-src/src/slic3r/GUI/AboutDialog.cpp' '_L("Snapmaker Orca ")' '_L("SnapMultiACE ")' $true
+          Replace-Checked 'snap-src/src/slic3r/GUI/AboutDialog.cpp' 'ScalableBitmap(this, "Snapmaker_Orca_about", 250)' 'ScalableBitmap(this, Slic3r::var("Snapmaker_Orca_192px.png"), wxBITMAP_TYPE_PNG)' $true
+          # Config migration hook: copy legacy
+          # MultiACEU1SnapmakerTest3 settings into the new
+          # SnapMultiACE config folder on first launch, before the
+          # config loads (init_app_config, right after SetAppName).
+          $gui = 'snap-src/src/slic3r/GUI/GUI_App.cpp'
+          $text = Get-Content -Raw $gui
+          $anchor = 'SetAppName(SLIC3R_APP_KEY);'
+          $count = ([regex]::Matches($text, [regex]::Escape($anchor))).Count
+          if ($count -ne 1) { Write-Error "SetAppName anchor count=$count in $gui"; exit 1 }
+          $call = $anchor + "`n    multiace::migrate_legacy_config(wxStandardPaths::Get().GetUserDataDir().ToUTF8().data(), wxStandardPaths::Get().GetExecutablePath().ToUTF8().data()); // SnapMultiACE rev20"
+          $text = $text.Replace($anchor, $call)
+          $text = "#include `"libslic3r/MultiAceConfigMigration.hpp`" // SnapMultiACE rev20`n" + $text
+          Set-Content -NoNewline -Path $gui -Value $text
+          Write-Host "config migration hook installed in $gui"
+          # Logo overlay must be in place (exe/installer/shortcut icon).
+          foreach ($icon in 'Snapmaker_Orca.ico','Snapmaker_OrcaTitle.ico','Snapmaker_Orca_192px.png','SnapMultiACE.ico') {
+            $f = "snap-src/resources/images/$icon"
+            if (-not (Test-Path $f)) { Write-Error "logo overlay missing: $f"; exit 1 }
+          }
+          if (-not (Test-Path 'snap-src/src/libslic3r/MultiAceConfigMigration.hpp')) { Write-Error 'migration header missing'; exit 1 }
       - name: Bundle Python interpreter for direct launch
         shell: pwsh
         run: |
@@ -51,6 +107,8 @@ jobs:
           Expand-Archive -Force python-embed.zip snap-src/resources/multiace/python
           if (-not (Test-Path snap-src/resources/multiace/python/python.exe)) { Write-Error 'python.exe missing after extract'; exit 1 }
           if (-not (Test-Path snap-src/resources/multiace/multiace_direct_prepare.py)) { Write-Error 'direct launch runner missing'; exit 1 }
+          if (-not (Test-Path snap-src/resources/multiace/ace_photo.jpg)) { Write-Error 'rev10 ace_photo missing'; exit 1 }
+          if (-not (Test-Path snap-src/resources/multiace/u1_printer.png)) { Write-Error 'rev10 u1_printer missing'; exit 1 }
           & snap-src/resources/multiace/python/python.exe --version
           & snap-src/resources/multiace/python/python.exe -m py_compile snap-src/resources/multiace/multiace_direct_prepare.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -109,18 +167,19 @@ jobs:
         shell: pwsh
         working-directory: snap-src/build
         run: |
-          & 'C:/Program Files/7-Zip/7z.exe' a -tzip SnapMultiACE-U1-Slicer-rev9-Windows-x64-portable.zip MultiACEU1SnapmakerTest3
+          if (-not (Test-Path 'SnapMultiACE/SnapMultiACE.exe')) { Write-Error 'SnapMultiACE.exe missing from install tree (exe rename failed)'; Get-ChildItem SnapMultiACE -Filter *.exe; exit 1 }
+          & 'C:/Program Files/7-Zip/7z.exe' a -tzip SnapMultiACE-Windows-x64-portable.zip SnapMultiACE
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $files = Get-ChildItem SnapMultiACE-U1-Slicer-rev9_Windows_Installer_*.exe,SnapMultiACE-U1-Slicer-rev9-Windows-x64-portable.zip
+          $files = Get-ChildItem SnapMultiACE_Windows_Installer_*.exe,SnapMultiACE-Windows-x64-portable.zip
           $files | ForEach-Object { "$(Get-FileHash $_.FullName -Algorithm SHA256 | Select-Object -ExpandProperty Hash)  $($_.Name)" } | Set-Content SHA256SUMS.txt
           Get-Content SHA256SUMS.txt
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: SnapMultiACE-U1-Slicer-rev9-Windows-x64
+          name: SnapMultiACE-Windows-x64
           path: |
-            snap-src/build/SnapMultiACE-U1-Slicer-rev9_Windows_Installer_*.exe
-            snap-src/build/SnapMultiACE-U1-Slicer-rev9-Windows-x64-portable.zip
+            snap-src/build/SnapMultiACE_Windows_Installer_*.exe
+            snap-src/build/SnapMultiACE-Windows-x64-portable.zip
             snap-src/build/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14

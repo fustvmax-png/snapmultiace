@@ -28,10 +28,81 @@ An unknown upload outcome is never retried blindly.
 
 Usage: python multiace_direct_prepare.py <job.json> <result.json>
 Job: {host, name, gcode_path, mode, assignment:[{kind,unit,slot,head,
-ready}], options:{bed_leveling,dynamic_flow,timelapse}, work_dir}
-Result: {ok, stage, error, fallback_inbox, print_started, autoload}
-Exit: 0 launched, 2 failed before upload (fallback possible),
-3 failed with unknown/unsafe outcome (do not resend blindly).
+ready}], options:{bed_leveling,dynamic_flow,timelapse}, work_dir,
+send_only}
+Result: {ok, stage, error, fallback_inbox, print_started, send_only,
+waiting, queued, queue_path, autoload}
+Exit: 0 launched (or sent waiting, send_only), 2 failed before upload
+(fallback possible), 3 failed with unknown/unsafe outcome (do not
+resend blindly).
+
+Rev13 (Fabrice 2026-12-30, Head 7 photos + "au moment impression
+aussi, si on veut même bobine plusieurs couleurs"): the same
+spool may be chosen for several present colors, in Sync Match
+Mapping and on the print page. Direct launch and send-without-
+printing keep the exchanges correct by collapsing, BEFORE the
+printer code runs, every filament that shares a spool onto the
+first filament chosen for that spool: its tool references
+(T<t>, M104/M109 T<t>) in a prepared COPY point at the
+representative filament, and the assignment handed to the
+printer code marks it unused -- exactly the proven shape of a
+filament not used on the plate. The printer code therefore only
+ever sees an injective assignment, loads the shared spool once,
+and generates no swap between two colors on the same spool
+(the sliced wipe/purge moves stay, harmless). In Normal mode
+the tool references of the copy point at the chosen feeder head
+instead (duplicate feeder included). Any other tool reference
+to a remapped filament (AMS M62x, ACE_ commands, macro
+parameters...) refuses before upload rather than sending a
+wrong file. No duplicate = the validated rev12 path, byte for
+byte (original file, no copy). The original sliced file is
+never modified.
+
+Rev11 (Fabrice: "envoyer sans imprimer, en attente"): job
+send_only=true runs the exact same preparation (assignment and
+options baked into the prepared file, explicit prefs line even when
+every option is off) then uploads to Moonraker with print=false:
+the file waits on the printer, nothing starts, and it can be
+launched later from the printer screen or Fluidd. Differences, and
+only these: no busy refusal (sending the next file while one prints
+is the point), no launch-prefs POST (that would touch the current
+printer state; the options live in the file), upload print=false,
+print_started must NOT be true, progress ends waiting -> done.
+Without send_only the behaviour is exactly the validated rev9/rev10
+direct launch.
+
+Rev16 (Fabrice: waiting file must be visible in the MultiACE site
+Print Hub / Queue AND on the printer, not only in Moonraker files):
+send_only now registers the SAME prepared file in the origin
+Print Hub queue, exactly like the proven MultiACE U1 Pro enqueue
+path: upload the prepared file (assignment, explicit options line
+and thumbnail kept, .ufp thumbnail entry for big files) into
+gcodes/multiace_queue/<hash>_<name> with print=false, then
+POST /multiace/api/queue {filename, path, used_slots, mode,
+estimate, swaps}. One upload, one registration, never a second
+send: a definite queue refusal (HTTP answer) deletes the uploaded
+queue file and reports a clear retryable error; an unknown queue
+outcome deletes nothing, retries nothing, and tells the user to
+check Print Hub first. Launching later from Print Hub rechecks
+the spools (origin behaviour). No multiACE/firmware setting is
+touched: no prefs POST, no inbox deposit (that would need a new
+Preflight and lose the chosen assignment/options).
+
+Rev18 (real rev16 return: Print Hub OK, but the file was only in
+Print Hub, not in the printer files): the origin queue contract
+requires the registered file under gcodes/multiace_queue/, which
+the stock printer file list does not show (root only). One
+physical file therefore cannot be both places. The same prepared
+bytes are now deposited in the two linked places, same target
+name, both print=false, nothing ever starts: first the root copy
+gcodes/<name> (visible in the printer files, rev11 proven), then
+the queue copy gcodes/multiace_queue/<hash>_<name> registered in
+Print Hub (rev16 proven, spool recheck on launch there). Same
+name = same prepared job; launch from Print Hub OR from the
+printer files, never both. Any definite failure after the root
+copy deletes both copies and leaves nothing waiting (retryable);
+an unknown queue outcome deletes/retries nothing and says to
+check Print Hub and the printer files first.
 
 Rev9: the job may carry progress_path + cancel_path. Progress is
 written atomically as {stage, sent, total} (spools, prepare, prefs,
@@ -100,6 +171,7 @@ class Progress:
     def __init__(self, job):
         self.path = (job or {}).get("progress_path") or None
         self.cancel_path = (job or {}).get("cancel_path") or None
+        self.send_only = (job or {}).get("send_only") is True
         self._last_write = 0.0
         self._last_pct = -1
 
@@ -132,7 +204,8 @@ class Progress:
         """Safe cancel point: only ever called before the upload."""
         if self.cancel_path and os.path.exists(self.cancel_path):
             raise DirectError(
-                "annulé avant envoi : rien n'a été lancé",
+                "annulé avant envoi : rien n'a été %s"
+                % ("envoyé" if self.send_only else "lancé"),
                 fallback=True, stage="cancelled")
 
 
@@ -247,12 +320,31 @@ class Printer:
         except Exception:
             return None
 
-    def upload_start(self, path, name, progress=None):
-        """Moonraker upload with print=true, .ufp for big files.
-        Returns the parsed response; raises DirectError."""
+    def delete_printer_file(self, rel_path):
+        """Best-effort Moonraker delete of one gcodes file (rev16
+        queue refusal cleanup, same contract as the Pro path)."""
+        url = (self.origin + "/server/files/gcodes/"
+               + urllib.parse.quote(rel_path, safe="/"))
+        try:
+            req = urllib.request.Request(url, method="DELETE")
+            with _OPENER.open(req, timeout=30) as resp:
+                resp.read()
+            return True
+        except Exception:
+            return False
+
+    def upload_start(self, path, name, progress=None, start_print=True,
+                     folder=None):
+        """Moonraker upload, .ufp for big files. start_print=True is
+        the validated direct launch (print=true); False is rev11
+        send-without-printing (print=false, file waits, nothing
+        starts). folder (rev16) is the gcodes subfolder, used only
+        for the MultiACE queue dir. Returns the parsed response;
+        raises DirectError."""
         size = os.path.getsize(path)
         if size < UFP_MIN:
-            return self._upload_plain(path, name, progress)
+            return self._upload_plain(path, name, progress, start_print,
+                                      folder)
         stem = re.sub(r"\.(gcode|gco|g)$", "", name, flags=re.IGNORECASE)
         tmp = tempfile.mkdtemp(prefix="multiace_ufp_")
         try:
@@ -260,40 +352,57 @@ class Printer:
             try:
                 zsize = make_ufp(path, ufp, progress)
             except Exception:
-                return self._upload_plain(path, name, progress)
+                return self._upload_plain(path, name, progress,
+                                          start_print, folder)
             if zsize > size * 0.9:
-                return self._upload_plain(path, name, progress)
+                return self._upload_plain(path, name, progress,
+                                          start_print, folder)
             try:
-                resp = self._upload_plain(ufp, stem + ".ufp", progress)
+                resp = self._upload_plain(ufp, stem + ".ufp", progress,
+                                          start_print, folder)
             except DirectError as e:
                 if e.stage != "upload_http":
                     raise  # unreachable/unknown: never a second send
-                return self._upload_plain(path, name, progress)
+                return self._upload_plain(path, name, progress,
+                                          start_print, folder)
             r = resp.get("result") if isinstance(resp, dict) else None
             r = r if isinstance(r, dict) else (resp if isinstance(resp, dict) else {})
             if r.get("print_started") is True or r.get("print_queued"):
                 return resp
             rel = str((r.get("item") or {}).get("path") or "")
             if not rel.lower().endswith(".gcode"):
-                rel = re.sub(r"[\x00-\x1f\x7f\"\\/]", "_", stem)[-174:] + ".gcode"
+                rel = ((folder + "/") if folder else "") + re.sub(
+                    r"[\x00-\x1f\x7f\"\\/]", "_", stem)[-174:] + ".gcode"
             if self.remote_size(rel) == size:
                 return resp
             # Not unzipped (or not whole) and not started: plain send,
-            # same recovery as the proven Pro path.
-            return self._upload_plain(path, name, progress)
+            # same recovery as the proven Pro path. In send_only the
+            # plain send is print=false too: still nothing starts.
+            return self._upload_plain(path, name, progress, start_print,
+                                      folder)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
-    def _upload_plain(self, path, name, progress=None):
+    def _upload_plain(self, path, name, progress=None, start_print=True,
+                      folder=None):
         name = os.path.basename(name or path)
         if not re.search(r"\.(gcode|gco|g|ufp)$", name, re.IGNORECASE):
             name += ".gcode"
         safe = re.sub(r"[\x00-\x1f\x7f\"\\/]", "_", name)[-180:]
         boundary = "----MultiACEU1" + uuid.uuid4().hex
         head = ("--%s\r\nContent-Disposition: form-data; name=\"print\"\r\n"
-                "\r\ntrue\r\n" % boundary).encode("ascii")
+                "\r\n%s\r\n"
+                % (boundary, "true" if start_print else "false")
+                ).encode("ascii")
         head += ("--%s\r\nContent-Disposition: form-data; name=\"root\"\r\n"
                  "\r\ngcodes\r\n" % boundary).encode("ascii")
+        if folder:
+            if not re.fullmatch(r"[A-Za-z0-9_\-]{1,40}", folder):
+                raise DirectError("dossier d'envoi invalide",
+                                  stage="check")
+            head += ("--%s\r\nContent-Disposition: form-data; "
+                     "name=\"path\"\r\n\r\n%s\r\n"
+                     % (boundary, folder)).encode("ascii")
         head += ("--%s\r\nContent-Disposition: form-data; name=\"file\"; "
                  "filename=\"%s\"\r\nContent-Type: application/octet-stream"
                  "\r\n\r\n" % (boundary, safe)).encode("utf-8")
@@ -327,15 +436,45 @@ class Printer:
             raise DirectError("envoi refusé par la U1 (%s)" % e.code,
                               stage="upload_http") from e
         except Exception as e:
-            # Outcome unknown: the file may have arrived and started.
-            raise DirectError(
-                "envoi interrompu (%s) : vérifie l'écran de la U1 avant "
-                "de relancer, ne renvoie pas à l'aveugle" % e,
-                fallback=False, stage="upload_unknown") from e
+            # Outcome unknown: the file may have arrived (and, only
+            # when start_print, started). Never resend blindly.
+            if start_print:
+                msg = ("envoi interrompu (%s) : vérifie l'écran de la "
+                       "U1 avant de relancer, ne renvoie pas à "
+                       "l'aveugle" % e)
+            else:
+                msg = ("envoi interrompu (%s) : vérifie les fichiers "
+                       "sur l'écran de la U1 avant de renvoyer, ne "
+                       "renvoie pas à l'aveugle ; cet envoi ne lance "
+                       "pas l'impression" % e)
+            raise DirectError(msg, fallback=False,
+                              stage="upload_unknown") from e
         try:
             return json.loads(raw.decode("utf-8"))
         except ValueError:
             return {"ok": True}
+
+
+def verify_upload(resp, send_only):
+    """Rev11: a waiting send must NOT have started (or queued for
+    automatic printing). Anything else keeps the print_started check
+    exactly as validated."""
+    if not send_only:
+        return print_started(resp)
+    r = resp.get("result") if isinstance(resp, dict) else None
+    r = r if isinstance(r, dict) else (resp if isinstance(resp, dict) else {})
+    if r.get("print_started") is True:
+        raise DirectError(
+            "la U1 a lancé l'impression alors que l'envoi était sans "
+            "imprimer : vérifie son écran",
+            fallback=False, stage="launch")
+    if r.get("print_queued"):
+        raise DirectError(
+            "la U1 a mis le fichier dans sa file d'impression "
+            "automatique alors que l'envoi était sans imprimer : "
+            "vérifie son écran",
+            fallback=False, stage="launch")
+    return True
 
 
 def print_started(resp):
@@ -348,6 +487,133 @@ def print_started(resp):
             % (" (mis dans sa file d'attente)" if r.get("print_queued") else ""),
             fallback=False, stage="launch")
     return True
+
+
+# --- Rev16: MultiACE Print Hub queue registration ---------------------
+QUEUE_DIR = "multiace_queue"  # origin queue dir (Pro _enqueue contract)
+
+
+def used_slots_for(core, final_path, assignment):
+    """Slots the prepared file really uses, [[ace, slot], ...].
+
+    Printer code first (same source the queue launch rechecks);
+    assignment fallback; Normal / no ACE = []. Never invented."""
+    if core is not None and hasattr(core, "used_ace_slots_file"):
+        try:
+            used = core.used_ace_slots_file(final_path)
+            out = []
+            for pair in used or []:
+                ace, slot = int(pair[0]), int(pair[1])
+                if 0 <= ace < 4 and 0 <= slot < 4 \
+                        and [ace, slot] not in out:
+                    out.append([ace, slot])
+            return out
+        except Exception:
+            pass
+    out = []
+    for lane in assignment or []:
+        if lane.get("kind") == "ace":
+            pair = [int(lane["unit"]), int(lane["slot"])]
+            if pair not in out:
+                out.append(pair)
+    return out
+
+
+def enqueue_waiting(printer, final_path, name, mode, used_slots,
+                    progress=None):
+    """Waiting send visible in Print Hub AND printer files.
+
+    Rev18: same prepared bytes, same target name, two linked
+    places, both print=false, nothing starts: root copy
+    gcodes/<name> first (printer files, rev11 proven), then queue
+    copy multiace_queue/<hash>_<name> + one POST /multiace/api/
+    queue (Print Hub, rev16 proven origin contract; the stock
+    printer file list never shows the queue subfolder, real rev16
+    return). Returns (queue_path, printer_path). Definite failure
+    after the root copy: both copies deleted, clear retryable
+    error, nothing left waiting. Unknown queue outcome: nothing
+    deleted, nothing retried, check Print Hub + printer files."""
+    target = os.path.basename(name or final_path)
+    if not re.search(r"\.(gcode|gco|g)$", target, re.IGNORECASE):
+        target += ".gcode"
+    # 1) Root copy: visible in the printer files. print=false.
+    resp = printer.upload_start(final_path, target, progress,
+                                start_print=False, folder=None)
+    verify_upload(resp, True)  # must not have started/queued to print
+    r = resp.get("result") if isinstance(resp, dict) else None
+    r = r if isinstance(r, dict) else (resp if isinstance(resp, dict)
+                                       else {})
+    root_rel = str((r.get("item") or {}).get("path") or "")
+    if "/" in root_rel or not root_rel:
+        # .ufp uploads unzip to <stem>.gcode at the root.
+        root_rel = re.sub(r"\.(gcode|gco|g)$", "", target,
+                          flags=re.IGNORECASE) + ".gcode"
+        root_rel = re.sub(r"[\x00-\x1f\x7f\"\\/]", "_",
+                          root_rel)[-180:]
+    # 2) Queue copy + Print Hub registration (origin contract).
+    upname = uuid.uuid4().hex[:12] + "_" + target
+    try:
+        resp = printer.upload_start(final_path, upname, progress,
+                                    start_print=False,
+                                    folder=QUEUE_DIR)
+    except DirectError as e:
+        if e.stage == "upload_http":
+            printer.delete_printer_file(root_rel)
+            raise DirectError(
+                "envoi du fichier en attente refusé par la U1 "
+                "(%s) : copie imprimante retirée, rien en attente, "
+                "tu peux réessayer" % e,
+                fallback=True, stage="queue") from e
+        raise DirectError(
+            "envoi en attente non confirmé (%s) : vérifie les "
+            "fichiers de la U1 et Print Hub / Queue avant de "
+            "renvoyer, ne renvoie pas à l'aveugle ; cet envoi ne "
+            "lance pas l'impression" % e,
+            fallback=False, stage="queue_unknown") from e
+    verify_upload(resp, True)  # must not have started/queued to print
+    r = resp.get("result") if isinstance(resp, dict) else None
+    r = r if isinstance(r, dict) else (resp if isinstance(resp, dict)
+                                       else {})
+    rel = str((r.get("item") or {}).get("path") or "")
+    if not rel.startswith(QUEUE_DIR + "/"):
+        rel = QUEUE_DIR + "/" + re.sub(
+            r"[\x00-\x1f\x7f\"\\/]", "_", upname)[-180:]
+    body = {"filename": target, "path": rel,
+            "used_slots": used_slots,
+            # Origin vocabulary (Pro): head mode, else the slicer
+            # plan; Normal has no ACE plan and registers as slicer
+            # with no used slot.
+            "mode": "head" if mode == "head" else "slicer",
+            "estimate": None, "swaps": None}
+    try:
+        answer = printer.post_json("/queue", body, timeout=30)
+    except DirectError as e:
+        if "a répondu" in str(e):
+            printer.delete_printer_file(rel)
+            printer.delete_printer_file(root_rel)
+            raise DirectError(
+                "la file MultiACE (Print Hub) a refusé "
+                "l'enregistrement (%s) : fichiers retirés, rien "
+                "en attente, tu peux réessayer" % e,
+                fallback=True, stage="queue") from e
+        raise DirectError(
+            "enregistrement dans la file MultiACE non confirmé "
+            "(%s) : vérifie Print Hub / Queue sur le site "
+            "MultiACE et les fichiers de la U1 avant de "
+            "renvoyer, ne renvoie pas à l'aveugle ; cet envoi ne "
+            "lance pas l'impression" % e,
+            fallback=False, stage="queue_unknown") from e
+    if isinstance(answer, dict) and (answer.get("ok") is False
+                                     or answer.get("error")):
+        printer.delete_printer_file(rel)
+        printer.delete_printer_file(root_rel)
+        raise DirectError(
+            "la file MultiACE (Print Hub) a refusé "
+            "l'enregistrement (%s) : fichiers retirés, rien en "
+            "attente, tu peux réessayer"
+            % str(answer.get("error") or "refus")[:200],
+            fallback=True, stage="queue")
+    return rel, root_rel
 
 
 # --- .ufp + thumbnail (proven build 35/39 fix) --------------------------
@@ -517,9 +783,111 @@ def validate_assignment(job, live):
     return present
 
 
-def remap_override(job):
+def lane_key(lane):
+    """Physical spool identity of an assignment entry, or None
+    for a filament unused on this plate."""
+    if lane.get("kind") == "ace":
+        return ("ace", int(lane["unit"]), int(lane["slot"]))
+    if lane.get("kind") == "external":
+        return ("feeder", int(lane["head"]))
+    return None
+
+
+def collapse_assignment(assignment):
+    """Rev13 same spool for several colors.
+
+    Returns (effective, tool_map): the first filament chosen for
+    a spool is its representative and keeps the lane; every later
+    filament on the same spool becomes "unused" in the effective
+    assignment (the proven unused-on-plate shape for the printer
+    code) and tool_map sends its tool references to the
+    representative. No duplicate = effective is the assignment
+    itself and tool_map is empty."""
+    reps = {}
+    effective = []
+    tool_map = {}
+    for t, lane in enumerate(assignment):
+        key = lane_key(lane)
+        if key is None:
+            effective.append(lane)
+        elif key in reps:
+            tool_map[t] = reps[key]
+            effective.append({"kind": "unused", "unit": -1,
+                              "slot": -1, "head": -1, "ready": False})
+        else:
+            reps[key] = t
+            effective.append(lane)
+    return effective, tool_map
+
+
+_TOOL_SELECT = re.compile(r"^(\s*)T(\d+)(?=$|[\s;])")
+_TEMP_CMD = re.compile(r"^\s*M10[49](?=$|[\s;])")
+_TOOL_TOKEN = re.compile(r"(?<![A-Za-z0-9_])T(\d+)(?![0-9])")
+# Inside M104/M109 the T parameter may touch the S value
+# (M109 S210T1): allow a digit before it there, nowhere else.
+_TEMP_TOKEN = re.compile(r"(?<![A-Za-z_])T(\d+)(?![0-9])")
+_AMS_CMD = re.compile(r"^\s*M62\d(?=$|[\s;])")
+
+
+def rewrite_tool_references(src_path, dst_path, tool_map):
+    """Point the tool references of remapped filaments at their
+    new tool (representative filament in Multi/Head, chosen
+    feeder head in Normal), in a copy; the sliced original is
+    never touched. Only tool-select lines (T<t>) and nozzle
+    temperature commands (M104/M109 T<t>, temperature kept) are
+    rewritten; comments and thumbnail/metadata stay byte
+    identical. Any other reference to a remapped tool refuses
+    before upload: a wrong file is never sent. Returns the
+    number of rewritten references."""
+    rewritten = 0
+    with open(src_path, "r", encoding="utf-8", errors="replace",
+              newline="") as src, \
+            open(dst_path, "w", encoding="utf-8", errors="replace",
+                 newline="") as dst:
+        for line in src:
+            code, sep, comment = line.partition(";")
+            stripped = code.strip()
+            if stripped and tool_map:
+                select = _TOOL_SELECT.match(code)
+                if select and int(select.group(2)) in tool_map:
+                    code = (select.group(1)
+                            + "T%d" % tool_map[int(select.group(2))]
+                            + code[select.end():])
+                    rewritten += 1
+                elif _TEMP_CMD.match(code):
+                    def _temp(match):
+                        nonlocal rewritten
+                        tool = int(match.group(1))
+                        if tool in tool_map:
+                            rewritten += 1
+                            return "T%d" % tool_map[tool]
+                        return match.group(0)
+                    code = _TEMP_TOKEN.sub(_temp, code)
+                elif _AMS_CMD.match(code) or \
+                        stripped.startswith("ACE_"):
+                    raise DirectError(
+                        "référence d'outil non reconnue (%s) avec la "
+                        "même bobine pour plusieurs couleurs : rien "
+                        "envoyé, passe par la confirmation"
+                        % stripped.split()[0], stage="prepare")
+                else:
+                    for match in _TOOL_TOKEN.finditer(code):
+                        if int(match.group(1)) in tool_map:
+                            raise DirectError(
+                                "référence d'outil non reconnue (%s) "
+                                "avec la même bobine pour plusieurs "
+                                "couleurs : rien envoyé, passe par "
+                                "la confirmation"
+                                % stripped.split()[0],
+                                stage="prepare")
+            dst.write(code + sep + comment)
+    return rewritten
+
+
+def remap_override(job, assignment=None):
     out = {}
-    for t, lane in enumerate(job["assignment"]):
+    for t, lane in enumerate(
+            job["assignment"] if assignment is None else assignment):
         if lane.get("kind") == "unused":
             continue
         if lane.get("kind") != "ace":
@@ -530,9 +898,10 @@ def remap_override(job):
     return out
 
 
-def head_assignment(job):
+def head_assignment(job, assignment=None):
     out = {}
-    for t, lane in enumerate(job["assignment"]):
+    for t, lane in enumerate(
+            job["assignment"] if assignment is None else assignment):
         if lane.get("kind") == "unused":
             continue
         if lane.get("kind") == "ace":
@@ -636,13 +1005,18 @@ def prepare(printer, job, live):
     if _PROGRESS:
         _PROGRESS.check_cancel()
     mode = job["mode"]
+    # Rev13: collapse same-spool filaments onto their
+    # representative before the printer code sees anything (see
+    # header). No duplicate = original file and assignment,
+    # exactly the validated path.
+    effective, tool_map = collapse_assignment(job["assignment"])
     extra = {}
     if mode == "multi":
         if not caps["remap"]:
             raise DirectError(
                 "cette version de multiACE ne permet pas d'imposer une "
                 "bobine en lancement direct")
-        extra["remap_override"] = remap_override(job)
+        extra["remap_override"] = remap_override(job, effective)
         plan = "slicer"
     elif mode == "head":
         if not caps["head"]:
@@ -650,13 +1024,21 @@ def prepare(printer, job, live):
                 "cette version de multiACE ne permet pas le mode Head "
                 "en lancement direct")
         extra["head_plan"] = "loadout"
-        extra["head_assignment"] = head_assignment(job)
+        extra["head_assignment"] = head_assignment(job, effective)
         plan = "head"
     else:
         raise DirectError("mode inconnu : %s" % mode)
     tmp_a, tmp_b, tmp_c = (os.path.join(work, n)
                            for n in ("a.gcode", "b.gcode", "c.gcode"))
     path = job["gcode_path"]
+    if tool_map:
+        collapsed = os.path.join(work, "meme-bobine.gcode")
+        rewrite_tool_references(path, collapsed, tool_map)
+        if os.path.getsize(collapsed) < 1024:
+            raise DirectError("fichier préparé vide, rien envoyé")
+        path = collapsed
+        if _PROGRESS:
+            _PROGRESS.check_cancel()
     colors, types, naces, _used, _plan, meta = core.parse_meta(
         pp, read_lines(path))
     final = core.rewrite_pipeline(
@@ -669,7 +1051,11 @@ def prepare(printer, job, live):
     bed = bool(opts.get("bed_leveling"))
     cam = bool(opts.get("timelapse"))
     flow = bool(opts.get("dynamic_flow"))
-    if bed or cam or flow:
+    # Rev11 send_only: always write the explicit prefs line (zeros
+    # included), so the options chosen here are the ones in the
+    # waiting file whenever it is launched later, never whatever
+    # prefs the printer happens to hold then.
+    if bed or cam or flow or job.get("send_only") is True:
         other = next(p for p in (tmp_a, tmp_b, tmp_c)
                      if p != final and p != path)
         if caps["prefs"]:
@@ -708,25 +1094,70 @@ def run(job):
                           "seulement, rien envoyé", stage="check")
     if not os.path.exists(job.get("gcode_path") or ""):
         raise DirectError("fichier découpé introuvable", stage="check")
+    send_only = job.get("send_only") is True
     printer = Printer(host)
     progress.check_cancel()
     progress.write("spools", force=True)
-    printer.check_free()
+    # Rev11: a waiting send never starts anything, so a busy printer
+    # is not a refusal (next file while one prints). Direct launch
+    # keeps the validated busy refusal.
+    if not send_only:
+        printer.check_free()
     progress.check_cancel()
     mode = job.get("mode")
     opts = job.get("options") or {}
     if mode == "normal":
-        # No ACE: identity feeder assignment checked by the slicer;
-        # options go through the prefs endpoint, refusal = no launch.
+        # No ACE: identity feeder assignment = validated path, file
+        # sent as sliced, options through the prefs endpoint,
+        # refusal = no launch. Rev13: the same feeder spool may
+        # serve several filaments (chosen head may differ from the
+        # filament index); the tool references of a prepared copy
+        # then point at the chosen head, original untouched.
+        tool_map = {}
         for t, lane in enumerate(job["assignment"]):
             if lane.get("kind") == "unused":
                 continue
-            if lane.get("kind") != "external" or int(lane["head"]) != t:
+            if lane.get("kind") != "external" or \
+                    not 0 <= int(lane["head"]) < 4:
                 raise DirectError(
-                    "sans ACE, le lancement direct garde chaque filament "
-                    "sur sa tête : passe par la confirmation",
+                    "sans ACE, chaque filament doit être sur une "
+                    "tête feeder (T1 à T4) : passe par la "
+                    "confirmation",
                     stage="check")
-        if any(opts.values()):
+            if int(lane["head"]) != t:
+                tool_map[t] = int(lane["head"])
+        send_path = job["gcode_path"]
+        if tool_map or send_only:
+            progress.write("prepare", force=True)
+            work = job.get("work_dir") or tempfile.mkdtemp(
+                prefix="multiace_direct_")
+            os.makedirs(work, exist_ok=True)
+            if tool_map:
+                remapped = os.path.join(work, "meme-bobine.gcode")
+                rewrite_tool_references(
+                    job["gcode_path"], remapped, tool_map)
+                if os.path.getsize(remapped) < 1024:
+                    raise DirectError(
+                        "fichier préparé vide, rien envoyé")
+                send_path = remapped
+                progress.check_cancel()
+            if send_only:
+                # Options live in the waiting file (explicit prefs
+                # line, zeros included); no prefs POST, the current
+                # printer state is not touched. Original sliced
+                # file unchanged.
+                waiting = os.path.join(work, "attente.gcode")
+                prepend_prefs_fallback(
+                    send_path, waiting,
+                    bool(opts.get("bed_leveling")),
+                    bool(opts.get("timelapse")),
+                    bool(opts.get("dynamic_flow")))
+                if os.path.getsize(waiting) < 1024:
+                    raise DirectError(
+                        "fichier préparé vide, rien envoyé")
+                send_path = waiting
+                progress.check_cancel()
+        if not send_only and any(opts.values()):
             progress.write("prefs", force=True)
             printer.post_json("/preflight/prefs", {
                 "bed_mesh": bool(opts.get("bed_leveling")),
@@ -736,12 +1167,27 @@ def run(job):
         # interrupted, so its outcome can never be made unknown.
         progress.check_cancel()
         progress.write("upload", 0, -1, force=True)
-        resp = printer.upload_start(job["gcode_path"], job["name"],
-                                    progress.upload_bytes)
-        progress.write("starting", force=True)
-        print_started(resp)
+        queue_path = ""
+        printer_path = ""
+        if send_only:
+            # Rev18: Print Hub queue + printer files, same name.
+            queue_path, printer_path = enqueue_waiting(
+                printer, send_path, job["name"], mode,
+                used_slots_for(None, send_path, job["assignment"]),
+                progress.upload_bytes)
+            progress.write("waiting", force=True)
+        else:
+            resp = printer.upload_start(send_path, job["name"],
+                                        progress.upload_bytes,
+                                        start_print=True)
+            progress.write("starting", force=True)
+            verify_upload(resp, False)
         progress.write("done", force=True)
-        return {"ok": True, "stage": "done", "print_started": True,
+        return {"ok": True, "stage": "done",
+                "print_started": not send_only,
+                "send_only": send_only, "waiting": send_only,
+                "queued": send_only, "queue_path": queue_path,
+                "printer_path": printer_path,
                 "autoload": []}
     live = printer.livedata()
     validate_assignment(job, live)
@@ -755,10 +1201,14 @@ def run(job):
     if signature(live2) != sig:
         raise DirectError(
             "les bobines ont changé pendant la préparation : rien "
-            "lancé, vérifie l'attribution", stage="check")
-    printer.check_free()
+            "%s, vérifie l'attribution"
+            % ("envoyé" if send_only else "lancé"), stage="check")
+    if not send_only:
+        printer.check_free()
     prefs = launch_prefs(core, final)
-    if prefs and any(prefs.values()):
+    # Rev11: no prefs POST for a waiting send (current printer state
+    # untouched); the explicit prefs line is already in the file.
+    if not send_only and prefs and any(prefs.values()):
         progress.check_cancel()
         progress.write("prefs", force=True)
         try:
@@ -770,12 +1220,28 @@ def run(job):
     # Last safe cancel point (see Normal mode above).
     progress.check_cancel()
     progress.write("upload", 0, -1, force=True)
-    resp = printer.upload_start(final, job["name"],
-                                progress.upload_bytes)
-    progress.write("starting", force=True)
-    print_started(resp)
+    queue_path = ""
+    printer_path = ""
+    if send_only:
+        # Rev18: Print Hub queue + printer files, same name; the
+        # prepared file keeps assignment, options and thumbnail.
+        queue_path, printer_path = enqueue_waiting(
+            printer, final, job["name"], mode,
+            used_slots_for(core, final, job["assignment"]),
+            progress.upload_bytes)
+        progress.write("waiting", force=True)
+    else:
+        resp = printer.upload_start(final, job["name"],
+                                    progress.upload_bytes,
+                                    start_print=True)
+        progress.write("starting", force=True)
+        verify_upload(resp, False)
     progress.write("done", force=True)
-    return {"ok": True, "stage": "done", "print_started": True,
+    return {"ok": True, "stage": "done",
+            "print_started": not send_only,
+            "send_only": send_only, "waiting": send_only,
+            "queued": send_only, "queue_path": queue_path,
+                "printer_path": printer_path,
             "autoload": autoload_heads(final)}
 
 
@@ -787,11 +1253,14 @@ def main(argv):
     job_path, result_path = argv[1], argv[2]
     result = {"ok": False, "stage": "check", "error": "",
               "fallback_inbox": True, "print_started": False,
+              "send_only": False, "waiting": False,
+              "queued": False, "queue_path": "", "printer_path": "",
               "autoload": None}
     code = 2
     try:
         with open(job_path, "r", encoding="utf-8") as f:
             job = json.load(f)
+        result["send_only"] = job.get("send_only") is True
         result.update(run(job))
         result["fallback_inbox"] = False
         code = 0
