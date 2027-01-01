@@ -15,7 +15,7 @@ name: SnapMultiACE macOS Build (rev37 test)
 # per-architecture. Auto-update stays Windows-only (the slicer
 # already says so clearly on Mac).
 on:
-  workflow_dispatch:
+  workflow_dispatch: {inputs: {arch: {description: Architecture, type: choice, options: [both, arm64, x86_64], default: both}}}
 permissions:
   contents: read
 concurrency:
@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [arm64, x86_64]
+        arch: ${{ fromJSON(inputs.arch == 'both' && '["arm64","x86_64"]' || format('["{0}"]', inputs.arch)) }}
     runs-on: macos-26
     timeout-minutes: 360
     steps:
@@ -287,9 +287,9 @@ jobs:
           # no notarization): Gatekeeper warns, right-click > Open.
           # codesign rejects symlinks pointing outside the bundle (bundled
           # Python): replace absolute/escaping links by copies, drop broken ones.
-          printf '%s\n' 'import os,shutil,sys' 'app=os.path.abspath(sys.argv[1])' 'for root,dirs,files in os.walk(app):' '    for name in list(dirs)+files:' '        path=os.path.join(root,name)' '        if not os.path.islink(path): continue' '        tgt=os.readlink(path)' '        resolved=tgt if os.path.isabs(tgt) else os.path.normpath(os.path.join(root,tgt))' '        if os.path.isabs(tgt) or not resolved.startswith(app+os.sep):' '            print('fixing symlink',path,'->',tgt)' '            os.unlink(path)' '            if os.path.isfile(resolved): shutil.copy2(resolved,path)' > /tmp/fixlinks.py
+          printf '%s\n' 'import os,shutil,sys' 'app=os.path.abspath(sys.argv[1])' 'for root,dirs,files in os.walk(app):' '    for name in list(dirs)+files:' '        path=os.path.join(root,name)' '        if not os.path.islink(path): continue' '        tgt=os.readlink(path)' '        resolved=tgt if os.path.isabs(tgt) else os.path.normpath(os.path.join(root,tgt))' '        if os.path.isabs(tgt) or not resolved.startswith(app+os.sep):' '            print('fixing symlink',path,'->',tgt)' '            os.unlink(path)' '            (shutil.copytree(resolved,path,symlinks=False) if os.path.isdir(resolved) else shutil.copy2(resolved,path) if os.path.isfile(resolved) else None)' > /tmp/fixlinks.py
           python3 /tmp/fixlinks.py "$app"
-          codesign --force --deep --sign - "$app"
+          xattr -cr "$app" || true; df -hI /; du -sh "$app"; codesign --force --deep --sign - "$app"
           codesign --verify --deep --strict --verbose=2 "$app"
           ln -sfn /Applications dmg-root/Applications
           cp overlay-repo/README-MULTIACE.md overlay-repo/NOTICE-MULTIACE.md dmg-root/
@@ -313,7 +313,7 @@ jobs:
           Automatic update: Windows only for now.
           EOF
           dmg="SnapMultiACE-rev37_Mac_${{ matrix.arch }}.dmg"
-          hdiutil create -volname 'SnapMultiACE rev37' -srcfolder dmg-root -ov -format UDZO "$dmg"
+          for i in 1 2 3; do hdiutil create -volname 'SnapMultiACE rev37' -srcfolder dmg-root -ov -format UDZO "$dmg" && break; echo hdiutil-retry-$i; sleep 10; done; test -s "$dmg"; hdiutil verify "$dmg"
           shasum -a 256 "$dmg" > "SHA256SUMS-${{ matrix.arch }}.txt"
           cat "SHA256SUMS-${{ matrix.arch }}.txt"
       - name: Upload DMG artifact (test only, nothing published)
