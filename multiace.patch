@@ -764,7 +764,7 @@ index 57dbb45..0bf8d9f 100644
      ((ConfigOptionBool,               ooze_prevention))
      ((ConfigOptionString,             filename_format))
 diff --git a/src/libslic3r/PrintObject.cpp b/src/libslic3r/PrintObject.cpp
-index 82fa071..688c20b 100644
+index 82fa071..81c18ec 100644
 --- a/src/libslic3r/PrintObject.cpp
 +++ b/src/libslic3r/PrintObject.cpp
 @@ -3246,7 +3246,11 @@ PrintObjectConfig PrintObject::object_config_from_model_object(const PrintObject
@@ -795,7 +795,7 @@ index 82fa071..688c20b 100644
 +        const int i = filament - 1;
 +        if (i >= 0 && i < int(arr.values.size()) &&
 +            arr.values[size_t(i)] > 0) {
-+            dst.values[size_t(i < int(dst.values.size()) ? i : 0)] = arr.values[size_t(i)];
++            dst.value = arr.values[size_t(i)];
 +            dst.percent = false;
 +        }
 +    };
