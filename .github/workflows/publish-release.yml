@@ -1,0 +1,118 @@
+name: Publish release from build artifact
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Actions run id holding the SnapMultiACE-Windows-x64 artifact"
+        required: true
+        default: "53074770963"
+      tag:
+        description: "Release tag"
+        required: true
+        default: "v1.2.0-rev37"
+      rev:
+        description: "Revision number"
+        required: true
+        default: "37"
+      target_sha:
+        description: "Commit the tag points to"
+        required: true
+        default: "8f891ef474e5fb12325fabda05653d9e94c9df41"
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: SnapMultiACE-Windows-x64
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: assets
+
+      - name: Checkout release source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target_sha }}
+          path: source
+
+      - name: Checkout main for licence files
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: mainfiles
+
+      - name: Prepare release assets
+        env:
+          REV: ${{ inputs.rev }}
+        run: |
+          set -euo pipefail
+          ls -la assets
+          mkdir -p release
+          installer=$(ls assets/SnapMultiACE_Windows_Installer_*.exe)
+          mv "$installer" "release/SnapMultiACE-U1-Slicer-rev${REV}_Windows_Installer.exe"
+          mv assets/SnapMultiACE-Windows-x64-portable.zip "release/SnapMultiACE-U1-Slicer-rev${REV}_Windows-x64-portable.zip"
+          cp mainfiles/LICENSE mainfiles/NOTICE.md source/ 2>/dev/null || true
+          cp mainfiles/README.md source/README.md
+          (cd source && zip -qr "../release/SnapMultiACE-rev${REV}-source.zip" . -x '.git/*')
+          cd release
+          sha256sum "SnapMultiACE-U1-Slicer-rev${REV}_Windows_Installer.exe" "SnapMultiACE-U1-Slicer-rev${REV}_Windows-x64-portable.zip" "SnapMultiACE-rev${REV}-source.zip" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          ls -lh
+
+      - name: Write release notes
+        env:
+          REV: ${{ inputs.rev }}
+          TAG: ${{ inputs.tag }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          cat > notes.md <<EOF
+          # SnapMultiACE U1 Slicer rev${REV} (${TAG})
+
+          ## 🇫🇷 Français
+
+          **🔄 Convertisseur automatique en avant : ouvrez ou glissez n'importe quel 3MF étranger (Bambu, Prusa, Orca, ou téléchargé depuis MakerWorld dans votre navigateur) — il s'ouvre converti pour la U1 sur Préparer, filaments, couleurs et réglages du créateur gardés tels quels.**
+
+          - 🆕 **Page MakerWorld intégrée supprimée** : il n'y a plus aucune page MakerWorld dans le slicer, l'Accueil est redevenu la page Snapmaker Cloud d'origine. Le convertisseur automatique est gardé inchangé.
+          - ♨️ **Séchage par ACE** (onglet Appareil) : bouton Sécher sous chaque ACE, température 45/50/55 °C, durée 2/4/6 h, confirmation explicite, arrêt par ACE, état affiché (en cours / arrêté / inconnu).
+          - 🎨 MultiACE Sync (toutes les bobines de votre installation), impression directe sans Preflight, envoi en file MultiACE, mise à jour automatique avec contrôle SHA-256.
+          - 📥 Installeur Windows x64 ci-dessous (s'installe à côté de Snapmaker Orca) ou version portable. Vérifiez avec SHA256SUMS.txt.
+          - ⚠️ Projet **indépendant et non officiel**, non affilié à Snapmaker. Merci **Bruno** (@Brunofly51) pour les tests et sa participation ! 🙏
+
+          Build Windows #23 (run ${RUN_ID}), base Snapmaker Orca 2.4.3, aucun plugin.
+
+          ## 🇬🇧 English
+
+          **🔄 Automatic converter up front: open or drag any foreign 3MF (Bambu, Prusa, Orca, or downloaded from MakerWorld in your browser) — it opens converted for the U1 on Prepare, with the creator's filaments, colours and settings kept as they are.**
+
+          - 🆕 **Built-in MakerWorld page removed**: there is no MakerWorld page in the slicer anymore; Home is back to the original Snapmaker Cloud page. The automatic converter is kept unchanged.
+          - ♨️ **Per-ACE drying** (Device tab): Dry button under each ACE, 45/50/55 °C, 2/4/6 h, explicit confirmation, stop per ACE, state shown (running / stopped / unknown).
+          - 🎨 MultiACE Sync (every spool in your setup), direct printing with no Preflight, MultiACE queue upload, automatic updates with SHA-256 check.
+          - 📥 Windows x64 installer below (installs alongside Snapmaker Orca) or portable version. Verify with SHA256SUMS.txt.
+          - ⚠️ **Independent, unofficial** project, not affiliated with Snapmaker. Thank you **Bruno** (@Brunofly51) for testing and contributing! 🙏
+
+          Windows build #23 (run ${RUN_ID}), Snapmaker Orca 2.4.3 base, no plugin.
+          EOF
+          cat notes.md
+
+      - name: Create Latest release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+          REV: ${{ inputs.rev }}
+          TARGET_SHA: ${{ inputs.target_sha }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" release/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$TARGET_SHA" \
+            --title "SnapMultiACE U1 Slicer rev${REV} (${TAG})" \
+            --notes-file notes.md \
+            --latest
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY"
