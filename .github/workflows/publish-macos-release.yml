@@ -6,7 +6,7 @@ on:
       run_id:
         description: "Actions run id holding the SnapMultiACE-macOS artifacts"
         required: true
-        default: "53161094929"
+        default: "53162641982"
       tag:
         description: "Release tag"
         required: true
@@ -14,7 +14,7 @@ on:
       target_sha:
         description: "Commit the tag points to (the built commit)"
         required: true
-        default: "cb49024"
+        default: "ad79925"
 
 permissions:
   contents: write
@@ -27,7 +27,7 @@ jobs:
       - name: Download macOS build artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: SnapMultiACE-macOS-*
+          pattern: SnapMultiACE-rev37-Mac-*-test
           run-id: ${{ inputs.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: assets
