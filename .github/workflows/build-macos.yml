@@ -285,6 +285,10 @@ jobs:
             || /usr/libexec/PlistBuddy -c 'Add :CFBundleIconFile string SnapMultiACE.icns' "$app/Contents/Info.plist"
           # Ad-hoc signature only (no paid Apple Developer account,
           # no notarization): Gatekeeper warns, right-click > Open.
+          # codesign rejects symlinks pointing outside the bundle (bundled
+          # Python): replace absolute/escaping links by copies, drop broken ones.
+          printf '%s\n' 'import os,shutil,sys' 'app=os.path.abspath(sys.argv[1])' 'for root,dirs,files in os.walk(app):' '    for name in list(dirs)+files:' '        path=os.path.join(root,name)' '        if not os.path.islink(path): continue' '        tgt=os.readlink(path)' '        resolved=tgt if os.path.isabs(tgt) else os.path.normpath(os.path.join(root,tgt))' '        if os.path.isabs(tgt) or not resolved.startswith(app+os.sep):' '            print('fixing symlink',path,'->',tgt)' '            os.unlink(path)' '            if os.path.isfile(resolved): shutil.copy2(resolved,path)' > /tmp/fixlinks.py
+          python3 /tmp/fixlinks.py "$app"
           codesign --force --deep --sign - "$app"
           codesign --verify --deep --strict --verbose=2 "$app"
           ln -sfn /Applications dmg-root/Applications
