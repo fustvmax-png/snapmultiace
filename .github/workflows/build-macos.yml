@@ -225,11 +225,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-        # Upstream leaves several .app bundles (Debug/RelWithDebInfo/
-        # Release plus profile validator). Ship only the Release app.
-        find "snap-src/build/${{ matrix.arch }}" -maxdepth 3 -name '*.app' -type d || true
-        app="snap-src/build/${{ matrix.arch }}/src/Release/Snapmaker_Orca.app"
-        if [ ! -d "$app" ]; then echo "ERROR: Release .app missing: $app"; exit 1; fi
+          # Upstream leaves several .app bundles (Debug/RelWithDebInfo/
+          # Release plus profile validator). Ship only the Release app.
+          find "snap-src/build/${{ matrix.arch }}" -maxdepth 3 -name '*.app' -type d || true
+          app="snap-src/build/${{ matrix.arch }}/src/Release/Snapmaker_Orca.app"
+          if [ ! -d "$app" ]; then echo "ERROR: Release .app missing: $app"; exit 1; fi
           echo "APP=$app" >> "$GITHUB_ENV"
           res="$app/Contents/Resources"
           test -f "$res/multiace/multiace_direct_prepare.py"
@@ -242,9 +242,9 @@ jobs:
           exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
           echo "CFBundleExecutable=$exe"
           test -x "$app/Contents/MacOS/$exe"
-        archs=$(lipo -archs "$app/Contents/MacOS/$exe")
-        echo "executable archs: $archs (expected ${{ matrix.arch }})"
-        if [ "$archs" != "${{ matrix.arch }}" ]; then echo "ERROR: wrong executable architecture"; exit 1; fi
+          archs=$(lipo -archs "$app/Contents/MacOS/$exe")
+          echo "executable archs: $archs (expected ${{ matrix.arch }})"
+          if [ "$archs" != "${{ matrix.arch }}" ]; then echo "ERROR: wrong executable architecture"; exit 1; fi
           # Only a generic example IP may appear in our bundled files.
           if grep -rEo '192\.168\.[0-9]+\.[0-9]+' "$res/multiace" | grep -v '192\.168\.1\.50' | grep -q .; then
             echo 'ERROR: non-generic IP in bundled MultiACE files'; exit 1
