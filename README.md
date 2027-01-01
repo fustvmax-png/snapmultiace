@@ -35,6 +35,24 @@ séparée, **artefact seulement, aucune Release, rien publié**.
   Comptes : Normal 4 ; Multi 1/2/3/4 ACE = 4/8/12/16 ;
   Head 1/2/3/4 ACE = 7/10/13/16 feeders inclus ; tête sur ACE
   déconnecté = aucune voie ; voie vide sans couleur inventée.
+- Rev40 (**préparée, rien compilé, rien publié**) : base rev37
+  complète, **plusieurs tailles de buses dans le même projet,
+  simple, taille seulement**. Onglets buses renommés **T1 T2 T3
+  T4** : chaque onglet montre et change **sa** taille
+  (0.2 / 0.4 / 0.6 / 0.8) avant le découpage, les trois autres
+  têtes ne bougent plus (l'origine synchronisait tout et
+  changeait de profil imprimante). Aucun autre réglage touché :
+  ni hauteur de couche, ni profil process/filament, ni
+  température. Ensuite le slicer gère seul : chaque filament
+  est découpé à la taille de sa tête, bobines ACE comprises
+  (la tête de chaque voie est enregistrée à la synchro
+  MultiACE ; projet synchronisé avant la rev40 = relancer
+  MultiACE Sync avant de découper, le slicer le dit au lieu de
+  deviner). Si l'imprimante rapporte des tailles différentes,
+  elles sont appliquées tête par tête au lieu du refus
+  d'origine « choisissez une seule buse ». Tailles toutes
+  égales = comportement d'origine inchangé. Détail dans
+  README-MULTIACE.md.
 - Rev37 (**préparée, rien compilé, rien publié**) : base rev36
   complète, **page MakerWorld supprimée du slicer** (barre
   Snapmaker Cloud / MakerWorld, bouton de récupération, bouton

@@ -1,0 +1,192 @@
+// Rev40: mixed nozzle sizes on the U1, size only, T1..T4 chosen
+// before slicing, the slicer then slices each filament at its
+// head's size alone (ACE lanes included). Pure logic only: the
+// four U1 sizes, one head changed at a time, lane heads recorded
+// at Sync, per-filament expansion for Normal / Multi / Head, and
+// refusal to guess a lane head when sizes are mixed.
+#include "../overlay/src/libslic3r/MultiAceNozzles.hpp"
+#include "../overlay/src/libslic3r/MultiAceSync.hpp"
+
+#include <cassert>
+#include <cstdio>
+#include <stdexcept>
+#include <vector>
+
+using namespace multiace;
+
+static bool throws_invalid(const std::array<double, 4>& sizes, int head,
+                           double size)
+{
+    try {
+        (void)set_head_nozzle_size(sizes, head, size);
+    } catch (const std::invalid_argument&) {
+        return true;
+    }
+    return false;
+}
+
+int main()
+{
+    // The four U1 sizes, snapped exactly, nothing else accepted.
+    for (double size : kNozzleSizes)
+        assert(snap_nozzle_size(size) == size);
+    assert(snap_nozzle_size(0.40) == 0.4);
+    assert(!snap_nozzle_size(0.5));
+    assert(!snap_nozzle_size(0.0));
+    assert(!snap_nozzle_size(-0.4));
+    assert(!snap_nozzle_size(1.0));
+
+    // Parsing as the stock combos / printer write it.
+    assert(parse_nozzle_size("0.4") == 0.4);
+    assert(parse_nozzle_size("0.4mm") == 0.4);
+    assert(parse_nozzle_size(" 0.40 mm ") == 0.4);
+    assert(parse_nozzle_size("0.2mm") == 0.2);
+    assert(parse_nozzle_size("0.8") == 0.8);
+    assert(!parse_nozzle_size("0.5mm"));
+    assert(!parse_nozzle_size(""));
+    assert(!parse_nozzle_size("mm"));
+    assert(!parse_nozzle_size("0.4cm"));
+    assert(!parse_nozzle_size("abc"));
+    assert(format_nozzle_size(0.2) == "0.2");
+    assert(format_nozzle_size(0.4) == "0.4");
+    assert(format_nozzle_size(0.6) == "0.6");
+    assert(format_nozzle_size(0.8) == "0.8");
+
+    // Head sizes from a config vector: uniform stored once pads,
+    // mixed kept per head, empty/unreadable falls back to 0.4,
+    // a per-filament expansion past T4 is not head sizes.
+    assert((head_nozzle_sizes({0.4}) ==
+            std::array<double, 4>{{0.4, 0.4, 0.4, 0.4}}));
+    assert((head_nozzle_sizes({0.6, 0.6, 0.6, 0.6}) ==
+            std::array<double, 4>{{0.6, 0.6, 0.6, 0.6}}));
+    assert((head_nozzle_sizes({0.2, 0.4, 0.6, 0.8}) ==
+            std::array<double, 4>{{0.2, 0.4, 0.6, 0.8}}));
+    assert((head_nozzle_sizes({}) ==
+            std::array<double, 4>{{0.4, 0.4, 0.4, 0.4}}));
+    assert((head_nozzle_sizes({0.4, 0.4, 0.6, 0.6, 0.4, 0.4, 0.6, 0.6}) ==
+            std::array<double, 4>{{0.4, 0.4, 0.6, 0.6}}));
+    assert(!mixed_nozzle_sizes(head_nozzle_sizes({0.4})));
+    assert(mixed_nozzle_sizes(head_nozzle_sizes({0.4, 0.4, 0.6, 0.4})));
+
+    // One head at a time: the other three never move (the stock
+    // sync-all is exactly what rev40 removes on the U1).
+    {
+        auto sizes = head_nozzle_sizes({0.4});
+        sizes = set_head_nozzle_size(sizes, 2, 0.6); // T3
+        assert((sizes == std::array<double, 4>{{0.4, 0.4, 0.6, 0.4}}));
+        sizes = set_head_nozzle_size(sizes, 0, 0.2); // T1
+        assert((sizes == std::array<double, 4>{{0.2, 0.4, 0.6, 0.4}}));
+        sizes = set_head_nozzle_size(sizes, 2, 0.4); // back to uniform-ish
+        assert((sizes == std::array<double, 4>{{0.2, 0.4, 0.4, 0.4}}));
+        assert(throws_invalid(sizes, 4, 0.4));
+        assert(throws_invalid(sizes, -1, 0.4));
+        assert(throws_invalid(sizes, 1, 0.5));
+    }
+
+    // Lane head from identity alone: feeder names its head, an
+    // ACE lane does not (wiring decides, recorded at Sync).
+    assert(lane_head_from_id("U1|EXTERNAL:0") == 0);
+    assert(lane_head_from_id("U1|EXTERNAL:3") == 3);
+    assert(lane_head_from_id("U1|ACE:0:2") == -1);
+    assert(lane_head_from_id("") == -1);
+    assert(lane_head_from_id("U1|EXTERNAL:4") == -1);
+    assert(lane_head_from_id("U1|EXTERNAL:") == -1);
+
+    // Effective heads: recorded head wins, feeder identity fills,
+    // the rest stays unknown.
+    {
+        const auto heads = effective_lane_heads(
+            {"U1|ACE:0:0", "U1|EXTERNAL:2", "U1|ACE:1:1", ""},
+            {1, -1, -1, -1}, 4);
+        assert((heads == std::vector<int>{1, 2, -1, -1}));
+    }
+
+    const std::array<double, 4> mixed{{0.2, 0.4, 0.6, 0.8}};
+
+    // Normal / no sync yet: filaments 1..4 are T1..T4.
+    {
+        const auto d = filament_nozzle_diameters(mixed, {}, 4);
+        assert(d && *d == std::vector<double>({0.2, 0.4, 0.6, 0.8}));
+    }
+
+    // Multi 2 ACE (8 lanes, slot = head): ACE2 lanes slice at
+    // their slot head's size, not at T1 (stock get_at fallback).
+    {
+        const std::vector<int> lane_heads{0, 1, 2, 3, 0, 1, 2, 3};
+        const auto d = filament_nozzle_diameters(mixed, lane_heads, 8);
+        assert(d && *d == std::vector<double>(
+                              {0.2, 0.4, 0.6, 0.8, 0.2, 0.4, 0.6, 0.8}));
+    }
+
+    // Head 1 ACE on T3 + feeders T1/T2/T4 (7 lanes): the four ACE
+    // lanes all slice at T3's size, feeders at their own.
+    {
+        const std::vector<int> lane_heads{2, 2, 2, 2, 0, 1, 3};
+        const auto d = filament_nozzle_diameters(mixed, lane_heads, 7);
+        assert(d && *d == std::vector<double>(
+                              {0.6, 0.6, 0.6, 0.6, 0.2, 0.4, 0.8}));
+    }
+
+    // Unknown lane head past T4 + mixed sizes: refuse, never
+    // guess (project synced before rev40: re-run Sync).
+    assert(!filament_nozzle_diameters(mixed, {}, 8));
+    assert(!filament_nozzle_diameters(
+        mixed, std::vector<int>{0, 1, 2, 3, -1, 1, 2, 3}, 8));
+
+    // Uniform sizes expand trivially, known heads or not: the
+    // stock behaviour for every existing project is preserved.
+    {
+        const std::array<double, 4> uniform{{0.4, 0.4, 0.4, 0.4}};
+        const auto d = filament_nozzle_diameters(uniform, {}, 16);
+        assert(d && d->size() == 16);
+        for (double v : *d)
+            assert(v == 0.4);
+    }
+
+    // Sync plans record each lane's head (exact + Match Mapping),
+    // unshown rows keep theirs.
+    {
+        ParsedState state;
+        state.mode = Mode::Head;
+        state.has_ace = true;
+        for (int slot = 0; slot < 4; ++slot) {
+            Lane lane;
+            lane.kind = LaneKind::Ace;
+            lane.unit = 0;
+            lane.slot = slot;
+            lane.head = 2; // ACE wired to T3
+            lane.color = "#112233";
+            lane.material = "PLA";
+            lane.ready = true;
+            lane.stable_id = "U1|ACE:0:" + std::to_string(slot);
+            state.lanes.push_back(lane);
+        }
+        for (int head : {0, 1, 3}) {
+            Lane lane;
+            lane.kind = LaneKind::External;
+            lane.head = head;
+            lane.ready = true;
+            lane.stable_id = "U1|EXTERNAL:" + std::to_string(head);
+            state.lanes.push_back(lane);
+        }
+        std::vector<PaletteRow> current(4);
+        const SyncPlan exact = plan_exact_sync(current, state, {});
+        assert(exact.apply && exact.rows.size() == 7);
+        assert(exact.rows[0].head == 2 && exact.rows[3].head == 2);
+        assert(exact.rows[4].head == 0 && exact.rows[5].head == 1 &&
+               exact.rows[6].head == 3);
+
+        std::vector<PaletteRow> project(4);
+        project[3].stable_id = "U1|EXTERNAL:3";
+        project[3].head = 3;
+        const SyncPlan match = plan_match_mapping(
+            project, std::vector<size_t>{0}, state.lanes,
+            std::vector<int>{1, -1, -1, -1});
+        assert(match.apply);
+        assert(match.rows[0].head == 2); // chosen ACE lane -> T3
+        assert(match.rows[3].head == 3); // unshown row untouched
+    }
+
+    std::printf("test_multiace_nozzles: OK\n");
+    return 0;
+}

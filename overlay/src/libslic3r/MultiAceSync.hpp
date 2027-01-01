@@ -158,6 +158,10 @@ struct PaletteRow {
     std::optional<std::string> color;
     std::optional<std::string> material;
     bool manual = false;   // user-edited row: never overwritten by sync
+    // Rev40: toolhead this lane is wired to (multiace_lane_head),
+    // -1 = unknown. Recorded at Sync time so mixed nozzle sizes
+    // slice every ACE lane at its own head's size.
+    int head = -1;
 };
 
 struct SyncPlan {
@@ -220,6 +224,7 @@ inline SyncPlan plan_exact_sync(const std::vector<PaletteRow>& current,
         row.stable_id = lane.stable_id;
         row.color = lane.color;
         row.material = lane.material;
+        row.head = lane.head;
         plan.rows.push_back(row);
     }
     plan.old_to_new.assign(current.size(), -1);
@@ -371,6 +376,7 @@ inline SyncPlan plan_match_mapping(const std::vector<PaletteRow>& current,
         row.stable_id = lane.stable_id;
         row.color = lane.color;
         row.material = lane.material;
+        row.head = lane.head;
         row.manual = false;
     }
     plan.apply = true;

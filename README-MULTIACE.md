@@ -2305,3 +2305,84 @@ zip de test seulement, compilation après feu vert de Fabrice.
   Appareil sans fermeture ; Sync et impression directe comme
   en rev36. Tant que ce test n'est pas fait : préparé et testé
   hors ligne, pas « réglé ».
+
+
+## Rev40 — plusieurs tailles de buses, même projet, taille seulement (2027-01-01)
+
+Base **rev37 complète** (MakerWorld supprimé, convertisseur,
+Sync, impression directe, Appareil/séchage, onglet MultiACE,
+mise à jour auto : inchangés), **rien compilé (slicer), rien
+publié** : zip de test seulement, compilation après feu vert de
+Fabrice. `kCurrentRev = 40`. Demande : multi-buses simple,
+juste la taille par tête T1/T2/T3/T4 avant découpage, puis le
+slicer gère seul ACE et couleurs.
+
+- **Constat d'origine** : l'interface a déjà un onglet par
+  buse, mais changer une taille synchronisait les quatre et
+  sélectionnait le profil imprimante uniforme correspondant ;
+  et une imprimante rapportant des diamètres différents était
+  refusée (« Current version does not support mixed diameter
+  printing. Please select one nozzle for this print »). Le
+  moteur, lui, indexe `nozzle_diameter` par filament et
+  accepte déjà des diamètres différents (avertissement tour de
+  purge, hauteur de couche ≤ plus petite buse utilisée).
+- **Choix simple, taille seulement** : onglets renommés
+  **T1 T2 T3 T4**, chaque onglet montre la taille de sa tête
+  et ne change qu'elle (0.2 / 0.4 / 0.6 / 0.8, liste fixe U1).
+  Aucun profil imprimante/process/filament sélectionné, aucune
+  hauteur de couche, largeur, température ou autre réglage
+  réécrit. Découpage invalidé comme un changement de réglage
+  d'origine. Autres imprimantes : comportement d'origine
+  inchangé, dialogue de synchronisation compris.
+- **Le slicer gère seul ensuite** : le profil imprimante garde
+  les 4 tailles de têtes ; la configuration composée du
+  découpage (`full_fff_config`) les étend à un diamètre par
+  filament quand les tailles sont mixtes, chaque filament à la
+  taille de la tête où sa voie est branchée. La tête de chaque
+  voie est enregistrée à la synchro MultiACE
+  (`multiace_lane_head`, à côté de `multiace_lane_id`, synchro
+  exacte et Match Mapping, retour arrière compris) : Multi
+  (emplacement = tête), Head (ACE = sa tête, chargeurs
+  d'origine = leur tête), Normal (filaments 1-4 = T1-T4).
+  Sans cet enregistrement (projet synchronisé avant la rev40)
+  et tailles mixtes, aucune taille n'est devinée : l'extension
+  est refusée, le vecteur d'origine est gardé, et le slicer dit
+  de relancer MultiACE Sync avant de découper. Tailles toutes
+  égales : vecteur d'origine inchangé, comportement actuel
+  préservé au caractère près.
+- **Imprimante rapportant des tailles mixtes** : appliquées
+  tête par tête (T1..T4 dans l'ordre rapporté) au lieu du
+  refus d'origine ; rapport illisible = dialogue d'origine
+  gardé. Rapport uniforme : chemin d'origine inchangé.
+- **Limites dites plainement** : une seule hauteur de couche
+  pour tout le projet (le moteur refuse une couche plus haute
+  que la plus petite buse utilisée : choisir le profil process
+  en conséquence, le slicer ne le change pas tout seul) ;
+  tour de purge avec diamètres différents = avertissement
+  d'origine, expérimental ; largeurs de ligne en % suivent le
+  diamètre de chaque filament, largeurs absolues inchangées ;
+  `num_extruders` du G-code composé vaut le nombre de
+  filaments en tailles mixtes (à vérifier sur la U1) ;
+  attribution des couleurs à l'impression inchangée, mais une
+  couleur découpée pour une tête doit être imprimée par une
+  bobine de cette tête pour garder sa largeur de ligne.
+- **Tests** : `test_multiace_nozzles.cpp` (4 tailles, analyse
+  « 0.4mm », une tête à la fois, têtes de voies, extension
+  Normal / Multi 8 / Head 7, refus sans tête connue en mixte,
+  uniforme inchangé, plans de synchro enregistrant les têtes)
+  + `test_nozzles_integration.py` (onglets T1-T4, pas de
+  synchronisation totale sur U1, rapport mixte appliqué,
+  extension seulement en mixte, rev37 gardée entière) + mise
+  à jour rev40. Suite hors ligne : voir rapport. Patch :
+  régénéré depuis la source 2.4.3 propre + rev37, écart avec
+  le patch rev37 limité à cette fonction.
+- **À prouver en vrai, après feu vert de compilation** :
+  onglets T1-T4 visibles, changer T3 seul (les trois autres
+  tailles ne bougent pas, aucun profil ne change) ; projet
+  2 couleurs sur T1 0.4 / T3 0.6 découpé sans erreur,
+  largeurs visiblement différentes dans l'aperçu ; MultiACE
+  Sync puis pièce ACE découpée et imprimée surveillée ;
+  retour à 4×0.4 = comme avant ; synchro des buses depuis
+  l'imprimante avec tailles mixtes appliquées tête par tête.
+  Tant que ce test n'est pas fait : préparé et testé hors
+  ligne, pas « réglé ».
