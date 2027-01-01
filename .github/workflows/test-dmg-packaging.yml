@@ -1,0 +1,69 @@
+name: Test DMG packaging (isolated)
+# Proves scripts/make-dmg.sh on a fake .app with the real bundled
+# Python + escaping/broken symlinks, before a full slicer rebuild.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dmg-test:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Fabricate fake Snapmaker_Orca.app
+        shell: bash
+        run: |
+          set -euo pipefail
+          set -x
+          app=fake/Snapmaker_Orca.app
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/multiace/python/bin"
+          printf 'int main(void){return 0;}' > /tmp/hello.c
+          clang -arch arm64 /tmp/hello.c -o "$app/Contents/MacOS/SnapMultiACE"
+          cat > "$app/Contents/Info.plist" <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>CFBundleName</key><string>Snapmaker_Orca</string>
+          <key>CFBundleExecutable</key><string>SnapMultiACE</string>
+          <key>CFBundleIdentifier</key><string>com.example.snapmultiace.test</string>
+          <key>CFBundlePackageType</key><string>APPL</string>
+          </dict></plist>
+          EOF
+          url="https://github.com/astral-sh/python-build-standalone/releases/download/20241219/cpython-3.12.8+20241219-aarch64-apple-darwin-install_only.tar.gz"
+          curl -fsSL "$url" -o python-standalone.tar.gz
+          mkdir -p "$app/Contents/Resources/multiace/python/python-real"
+          tar -xzf python-standalone.tar.gz -C "$app/Contents/Resources/multiace/python/python-real" --strip-components=1
+          printf '#!/bin/sh\nexec "$(dirname "$0")/../python-real/bin/python3" "$@"\n' > "$app/Contents/Resources/multiace/python/bin/python3"
+          chmod +x "$app/Contents/Resources/multiace/python/bin/python3"
+          echo test > "$app/Contents/Resources/multiace/multiace_direct_prepare.py"
+          ln -s /usr/bin/true "$app/Contents/Resources/escape-file-link"
+          ln -s /tmp "$app/Contents/Resources/escape-dir-link"
+          ln -s /nonexistent-xyz "$app/Contents/Resources/broken-link"
+          xattr -w com.example.detritus test "$app/Contents/Info.plist" || true
+          find "$app" -type l -exec ls -l {} +
+      - name: Run make-dmg.sh
+        shell: bash
+        run: bash scripts/make-dmg.sh fake/Snapmaker_Orca.app arm64
+      - name: Verify DMG contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          set -x
+          hdiutil attach SnapMultiACE-rev37_Mac_arm64.dmg -mountpoint /tmp/dmgtest -nobrowse
+          ls -la /tmp/dmgtest /tmp/dmgtest/SnapMultiACE.app/Contents/Resources
+          codesign --verify --deep --strict --verbose=2 /tmp/dmgtest/SnapMultiACE.app
+          /tmp/dmgtest/SnapMultiACE.app/Contents/Resources/multiace/python/bin/python3 --version
+          test ! -L /tmp/dmgtest/SnapMultiACE.app/Contents/Resources/escape-file-link
+          test ! -L /tmp/dmgtest/SnapMultiACE.app/Contents/Resources/escape-dir-link
+          test ! -e /tmp/dmgtest/SnapMultiACE.app/Contents/Resources/broken-link
+          hdiutil detach /tmp/dmgtest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dmg-packaging-test
+          path: |
+            SnapMultiACE-rev37_Mac_arm64.dmg
+            SHA256SUMS-arm64.txt
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
