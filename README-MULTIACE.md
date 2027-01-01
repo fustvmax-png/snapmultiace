@@ -2699,3 +2699,86 @@ visible ».
   Head (Bruno) : couleurs ACE sous la tête câblée.
   Tant que ce test n'est pas fait : préparé et testé hors
   ligne, pas « réglé ».
+
+## Rev45 — taille des buses persistante par tête + coût total affiché (2027-01-01)
+
+Base **rev44 complète** (onglet Buses, coût total seulement,
+animation Android exacte Appareil, tarifs ailleurs, buses
+mixtes T1-T4 rev40, convertisseur, Sync, impression directe,
+séchage, onglet MultiACE, mise à jour auto), **rien compilé
+(slicer), rien publié** : zip de test seulement, compilation
+après feu vert de Fabrice. `kCurrentRev = 45`. Demandes :
+« taille buses revient 0,4 après découpage, persister par
+tête », « Faire pareil FOrca AGPL, taille persiste, couleurs
+ACE », « Coût total pas affiché, corriger aussi ».
+
+- **Cause taille** : la taille par tête n'était écrite que
+  dans le profil imprimante modifié, jamais sauvegardé.
+  Tout rechargement de profil (découpage compris) restaurait
+  le profil d'origine uniforme 0,4 et le choix était perdu.
+- **Persistance comme FOrca** : chez **FOrcaSlicer**
+  (jiyang1018/FOrcaSlicer, **AGPL-3.0**) le choix par tête
+  est stocké et survit au redémarrage et au changement de
+  profil. Même idée adaptée ici, **sans copier de code
+  FOrca**, taille seulement : les 4 tailles T1-T4 sont
+  mémorisées dans **deux endroits gardés synchronisés** à
+  chaque changement (onglet Buses, onglets T1-T4 de
+  Préparer, synchro buses depuis l'imprimante) : le
+  **projet** (`multiace_nozzle_diameter`, sauvegardé dans
+  le 3MF et restauré à la réouverture) et la **config de
+  l'application** (`multiace/nozzle_sizes_t1_t4`, survit au
+  redémarrage et à un nouveau projet). À chaque lecture
+  (Buses, Préparer, config de découpage composée) la taille
+  mémorisée **gagne sur le profil rechargé à 0,4** et y est
+  réappliquée : après découpage, redémarrage ou nouveau
+  projet, T1-T4 affichent et découpent les tailles choisies.
+  Uniforme mémorisée comprise (4×0,6 ne revient pas à
+  4×0,4). Rien de mémorisé encore = comportement d'origine.
+  Le sous-titre de l'onglet Buses le dit : « Tailles
+  mémorisées : elles restent après le découpage et au
+  redémarrage. » Changer une taille se fait là où elle se
+  voit : Buses ou Préparer T1-T4.
+- **Couleurs ACE gardées** : rien ne change côté ACE —
+  tête de chaque voie enregistrée à la synchro MultiACE,
+  chaque bobine ACE découpée à la taille de sa tête,
+  couleurs affichées sous leur tête dans Buses (Multi,
+  Head, Normal comme en rev44). Taille seulement, comme
+  rev40/rev44 : ni largeur/vitesse par buse ni paroi
+  extérieure/intérieure séparées, une seule hauteur de
+  couche, aucun autre réglage touché.
+- **Cause coût total** : la page Imprimer lisait les
+  densités des filaments dans `project_config`, où elles
+  n'existent pas (couleurs/types/voies y sont, les densités
+  vivent dans les profils filament) : liste vide, grammes
+  toujours 0, ligne toujours « Coût total : -- € ».
+- **Coût total corrigé** : grammes = volumes du découpage
+  (pièce + supports + tour de purge, voies ACE comprises)
+  × densités **composées** des filaments (config complète,
+  une densité par filament) ; si ça ne donne pas de grammes
+  (densité absente), secours = poids filament écrit par le
+  slicer dans le G-code découpé. Toujours rien d'inventé :
+  inconnu = « -- € ». Ligne « **Coût total : Y €** » seule
+  dans Model Information comme en rev43, tarifs ailleurs
+  (fenêtre Tarifs bobine) inchangés, électricité non
+  comprise, attribution/options/lancement inchangés.
+- **Tests** : `test_multiace_nozzles.cpp` étendu rev45
+  (sérialisation stricte, projet > config > profil, retour
+  0,4 après découpage simulé, redémarrage, uniforme 0,6,
+  une tête changée + expansion ACE) +
+  `test_multiace_cost.cpp` étendu rev45 (grammes volumes ×
+  densités voies ACE comprises, densité absente = inconnu,
+  poids G-code total/par filament, mm/cm3 ignorés) +
+  intégrations rev45 (stores lus/écrits partout, densités
+  composées, couleurs ACE gardées) + mise à jour rev45.
+  Suite hors ligne : 16 C++ verts, 9 Python verts,
+  `git apply --check` OK sur source propre v2.4.3.
+- **À prouver en vrai, après feu vert de compilation** :
+  Buses T3 = 0,6, découper, revenir dans Buses et Préparer
+  = T3 toujours 0,6, autres têtes inchangées, couleurs ACE
+  sous leurs têtes ; fermer/rouvrir le slicer et nouveau
+  projet = tailles toujours là ; sauvegarder/rouvrir le
+  projet = tailles du projet ; retour 4×0,4 = comme avant ;
+  découper puis Imprimer = « Coût total : Y € » avec un vrai
+  montant (plus « -- € »), tarifs réglés ailleurs.
+  Tant que ce test n'est pas fait : préparé et testé hors
+  ligne, pas « réglé ».

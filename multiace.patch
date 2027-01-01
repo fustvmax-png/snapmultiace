@@ -196,7 +196,17 @@ index 3d10c56..40f9b3f 100644
  #include "FilamentColorLibrary.hpp"
  #include "PrintConfig.hpp"
  #include "libslic3r.h"
-@@ -2779,6 +2780,44 @@ DynamicPrintConfig PresetBundle::full_fff_config() const
+@@ -231,6 +232,9 @@ static std::vector<std::string> s_project_options {
+     "dithering_local_z_infill",
+     "dithering_local_z_direct_multicolor",
+     "dithering_step_painted_zones_only",
++    // SnapMultiACE rev45: persisted nozzle size per head
++    // T1..T4, restored from the saved project (3MF).
++    "multiace_nozzle_diameter",
+ };
+ 
+ // SM_FEATURE: add Snapmaker machine as default
+@@ -2779,6 +2783,62 @@ DynamicPrintConfig PresetBundle::full_fff_config() const
      add_if_some_non_empty(std::move(different_settings),            "different_settings_to_system");
      add_if_some_non_empty(std::move(print_compatible_printers),     "print_compatible_printers");
  
@@ -216,8 +226,26 @@ index 3d10c56..40f9b3f 100644
 +        if (diameters != nullptr &&
 +            boost::icontains(model, "Snapmaker") &&
 +            boost::icontains(model, "U1")) {
-+            const auto head_sizes =
-+                multiace::head_nozzle_sizes(diameters->values);
++            // Rev45: persisted per-head sizes (project store)
++            // win over the edited preset, which a reload may
++            // have restored to stock uniform 0.4 -- the
++            // "back to 0.4 after slicing" bug. Uniform
++            // persisted sizes are written back too (all 0.6
++            // stays all 0.6); mixed sizes expand per filament
++            // below, ACE lanes at their head's size.
++            std::vector<double> persisted_values;
++            if (const auto* stored = this->project_config
++                    .option<ConfigOptionFloats>(
++                        "multiace_nozzle_diameter"))
++                persisted_values = stored->values;
++            const auto resolved = multiace::resolve_nozzle_sizes(
++                persisted_values, std::string(),
++                diameters->values);
++            const auto head_sizes = resolved.sizes;
++            if (resolved.persisted &&
++                !multiace::mixed_nozzle_sizes(head_sizes))
++                diameters->values.assign(head_sizes.begin(),
++                                         head_sizes.end());
 +            if (multiace::mixed_nozzle_sizes(head_sizes)) {
 +                std::vector<std::string> lane_ids;
 +                std::vector<int> lane_heads;
@@ -245,7 +273,7 @@ diff --git a/src/libslic3r/PrintConfig.cpp b/src/libslic3r/PrintConfig.cpp
 index 32f6da7..2b22886 100644
 --- a/src/libslic3r/PrintConfig.cpp
 +++ b/src/libslic3r/PrintConfig.cpp
-@@ -2171,6 +2171,25 @@ void PrintConfigDef::init_fff_params()
+@@ -2171,6 +2171,38 @@ void PrintConfigDef::init_fff_params()
      def->max = 1;
      def->set_default_value(new ConfigOptionInts{ 0 });
  
@@ -267,6 +295,19 @@ index 32f6da7..2b22886 100644
 +    def->mode = comDevelop;
 +    def->cli = ConfigOptionDef::nocli;
 +    def->set_default_value(new ConfigOptionInts{ -1 });
++
++    // SnapMultiACE rev45: persisted nozzle size per head
++    // T1..T4 (project store, saved in the 3MF; the app config
++    // multiace/nozzle_sizes_t1_t4 is the restart store, kept
++    // in sync by the GUI). {0,0,0,0} = never set. Like
++    // FOrcaSlicer (AGPL-3.0) storing the per-head choice so
++    // it survives restart/switch; idea adapted, no code
++    // copied. Size only, ACE colours/lanes untouched.
++    def = this->add("multiace_nozzle_diameter", coFloats);
++    def->label = L("MultiACE nozzle size per head");
++    def->mode = comDevelop;
++    def->cli = ConfigOptionDef::nocli;
++    def->set_default_value(new ConfigOptionFloats{ 0, 0, 0, 0 });
 +
      def           = this->add("thumb0", coStrings);
      def->label    = L("small thumb");
@@ -2454,7 +2495,7 @@ index d8d4bd4..c9c2f83 100644
  
      if (wxGetApp().is_enable_multi_machine()) {
          m_multi_machine = new MultiMachinePage(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
-@@ -1311,6 +3380,179 @@ void MainFrame::init_tabpanel() {
+@@ -1311,6 +3380,180 @@ void MainFrame::init_tabpanel() {
      m_project->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_project, _L("Project"), std::string("tab_auxiliary_active"), std::string("tab_auxiliary_active"), false);
  
@@ -2614,7 +2655,8 @@ index d8d4bd4..c9c2f83 100644
 +            wxString::FromUTF8(
 +                "Choisis la taille de chaque tête T1 à T4 avant de "
 +                "découper. Les couleurs affectées à chaque tête "
-+                "sont affichées sous sa taille."));
++                "sont affichées sous sa taille. Tailles mémorisées : "
++                "elles restent après le découpage et au redémarrage."));
 +        nozzles_sub->SetForegroundColour(wxColour(180, 190, 200));
 +        m_nozzles_body = new wxPanel(m_nozzles_page, wxID_ANY);
 +        m_nozzles_body->SetBackgroundColour(wxColour(24, 26, 29));
@@ -2634,7 +2676,7 @@ index d8d4bd4..c9c2f83 100644
      m_calibration = new CalibrationPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
      m_calibration->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_calibration, _L("Calibration"), std::string("tab_calibration_active"), std::string("tab_calibration_active"), false);
-@@ -1329,15 +3571,507 @@ void MainFrame::init_tabpanel() {
+@@ -1329,15 +3572,547 @@ void MainFrame::init_tabpanel() {
      }
  }
  
@@ -2690,9 +2732,38 @@ index d8d4bd4..c9c2f83 100644
 +    }
 +    const auto* diameters_opt =
 +        printer_config.option<ConfigOptionFloats>("nozzle_diameter");
-+    const auto head_sizes = multiace::head_nozzle_sizes(
++    // Rev45: persisted sizes (project, then app config) win
++    // over the edited preset and are re-applied to it and to
++    // both stores, so Buses never shows the stock 0.4 a
++    // preset reload (slicing included) restored. ACE colours
++    // below still come from the synced lane heads, unchanged.
++    std::vector<double> persisted_values;
++    if (const auto* stored = bundle->project_config
++            .option<ConfigOptionFloats>(
++                "multiace_nozzle_diameter"))
++        persisted_values = stored->values;
++    const auto resolved = multiace::resolve_nozzle_sizes(
++        persisted_values,
++        wxGetApp().app_config->get("multiace",
++                                   "nozzle_sizes_t1_t4"),
 +        diameters_opt ? diameters_opt->values
 +                      : std::vector<double>{});
++    const auto head_sizes = resolved.sizes;
++    if (resolved.persisted) {
++        auto* diameters = bundle->printers.get_edited_preset()
++            .config.option<ConfigOptionFloats>(
++                "nozzle_diameter", true);
++        diameters->values.assign(head_sizes.begin(),
++                                 head_sizes.end());
++        bundle->project_config
++            .option<ConfigOptionFloats>(
++                "multiace_nozzle_diameter", true)
++            ->values.assign(head_sizes.begin(),
++                            head_sizes.end());
++        wxGetApp().app_config->set(
++            "multiace", "nozzle_sizes_t1_t4",
++            multiace::serialize_nozzle_sizes(head_sizes));
++    }
 +    std::vector<std::string> colors, lane_ids;
 +    std::vector<int> lane_heads;
 +    if (const auto* opt = bundle->project_config
@@ -2751,6 +2822,17 @@ index d8d4bd4..c9c2f83 100644
 +                multiace::head_nozzle_sizes(diameters->values),
 +                head, *chosen);
 +            diameters->values.assign(sizes.begin(), sizes.end());
++            // Rev45: persist per head (project + app config),
++            // like FOrca's stored choice: the edited preset
++            // alone was lost on any preset reload (slicing
++            // included), back to stock 0.4.
++            bundle->project_config
++                .option<ConfigOptionFloats>(
++                    "multiace_nozzle_diameter", true)
++                ->values.assign(sizes.begin(), sizes.end());
++            wxGetApp().app_config->set(
++                "multiace", "nozzle_sizes_t1_t4",
++                multiace::serialize_nozzle_sizes(sizes));
 +            bundle->export_selections(*wxGetApp().app_config);
 +            if (wxGetApp().plater()) {
 +                wxGetApp().plater()->update_project_dirty_from_presets();
@@ -3145,7 +3227,7 @@ index d8d4bd4..c9c2f83 100644
              m_tabpanel->RemovePage(idx);
          }
  
-@@ -1374,7 +4108,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1374,7 +4149,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
  #endif // _MSW_DARK_MODE
  
      } else {
@@ -3154,7 +3236,7 @@ index d8d4bd4..c9c2f83 100644
              return;
  
          if ((idx = m_tabpanel->FindPage(m_calibration)) != wxNOT_FOUND) {
-@@ -1389,16 +4123,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1389,16 +4164,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
              m_monitor->Show(false);
              m_tabpanel->RemovePage(idx);
          }
@@ -3181,7 +3263,7 @@ index d8d4bd4..c9c2f83 100644
                                 std::string("tab_monitor_active"));
      }
  }
-@@ -2397,6 +5137,444 @@ static const wxString sep = " - ";
+@@ -2397,6 +5178,444 @@ static const wxString sep = " - ";
  static const wxString sep = "\t";
  #endif
  
@@ -3626,7 +3708,7 @@ index d8d4bd4..c9c2f83 100644
  static wxMenu* generate_help_menu()
  {
      wxMenu* helpMenu = new wxMenu();
-@@ -2431,10 +5609,27 @@ static wxMenu* generate_help_menu()
+@@ -2431,10 +5650,27 @@ static wxMenu* generate_help_menu()
      append_menu_item(
          helpMenu, wxID_ANY, _L("Check for Update"), _L("Check for Update"),
          [](wxCommandEvent&) {
@@ -3801,7 +3883,7 @@ index e8894df..9ab7ad4 100644
                                                               MainFrame::PrintSelectType::eSendGcode;
              p_mainframe->set_print_button_to_default(print_btn_type);
  
-@@ -9001,107 +9037,3955 @@ void Sidebar::cleanup_unused_filaments_after_batch_match(const BatchMatchResult
+@@ -9001,107 +9037,4004 @@ void Sidebar::cleanup_unused_filaments_after_batch_match(const BatchMatchResult
          }
      }
  
@@ -6484,16 +6566,65 @@ index e8894df..9ab7ad4 100644
 +    double total_grams = 0.0;
 +    if (auto* result = plate->get_slice_result()) {
 +        est_seconds = result->print_statistics.modes[0].time;
++        // Rev45 (Fabrice: total cost not shown): densities do
++        // NOT live in project_config (colours/types/lanes do;
++        // densities live in the filament presets), so reading
++        // them there gave an empty list, grams stayed 0 and
++        // the line always showed "-- EUR". Read the composed
++        // full config instead (one density per filament, ACE
++        // lanes included), project_config only as a fallback.
 +        std::vector<double> densities;
-+        if (const auto* opt =
-+                pb->project_config.option<ConfigOptionFloats>("filament_density"))
-+            densities = opt->values;
-+        for (const auto& [idx, volume] :
-+             result->print_statistics.total_volumes_per_extruder) {
-+            if (idx < densities.size() && densities[idx] > 0.0) {
-+                grams_per_filament[idx] = volume * densities[idx] * 0.001;
-+                total_grams += grams_per_filament[idx];
++        {
++            const DynamicPrintConfig full = pb->full_config();
++            if (const auto* opt =
++                    full.option<ConfigOptionFloats>(
++                        "filament_density"))
++                densities = opt->values;
++        }
++        if (densities.empty()) {
++            if (const auto* opt = pb->project_config
++                    .option<ConfigOptionFloats>(
++                        "filament_density"))
++                densities = opt->values;
++        }
++        const multiace::GramsEstimate grams =
++            multiace::grams_from_volumes(
++                result->print_statistics
++                    .total_volumes_per_extruder,
++                densities);
++        if (grams.known) {
++            grams_per_filament = grams.per_filament;
++            total_grams = grams.total;
++        }
++    }
++    if (total_grams <= 0.0) {
++        // Rev45 fallback: the sliced G-code's own filament
++        // weight (head + tail comments), still a real slice
++        // number, never invented. Per-filament grams stay
++        // unknown in this path (cards show no grams).
++        std::ifstream gcode_in(gcode_path, std::ios::binary);
++        if (gcode_in) {
++            std::string text(3 * 1024 * 1024, '\0');
++            gcode_in.read(&text[0],
++                          std::streamsize(text.size()));
++            text.resize(size_t(gcode_in.gcount()));
++            gcode_in.clear();
++            gcode_in.seekg(0, std::ios::end);
++            const std::streamoff file_size = gcode_in.tellg();
++            if (file_size > std::streamoff(text.size())) {
++                const std::streamoff tail_size =
++                    std::min<std::streamoff>(file_size,
++                                             1024 * 1024);
++                std::string tail(size_t(tail_size), '\0');
++                gcode_in.seekg(file_size - tail_size);
++                gcode_in.read(&tail[0],
++                              std::streamsize(tail.size()));
++                tail.resize(size_t(gcode_in.gcount()));
++                text += "\n" + tail;
 +            }
++            if (const auto weight =
++                    multiace::parse_gcode_total_grams(text))
++                total_grams = *weight;
 +        }
 +    }
  
@@ -6637,7 +6768,7 @@ index e8894df..9ab7ad4 100644
 +            mins / 60, mins % 60), false),
 +            0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
 +    }
-+    // Rev43 print cost: total cost alone on this page
++    // Rev43+rev45 print cost: total cost alone on this page
 +    // ("Cout total : Y EUR"), tariffs elsewhere (MultiACE
 +    // tab bar "Tarifs bobine" + Help menu, same remembered
 +    // config keys as rev41/rev42). Grams are the slice
@@ -7841,7 +7972,7 @@ index e8894df..9ab7ad4 100644
  {
      // Force load ams list
      auto obj = wxGetApp().getDeviceManager()->get_selected_machine();
-@@ -9259,15 +13143,41 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
+@@ -9259,15 +13192,52 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
      const bool         mixed_diameters = std::any_of(nozzle_diameters.begin() + 1,
                                                       nozzle_diameters.end(),
                                                       [&](const std::string& diameter) { return diameter != first_diameter; });
@@ -7874,6 +8005,17 @@ index e8894df..9ab7ad4 100644
 +            auto* diameters = bundle->printers.get_edited_preset()
 +                .config.option<ConfigOptionFloats>("nozzle_diameter", true);
 +            diameters->values.assign(sizes.begin(), sizes.end());
++            // Rev45: sizes the printer itself reports are the
++            // physical heads: persist them per head too, so
++            // they survive slicing / restart like a manual
++            // Buses / Prepare choice.
++            bundle->project_config
++                .option<ConfigOptionFloats>(
++                    "multiace_nozzle_diameter", true)
++                ->values.assign(sizes.begin(), sizes.end());
++            wxGetApp().app_config->set(
++                "multiace", "nozzle_sizes_t1_t4",
++                multiace::serialize_nozzle_sizes(sizes));
 +            bundle->export_selections(*wxGetApp().app_config);
 +            wxGetApp().plater()->update_project_dirty_from_presets();
 +            wxGetApp().plater()->on_config_change(bundle->full_config());
@@ -7891,7 +8033,7 @@ index e8894df..9ab7ad4 100644
          }
      } else {
          std::string diameter = first_diameter;
-@@ -9283,7 +13193,7 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
+@@ -9283,7 +13253,7 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
      if (!machine_info.nozzle_volume_types.empty())
          GUI::FlowType::set_nozzle_volume_types(machine_info.nozzle_volume_types);
      wxGetApp().plater()->sidebar().update_nozzle_settings(true);
@@ -7900,7 +8042,7 @@ index e8894df..9ab7ad4 100644
          wxTheApp->CallAfter([this]() {
              MessageDialog dlg(wxGetApp().mainframe, _L("Nozzle settings synchronized successfully"), _L("Note"), wxOK);
              dlg.ShowModal();
-@@ -9291,6 +13201,24 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
+@@ -9291,6 +13261,24 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
  }
  void Sidebar::show_sync_filament_dialog()
  {
@@ -7925,7 +8067,7 @@ index e8894df..9ab7ad4 100644
      if (!wxGetApp().plater())
          return;
  
-@@ -9544,6 +13472,25 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
+@@ -9544,6 +13532,65 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
      auto* nozzle_diameter = dynamic_cast<const ConfigOptionFloats*>(printer_config.option("nozzle_diameter"));
      size_t new_nozzle_count = nozzle_diameter ? nozzle_diameter->values.size() : 1;
  
@@ -7942,16 +8084,56 @@ index e8894df..9ab7ad4 100644
 +    const bool is_snapmaker_u1 =
 +        boost::icontains(printer_model, "Snapmaker") &&
 +        boost::icontains(printer_model, "U1");
-+    const std::array<double, 4> head_sizes = multiace::head_nozzle_sizes(
++    std::array<double, 4> head_sizes = multiace::head_nozzle_sizes(
 +        nozzle_diameter ? nozzle_diameter->values
 +                        : std::vector<double>{});
-+    if (is_snapmaker_u1)
++    if (is_snapmaker_u1) {
++        // Rev45: persisted per-head sizes (project, then app
++        // config) win over the edited preset and are
++        // re-applied to it and to both stores. The edited
++        // preset alone was unsaved dirty state: a preset
++        // reload (slicing included) restored stock 0.4 and
++        // the chosen sizes were lost. Like FOrcaSlicer
++        // (AGPL-3.0) storing the choice so it survives
++        // restart/switch; idea adapted, no code copied.
++        // ACE colours/lane heads are untouched.
++        if (PresetBundle* bundle = wxGetApp().preset_bundle) {
++            std::vector<double> persisted_values;
++            if (const auto* stored = bundle->project_config
++                    .option<ConfigOptionFloats>(
++                        "multiace_nozzle_diameter"))
++                persisted_values = stored->values;
++            const auto resolved = multiace::resolve_nozzle_sizes(
++                persisted_values,
++                wxGetApp().app_config->get(
++                    "multiace", "nozzle_sizes_t1_t4"),
++                nozzle_diameter ? nozzle_diameter->values
++                                : std::vector<double>{});
++            head_sizes = resolved.sizes;
++            if (resolved.persisted) {
++                auto* diameters = bundle->printers
++                    .get_edited_preset()
++                    .config.option<ConfigOptionFloats>(
++                        "nozzle_diameter", true);
++                diameters->values.assign(head_sizes.begin(),
++                                         head_sizes.end());
++                bundle->project_config
++                    .option<ConfigOptionFloats>(
++                        "multiace_nozzle_diameter", true)
++                    ->values.assign(head_sizes.begin(),
++                                    head_sizes.end());
++                wxGetApp().app_config->set(
++                    "multiace", "nozzle_sizes_t1_t4",
++                    multiace::serialize_nozzle_sizes(head_sizes));
++            }
++        }
 +        new_nozzle_count = multiace::kHeads;
++    }
 +
      std::string diam_str = "";
      if (const auto* pv = printer_config.option<ConfigOptionString>("printer_variant")) // absent in bare configs
          diam_str = pv->value;
-@@ -9596,14 +13543,20 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
+@@ -9596,14 +13643,20 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
                                                  nullptr, wxCB_READONLY);
          
  
@@ -7980,7 +8162,7 @@ index e8894df..9ab7ad4 100644
          }
  
          diameter_combo->Bind(wxEVT_COMBOBOX, [this, diameter_combo, i](wxCommandEvent& event) {
-@@ -9622,6 +13575,61 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
+@@ -9622,6 +13675,74 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
                  std::string printer_model   = printer_model_opt->value;
                  bool        is_snapmaker_u1 = boost::icontains(printer_model, "Snapmaker") && boost::icontains(printer_model, "U1");
  
@@ -8004,6 +8186,19 @@ index e8894df..9ab7ad4 100644
 +                        multiace::head_nozzle_sizes(diameters->values),
 +                        int(i), *chosen);
 +                    diameters->values.assign(sizes.begin(), sizes.end());
++                    // Rev45: persist per head (project + app
++                    // config), like FOrca's stored choice: the
++                    // edited preset alone was lost on any
++                    // preset reload (slicing included), back
++                    // to stock 0.4.
++                    bundle->project_config
++                        .option<ConfigOptionFloats>(
++                            "multiace_nozzle_diameter", true)
++                        ->values.assign(sizes.begin(),
++                                        sizes.end());
++                    wxGetApp().app_config->set(
++                        "multiace", "nozzle_sizes_t1_t4",
++                        multiace::serialize_nozzle_sizes(sizes));
 +                    bundle->export_selections(*wxGetApp().app_config);
 +                    wxGetApp().plater()->update_project_dirty_from_presets();
 +                    wxGetApp().plater()->on_config_change(
@@ -8042,7 +8237,7 @@ index e8894df..9ab7ad4 100644
                  if (is_snapmaker_u1)
                  {
                      //check the config has flags to tips switch nozzle and all nozzle will be changed to the same type
-@@ -9666,7 +13674,12 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
+@@ -9666,7 +13787,12 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
              // Do not event.Skip(): the sidebar-level handler would treat this combo as the bed-type combo.
          });
          
@@ -8056,7 +8251,7 @@ index e8894df..9ab7ad4 100644
  
          p->m_nozzle_diameter_lists.push_back(diameter_combo);
  
-@@ -9726,7 +13739,10 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
+@@ -9726,7 +13852,10 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
          }
          default:
          {
@@ -8068,7 +8263,7 @@ index e8894df..9ab7ad4 100644
          }
              
          }
-@@ -11634,6 +15650,10 @@ void read_binary_stl(const std::string& filename, std::string& model_id, std::st
+@@ -11634,6 +15763,10 @@ void read_binary_stl(const std::string& filename, std::string& model_id, std::st
  std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_files, LoadStrategy strategy, bool ask_multi)
  {
      std::vector<size_t> empty_result;
@@ -8079,7 +8274,7 @@ index e8894df..9ab7ad4 100644
      bool dlg_cont = true;
      bool is_user_cancel = false;
      bool translate_old = false;
-@@ -11783,6 +15803,30 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
+@@ -11783,6 +15916,30 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
  
                      handle_newer_3mf_schema(q, config_loaded);
  
@@ -8110,7 +8305,7 @@ index e8894df..9ab7ad4 100644
                      auto imported_string_count = [&config_loaded](const char *key) -> size_t {
                          if (const auto *opt = config_loaded.option<ConfigOptionStrings>(key))
                              return opt->values.size();
-@@ -12716,6 +16760,27 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
+@@ -12716,6 +16873,27 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
              if (msg.ShowModal() == wxID_YES) {}
          }
      }
@@ -8138,7 +8333,7 @@ index e8894df..9ab7ad4 100644
      return obj_idxs;
  }
  
-@@ -15838,6 +19903,20 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
+@@ -15838,6 +20016,20 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
      }
  
      PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
@@ -8159,7 +8354,7 @@ index e8894df..9ab7ad4 100644
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
-@@ -15963,6 +20042,26 @@ void Plater::priv::on_action_print_all(SimpleEvent&)
+@@ -15963,6 +20155,26 @@ void Plater::priv::on_action_print_all(SimpleEvent&)
      }
  
      PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
@@ -8186,7 +8381,7 @@ index e8894df..9ab7ad4 100644
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
-@@ -15988,6 +20087,27 @@ void Plater::priv::on_action_send_gcode(SimpleEvent&)
+@@ -15988,6 +20200,27 @@ void Plater::priv::on_action_send_gcode(SimpleEvent&)
  {
      if (q != nullptr) {
          BOOST_LOG_TRIVIAL(debug) << __FUNCTION__ << ":received export gcode event\n" ;
@@ -8214,7 +8409,7 @@ index e8894df..9ab7ad4 100644
          q->send_gcode_legacy();
      }
  }
-@@ -17862,7 +21982,12 @@ void Plater::load_project(wxString const& filename2,
+@@ -17862,7 +22095,12 @@ void Plater::load_project(wxString const& filename2,
      } else if (originfile != "-") {
          strategy = strategy | LoadStrategy::Restore;
      } else {
@@ -8228,7 +8423,7 @@ index e8894df..9ab7ad4 100644
              case LoadType::OpenProject: break; // Do nothing
              case LoadType::LoadGeometry:; strategy = LoadStrategy::LoadModel; break;
              default: return; // User cancelled
-@@ -20052,7 +24177,14 @@ bool Plater::open_3mf_file(const fs::path &file_path)
+@@ -20052,7 +24290,14 @@ bool Plater::open_3mf_file(const fs::path &file_path)
  
      bool not_empty_plate = !model().objects.empty();
      bool load_setting_ask_when_relevant = wxGetApp().app_config->get(SETTING_PROJECT_LOAD_BEHAVIOUR) == OPTION_PROJECT_LOAD_BEHAVIOUR_ASK_WHEN_RELEVANT;

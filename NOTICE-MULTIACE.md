@@ -19,10 +19,12 @@ les noms cités le sont pour compatibilité et crédits seulement.
 - Logique Preflight d'origine : MultiACE Bridge de Dragg30000
   (GPL-3.0) pour l'historique du projet MultiACE U1 ; aucun code
   Snorca (Mnemonic3D) copié, référence comportementale seulement.
-- Onglet Buses (rev44) : idée des onglets par buse de
+- Onglet Buses (rev44) et taille persistante par tête
+  (rev45) : idées des onglets par buse et du choix par tête
+  stocké (survit redémarrage/changement de profil) de
   FOrcaSlicer (jiyang1018/FOrcaSlicer,
   https://github.com/jiyang1018/FOrcaSlicer), licence AGPL-3.0,
-  adaptée ici en taille par tête seulement ; aucun code
+  adaptées ici en taille par tête seulement ; aucun code
   FOrcaSlicer copié.
 - Code MultiACE de ce paquet : cœur C++ natif voies/état/synchro/
   impression directe, bouton Sync Préparer, aide de lancement

@@ -35,6 +35,24 @@ séparée, **artefact seulement, aucune Release, rien publié**.
   Comptes : Normal 4 ; Multi 1/2/3/4 ACE = 4/8/12/16 ;
   Head 1/2/3/4 ACE = 7/10/13/16 feeders inclus ; tête sur ACE
   déconnecté = aucune voie ; voie vide sans couleur inventée.
+- Rev45 (**préparée, rien compilé, rien publié**) : base rev44
+  complète, **taille des buses persistante par tête + coût
+  total affiché**. La taille choisie par tête T1-T4 (onglet
+  Buses ou Préparer) est maintenant **mémorisée** comme chez
+  FOrcaSlicer (AGPL-3.0, idée adaptée sans copier son code) :
+  dans le projet (sauvegardée dans le 3MF) et dans la config
+  de l'application. Elle **reste après le découpage**, après
+  un rechargement de profil, au redémarrage et sur un nouveau
+  projet — fini le retour à 0,4 (avant, seul le profil
+  imprimante modifié non sauvegardé la portait). Uniforme
+  mémorisée comprise (4×0,6 reste 4×0,6). Couleurs ACE
+  inchangées : chaque bobine ACE reste découpée à la taille
+  de sa tête et affichée sous elle dans Buses. **Coût
+  total** : les grammes viennent maintenant des densités
+  composées des filaments (avant lus là où ils n'existent
+  pas, grammes toujours 0, « Coût total : -- € »), secours
+  poids du G-code découpé ; tarifs ailleurs inchangés.
+  Détail dans README-MULTIACE.md.
 - Rev44 (**préparée, rien compilé, rien publié**) : base rev43
   complète, **onglet Buses comme FOrca, taille par tête,
   affectation couleurs visible**. Nouvel onglet **Buses** en
