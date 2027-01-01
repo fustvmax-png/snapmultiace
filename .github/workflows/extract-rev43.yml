@@ -1,0 +1,41 @@
+name: Extract rev43 zip to test branch
+
+on:
+  push:
+    branches: [test-snapmaker-durable-etape3-20261229]
+    paths: [snapmaker-durable-step3-rev43-build-repo.zip]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: test-snapmaker-durable-etape3-20261229
+          fetch-depth: 0
+      - name: Verify SHA256 and extract zip over branch
+        run: |
+          set -euo pipefail
+          echo "5f74c4fe2a29131c024dddb487c718d2bd2257803aef72387e93ee724145bae2  snapmaker-durable-step3-rev43-build-repo.zip" | sha256sum -c -
+          rm -rf /tmp/extracted && mkdir -p /tmp/extracted
+          unzip -q snapmaker-durable-step3-rev43-build-repo.zip -d /tmp/extracted
+          echo "--- extracted top level ---"
+          ls -la /tmp/extracted
+          if [ ! -d /tmp/extracted/overlay ] && [ $(find /tmp/extracted -mindepth 1 -maxdepth 1 -type d | wc -l) -eq 1 ]; then
+            SRC=$(find /tmp/extracted -mindepth 1 -maxdepth 1 -type d)
+          else
+            SRC=/tmp/extracted
+          fi
+          echo "SRC=$SRC"
+          rsync -a --delete --exclude='.git/' --exclude='snapmaker-durable-step3-rev43-build-repo.zip' --exclude='.github/workflows/build-windows.yml' "$SRC"/ ./
+          rm -f snapmaker-durable-step3-rev43-build-repo.zip
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "Extraction zip rev43 cout total animation Android test" || echo "Nothing to commit"
+          git push origin HEAD:test-snapmaker-durable-etape3-20261229
