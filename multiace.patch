@@ -183,8 +183,147 @@ index d6b6822..6b6d1e2 100644
      filament_mixer.cpp
      filament_mixer.h
      filament_mixer_model.h
+diff --git a/src/libslic3r/GCode.cpp b/src/libslic3r/GCode.cpp
+index 52388a4..fee2626 100644
+--- a/src/libslic3r/GCode.cpp
++++ b/src/libslic3r/GCode.cpp
+@@ -6363,6 +6363,43 @@ LayerResult GCode::process_layer(const Print& print,
+                         } else
+                             printing_extruders.emplace_back(correct_extruder_id);
+ 
++// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
++// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
++// AGPL-3.0; mechanism adapted, credits in
++// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
++                        // Split OW/IW: outer loops to the OW
++                        // filament, inner loops to the IW
++                        // filament, each at its own width/
++                        // speed (region scalars stamped).
++                        if (entity_type == ObjectByExtruder::Island::Region::PERIMETERS &&
++                            !is_anything_overridden &&
++                            region.config().inner_wall_filament.value != region.config().wall_filament.value &&
++                            extrusions->can_sort()) {
++                            unsigned int outer_ext = (unsigned int)(region.config().wall_filament.value - 1);
++                            unsigned int inner_ext = (unsigned int)(region.config().inner_wall_filament.value - 1);
++                            if (!layer_tools.has_extruder(outer_ext)) outer_ext = layer_tools.extruders.back();
++                            if (!layer_tools.has_extruder(inner_ext)) inner_ext = layer_tools.extruders.back();
++                            size_t island_idx = n_slices;
++                            for (size_t i = 0; i < n_slices; ++i) {
++                                if (point_inside_surface(slices_test_order[i], extrusions->first_point())) {
++                                    island_idx = slices_test_order[i];
++                                    break;
++                                }
++                            }
++                            auto& outer_islands = object_islands_by_extruder(by_extruder, outer_ext, &layer_to_print - layers.data(), layers.size(), n_slices + 1);
++                            if (outer_islands[island_idx].by_region.empty())
++                                outer_islands[island_idx].by_region.assign(print.num_print_regions(), ObjectByExtruder::Island::Region());
++                            auto& inner_islands = object_islands_by_extruder(by_extruder, inner_ext, &layer_to_print - layers.data(), layers.size(), n_slices + 1);
++                            if (inner_islands[island_idx].by_region.empty())
++                                inner_islands[island_idx].by_region.assign(print.num_print_regions(), ObjectByExtruder::Island::Region());
++                            for (const ExtrusionEntity* path : extrusions->entities) {
++                                if (path->role() == erExternalPerimeter)
++                                    outer_islands[island_idx].by_region[region.print_region_id()].perimeters.push_back(const_cast<ExtrusionEntity*>(path));
++                                else
++                                    inner_islands[island_idx].by_region[region.print_region_id()].perimeters.push_back(const_cast<ExtrusionEntity*>(path));
++                            }
++                            continue;
++                        }
+                         // Now we must add this extrusion into the by_extruder map, once for each extruder that will print it:
+                         for (unsigned int extruder : printing_extruders) {
+                             std::vector<ObjectByExtruder::Island>& islands =
+diff --git a/src/libslic3r/GCode/ToolOrdering.cpp b/src/libslic3r/GCode/ToolOrdering.cpp
+index 369c9b8..99ad7d5 100644
+--- a/src/libslic3r/GCode/ToolOrdering.cpp
++++ b/src/libslic3r/GCode/ToolOrdering.cpp
+@@ -292,8 +292,27 @@ unsigned int LayerTools::resolve_mixed_1based(unsigned int filament_id) const
+ 
+ // Return a zero based extruder from the region, or extruder_override if overriden.
+ unsigned int LayerTools::wall_filament(const PrintRegion &region) const
+-{
+-	assert(region.config().wall_filament.value > 0);
++        } else {
++// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
++// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
++// AGPL-3.0; mechanism adapted, credits in
++// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
++            // Inner-only collection = IW filament;
++            // any external loop present = OW filament
++            // (mixed collections are split in GCode).
++            bool has_outer = false;
++            for (const ExtrusionEntity* ee : extrusions.entities) {
++                if (ee->role() == erExternalPerimeter)
++                    has_outer = true;
++                if (const auto* coll = dynamic_cast<const ExtrusionEntityCollection*>(ee))
++                    for (const ExtrusionEntity* inner : coll->entities)
++                        if (inner->role() == erExternalPerimeter)
++                            has_outer = true;
++            }
++            extruder = (!has_outer && region.config().inner_wall_filament.value > 0)
++                ? (unsigned int)region.config().inner_wall_filament.value
++                : (unsigned int)region.config().wall_filament.value;
++        }
+ 	unsigned int id = (this->extruder_override == 0) ? region.config().wall_filament.value : this->extruder_override;
+ 	return resolve_mixed_1based(id) - 1;
+ }
+@@ -767,6 +786,28 @@ void ToolOrdering::collect_extruders(const PrintObject &object, const std::vecto
+                 }
+ 
+                 if (something_nonoverriddable){
++// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
++// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
++// AGPL-3.0; mechanism adapted, credits in
++// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
++                    // IW extruder on this layer, only when
++                    // inner loops actually exist on it.
++                    if (extruder_override == 0 && region.config().inner_wall_filament.value != region.config().wall_filament.value) {
++                        bool has_inner_wall = false;
++                        for (const ExtrusionEntity* ee : layerm->perimeters.entities) {
++                            if (const auto* coll = dynamic_cast<const ExtrusionEntityCollection*>(ee)) {
++                                for (const ExtrusionEntity* path : coll->entities)
++                                    if (path->role() == erPerimeter)
++                                        has_inner_wall = true;
++                            } else if (ee->role() == erPerimeter)
++                                has_inner_wall = true;
++                        }
++                        if (has_inner_wall) {
++                            layer_tools.extruders.emplace_back(region.config().inner_wall_filament.value);
++                            if (layerCount == 0)
++                                firstLayerExtruders.emplace_back(region.config().inner_wall_filament.value);
++                        }
++                    }
+                     const unsigned int configured_wall = (extruder_override == 0) ? region.config().wall_filament.value : extruder_override;
+                     unsigned int       wall_ext        = resolve_mixed(configured_wall, layerCount, float(layer->print_z), float(layer->height), &object);
+                     const unsigned int grouped_id =
+diff --git a/src/libslic3r/PerimeterGenerator.cpp b/src/libslic3r/PerimeterGenerator.cpp
+index 9097fc0..1879e40 100644
+--- a/src/libslic3r/PerimeterGenerator.cpp
++++ b/src/libslic3r/PerimeterGenerator.cpp
+@@ -1285,7 +1285,22 @@ void PerimeterGenerator::process_classic()
+                 } else {
+                     //FIXME Is this offset correct if the line width of the inner perimeters differs
+                     // from the line width of the infill?
+-                    coord_t distance = (i == 1) ? ext_perimeter_spacing2 : perimeter_spacing;
++// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
++// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
++// AGPL-3.0; mechanism adapted, credits in
++// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
++                    // Split OW/IW: transition loop (first
++                    // inner loop) sits at the mean of the
++                    // OW and IW spacings, so a fine OW and
++                    // a wide IW neither gap nor overlap.
++                    const bool ow_iw_split =
++                        this->print_config->has_mixed_nozzle_sizes.value &&
++                        this->config->wall_filament.value !=
++                            this->config->inner_wall_filament.value;
++                    if (ow_iw_split && i == 1)
++                        distance = coord_t(0.5f * (float(ext_perimeter_spacing) + float(perimeter_spacing)));
++                    else
++                        distance = (i == 1) ? ext_perimeter_spacing2 : perimeter_spacing;
+                     //BBS
+                     //offsets = this->config->thin_walls ?
+                         // This path will ensure, that the perimeters do not overfill, as in 
 diff --git a/src/libslic3r/PresetBundle.cpp b/src/libslic3r/PresetBundle.cpp
-index 3d10c56..40f9b3f 100644
+index 3d10c56..e9ad37e 100644
 --- a/src/libslic3r/PresetBundle.cpp
 +++ b/src/libslic3r/PresetBundle.cpp
 @@ -1,6 +1,7 @@
@@ -214,7 +353,7 @@ index 3d10c56..40f9b3f 100644
  };
  
  // SM_FEATURE: add Snapmaker machine as default
-@@ -2779,6 +2783,240 @@ DynamicPrintConfig PresetBundle::full_fff_config() const
+@@ -2779,6 +2792,240 @@ DynamicPrintConfig PresetBundle::full_fff_config() const
      add_if_some_non_empty(std::move(different_settings),            "different_settings_to_system");
      add_if_some_non_empty(std::move(print_compatible_printers),     "print_compatible_printers");
  
@@ -455,8 +594,28 @@ index 3d10c56..40f9b3f 100644
  	out.option<ConfigOptionEnumGeneric>("printer_technology", true)->value = ptFFF;
      return out;
  }
+diff --git a/src/libslic3r/PrintApply.cpp b/src/libslic3r/PrintApply.cpp
+index 8224044..2fb238a 100644
+--- a/src/libslic3r/PrintApply.cpp
++++ b/src/libslic3r/PrintApply.cpp
+@@ -829,6 +829,7 @@ bool verify_update_print_object_regions(
+             const PrintObjectRegions::VolumeRegion &parent_region   = layer_range.volume_regions[region.parent];
+             PrintRegionConfig                       cfg             = parent_region.region->config();
+             cfg.wall_filament.value    = region.extruder_id;
++            cfg.inner_wall_filament.value    = region.extruder_id; // rev47 OW/IW painted
+             cfg.solid_infill_filament.value = region.extruder_id;
+             cfg.sparse_infill_filament.value       = region.extruder_id;
+             if (cfg != region.region->config()) {
+@@ -1074,6 +1075,7 @@ static PrintObjectRegions* generate_print_object_regions(
+                     mm_paint_applies_to_parent_region(layer_range, parent_region_id)) {
+                     PrintRegionConfig cfg = parent_region.region->config();
+                     cfg.wall_filament.value    = painted_extruder_id;
++                    cfg.inner_wall_filament.value    = painted_extruder_id; // rev47 OW/IW painted
+                     cfg.solid_infill_filament.value = painted_extruder_id;
+                     cfg.sparse_infill_filament.value       = painted_extruder_id;
+                     // Keep PrintRegion config-interned. If a painted target resolves to the same
 diff --git a/src/libslic3r/PrintConfig.cpp b/src/libslic3r/PrintConfig.cpp
-index 32f6da7..2b22886 100644
+index 32f6da7..a90e200 100644
 --- a/src/libslic3r/PrintConfig.cpp
 +++ b/src/libslic3r/PrintConfig.cpp
 @@ -2171,6 +2171,108 @@ void PrintConfigDef::init_fff_params()
@@ -568,6 +727,186 @@ index 32f6da7..2b22886 100644
      def           = this->add("thumb0", coStrings);
      def->label    = L("small thumb");
      def->tooltip  = L("first small thumb");
+diff --git a/src/libslic3r/PrintConfig.hpp b/src/libslic3r/PrintConfig.hpp
+index 57dbb45..0bf8d9f 100644
+--- a/src/libslic3r/PrintConfig.hpp
++++ b/src/libslic3r/PrintConfig.hpp
+@@ -1118,6 +1118,22 @@ PRINT_CONFIG_CLASS_DEFINE(
+     // Detect bridging perimeters
+     ((ConfigOptionBool, detect_overhang_wall))
+     ((ConfigOptionInt, wall_filament))
++// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
++// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
++// AGPL-3.0; mechanism adapted, credits in
++// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
++    ((ConfigOptionInt, inner_wall_filament))
++    ((ConfigOptionFloats, multiace_nozzle_outer_wall_line_width))
++    ((ConfigOptionFloats, multiace_nozzle_inner_wall_line_width))
++    ((ConfigOptionFloats, multiace_nozzle_top_surface_line_width))
++    ((ConfigOptionFloats, multiace_nozzle_sparse_infill_line_width))
++    ((ConfigOptionFloats, multiace_nozzle_internal_solid_infill_line_width))
++    ((ConfigOptionFloats, multiace_nozzle_outer_wall_speed))
++    ((ConfigOptionFloats, multiace_nozzle_inner_wall_speed))
++    ((ConfigOptionFloats, multiace_nozzle_sparse_infill_speed))
++    ((ConfigOptionFloats, multiace_nozzle_internal_solid_infill_speed))
++    ((ConfigOptionFloats, multiace_nozzle_top_surface_speed))
++    ((ConfigOptionFloats, multiace_nozzle_gap_infill_speed))
+     ((ConfigOptionFloatOrPercent, inner_wall_line_width))
+     ((ConfigOptionFloats, inner_wall_speed))
+     // Total number of perimeters.
+@@ -1458,6 +1474,8 @@ PRINT_CONFIG_CLASS_DERIVED_DEFINE(
+     ((ConfigOptionPoint,              best_object_pos))
+     ((ConfigOptionFloats,             slow_down_min_speed))
+     ((ConfigOptionFloats,             nozzle_diameter))
++    // SnapMultiACE rev47: Mixte mode flag (FOrca, AGPL-3.0)
++    ((ConfigOptionBool,               has_mixed_nozzle_sizes))
+     ((ConfigOptionBool,               reduce_infill_retraction))
+     ((ConfigOptionBool,               ooze_prevention))
+     ((ConfigOptionString,             filename_format))
+diff --git a/src/libslic3r/PrintObject.cpp b/src/libslic3r/PrintObject.cpp
+index 82fa071..1cb858f 100644
+--- a/src/libslic3r/PrintObject.cpp
++++ b/src/libslic3r/PrintObject.cpp
+@@ -3246,7 +3246,11 @@ PrintObjectConfig PrintObject::object_config_from_model_object(const PrintObject
+ }
+ 
+ const std::string                                                    key_extruder { "extruder" };
+-static constexpr const std::initializer_list<const std::string_view> keys_extruders { "sparse_infill_filament"sv, "solid_infill_filament"sv, "wall_filament"sv };
++// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
++// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
++// AGPL-3.0; mechanism adapted, credits in
++// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
++static constexpr const std::initializer_list<const std::string_view> keys_extruders { "sparse_infill_filament"sv, "solid_infill_filament"sv, "wall_filament"sv, "inner_wall_filament"sv };
+ 
+ static void apply_to_print_region_config(PrintRegionConfig &out, const DynamicPrintConfig &in)
+ {
+@@ -3273,6 +3277,45 @@ static void apply_to_print_region_config(PrintRegionConfig &out, const DynamicPr
+             }
+ }
+ 
++// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
++// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
++// AGPL-3.0; mechanism adapted, credits in
++// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
++static void multiace_stamp_per_nozzle_region(PrintRegionConfig& c)
++{
++    auto W = [](const ConfigOptionFloats& arr,
++                ConfigOptionFloatOrPercent& dst, int filament) {
++        const int i = filament - 1;
++        if (i >= 0 && i < int(arr.values.size()) &&
++            arr.values[size_t(i)] > 0) {
++            dst.value = arr.values[size_t(i)];
++            dst.percent = false;
++        }
++    };
++    auto S = [](const ConfigOptionFloats& arr,
++                ConfigOptionFloat& dst, int filament) {
++        const int i = filament - 1;
++        if (i >= 0 && i < int(arr.values.size()) &&
++            arr.values[size_t(i)] > 0)
++            dst.value = arr.values[size_t(i)];
++    };
++    const int wall = c.wall_filament.value;
++    const int inner = c.inner_wall_filament.value;
++    const int solid = c.solid_infill_filament.value;
++    const int sparse = c.sparse_infill_filament.value;
++    W(c.multiace_nozzle_outer_wall_line_width, c.outer_wall_line_width, wall);
++    W(c.multiace_nozzle_inner_wall_line_width, c.inner_wall_line_width, inner);
++    W(c.multiace_nozzle_top_surface_line_width, c.top_surface_line_width, solid);
++    W(c.multiace_nozzle_internal_solid_infill_line_width, c.internal_solid_infill_line_width, solid);
++    W(c.multiace_nozzle_sparse_infill_line_width, c.sparse_infill_line_width, sparse);
++    S(c.multiace_nozzle_outer_wall_speed, c.outer_wall_speed, wall);
++    S(c.multiace_nozzle_inner_wall_speed, c.inner_wall_speed, inner);
++    S(c.multiace_nozzle_top_surface_speed, c.top_surface_speed, solid);
++    S(c.multiace_nozzle_internal_solid_infill_speed, c.internal_solid_infill_speed, solid);
++    S(c.multiace_nozzle_sparse_infill_speed, c.sparse_infill_speed, sparse);
++    S(c.multiace_nozzle_gap_infill_speed, c.gap_infill_speed, wall);
++}
++
+ PrintRegionConfig region_config_from_model_volume(const PrintRegionConfig &default_or_parent_region_config, const DynamicPrintConfig *layer_range_config, const ModelVolume &volume, size_t num_extruders)
+ {
+     PrintRegionConfig config = default_or_parent_region_config;
+@@ -3293,6 +3336,10 @@ PrintRegionConfig region_config_from_model_volume(const PrintRegionConfig &defau
+     }
+     // Clamp invalid extruders to the default extruder (with index 1).
+     clamp_exturder_to_default(config.sparse_infill_filament,       num_extruders);
++    clamp_feature_extruder(config.inner_wall_filament,    num_extruders);
++    // Stamp per-nozzle width/speed into the scalars
++    // the engine reads (0 = leave stock scalar).
++    multiace_stamp_per_nozzle_region(config);
+     clamp_exturder_to_default(config.wall_filament,    num_extruders);
+     clamp_exturder_to_default(config.solid_infill_filament, num_extruders);
+     if (config.sparse_infill_density.value < 0.00011f)
+diff --git a/src/libslic3r/PrintRegion.cpp b/src/libslic3r/PrintRegion.cpp
+index f4b82fa..f457fe4 100644
+--- a/src/libslic3r/PrintRegion.cpp
++++ b/src/libslic3r/PrintRegion.cpp
+@@ -18,8 +18,18 @@ bool internal_solid_infill_uses_sparse_filament(const PrintRegionConfig &config,
+ unsigned int PrintRegion::extruder(FlowRole role) const
+ {
+     size_t extruder = 0;
+-    if (role == frPerimeter || role == frExternalPerimeter)
++    if (role == frExternalPerimeter)
++// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
++// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
++// AGPL-3.0; mechanism adapted, credits in
++// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
+         extruder = m_config.wall_filament;
++    else if (role == frPerimeter)
++        // OW = wall_filament, IW = inner_wall_filament;
++        // Mixte OFF keeps inner == wall (stock).
++        extruder = m_config.inner_wall_filament.value > 0
++            ? m_config.inner_wall_filament
++            : m_config.wall_filament;
+     else if (role == frInfill)
+         extruder = m_config.sparse_infill_filament;
+     else if (role == frSolidInfill)
+@@ -59,6 +69,35 @@ Flow PrintRegion::flow(const PrintObject &object, FlowRole role, double layer_he
+     // Get the configured nozzle_diameter for the extruder associated to the flow role requested.
+     // Here this->extruder(role) - 1 may underflow to MAX_INT, but then the get_at() will follback to zero'th element, so everything is all right.
+     auto nozzle_diameter = float(print_config.nozzle_diameter.get_at(this->extruder(role) - 1));
++// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
++// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
++// AGPL-3.0; mechanism adapted, credits in
++// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
++    // Width of the nozzle that actually prints this
++    // role, resolved per filament in full_fff_config.
++    // First layer keeps the stock first-layer width.
++    if (!first_layer &&
++        print_config.has_mixed_nozzle_sizes.value) {
++        const int idx = int(this->extruder(role)) - 1;
++        const ConfigOptionFloats* arr =
++            (role == frExternalPerimeter)
++                ? &m_config.multiace_nozzle_outer_wall_line_width
++            : (role == frPerimeter)
++                ? &m_config.multiace_nozzle_inner_wall_line_width
++            : (role == frInfill)
++                ? &m_config.multiace_nozzle_sparse_infill_line_width
++            : (role == frSolidInfill)
++                ? &m_config.multiace_nozzle_internal_solid_infill_line_width
++            : (role == frTopSolidInfill)
++                ? &m_config.multiace_nozzle_top_surface_line_width
++                : nullptr;
++        if (arr != nullptr && idx >= 0 &&
++            idx < int(arr->values.size()) &&
++            arr->values[size_t(idx)] > 0) {
++            config_width.value = arr->values[size_t(idx)];
++            config_width.percent = false;
++        }
++    }
+     return Flow::new_from_config_width(role, config_width, nozzle_diameter, float(layer_height));
+ }
+ 
+@@ -85,6 +124,9 @@ void PrintRegion::collect_object_printing_extruders(const PrintConfig &print_con
+     };
+     if (region_config.wall_loops.value > 0 || has_brim)
+     	emplace_extruder(region_config.wall_filament);
++        // IW extruder too when OW/IW are split.
++        if (region_config.inner_wall_filament.value != region_config.wall_filament.value)
++		emplace_extruder(region_config.inner_wall_filament);
+     if (region_config.sparse_infill_density.value > 0)
+         emplace_extruder(region_config.sparse_infill_filament);
+     if (region_config.top_shell_layers.value > 0 || region_config.bottom_shell_layers.value > 0)
 diff --git a/src/slic3r/GUI/GUI_App.cpp b/src/slic3r/GUI/GUI_App.cpp
 index 829ef41..0db9d67 100644
 --- a/src/slic3r/GUI/GUI_App.cpp
@@ -625,7 +964,7 @@ index 829ef41..0db9d67 100644
  
      //FIXME This is a temporary workaround, the correct solution is to switch to "C" locale during file import / export only.
 diff --git a/src/slic3r/GUI/MainFrame.cpp b/src/slic3r/GUI/MainFrame.cpp
-index d8d4bd4..c9c2f83 100644
+index d8d4bd4..f7083f6 100644
 --- a/src/slic3r/GUI/MainFrame.cpp
 +++ b/src/slic3r/GUI/MainFrame.cpp
 @@ -72,6 +72,49 @@
@@ -2447,7 +2786,7 @@ index d8d4bd4..c9c2f83 100644
      m_calibration = new CalibrationPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
      m_calibration->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_calibration, _L("Calibration"), std::string("tab_calibration_active"), std::string("tab_calibration_active"), false);
-@@ -1329,15 +3086,803 @@ void MainFrame::init_tabpanel() {
+@@ -1329,15 +3087,803 @@ void MainFrame::init_tabpanel() {
      }
  }
  
@@ -3254,7 +3593,7 @@ index d8d4bd4..c9c2f83 100644
              m_tabpanel->RemovePage(idx);
          }
  
-@@ -1374,7 +3586,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1374,7 +3920,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
  #endif // _MSW_DARK_MODE
  
      } else {
@@ -3263,7 +3602,7 @@ index d8d4bd4..c9c2f83 100644
              return;
  
          if ((idx = m_tabpanel->FindPage(m_calibration)) != wxNOT_FOUND) {
-@@ -1389,16 +3601,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1389,16 +3935,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
              m_monitor->Show(false);
              m_tabpanel->RemovePage(idx);
          }
@@ -3290,7 +3629,7 @@ index d8d4bd4..c9c2f83 100644
                                 std::string("tab_monitor_active"));
      }
  }
-@@ -2397,6 +4615,444 @@ static const wxString sep = " - ";
+@@ -2397,6 +4949,444 @@ static const wxString sep = " - ";
  static const wxString sep = "\t";
  #endif
  
@@ -3735,7 +4074,7 @@ index d8d4bd4..c9c2f83 100644
  static wxMenu* generate_help_menu()
  {
      wxMenu* helpMenu = new wxMenu();
-@@ -2431,7 +5087,10 @@ static wxMenu* generate_help_menu()
+@@ -2431,7 +5421,10 @@ static wxMenu* generate_help_menu()
      append_menu_item(
          helpMenu, wxID_ANY, _L("Check for Update"), _L("Check for Update"),
          [](wxCommandEvent&) {
@@ -3748,7 +4087,7 @@ index d8d4bd4..c9c2f83 100644
              return true;
          });
 diff --git a/src/slic3r/GUI/MainFrame.hpp b/src/slic3r/GUI/MainFrame.hpp
-index b56d19e..dbd2b07 100644
+index b56d19e..471201d 100644
 --- a/src/slic3r/GUI/MainFrame.hpp
 +++ b/src/slic3r/GUI/MainFrame.hpp
 @@ -1,6 +1,7 @@
@@ -3823,7 +4162,7 @@ index b56d19e..dbd2b07 100644
      // BBS
      //wxBookCtrlBase*       m_tabpanel { nullptr };
 diff --git a/src/slic3r/GUI/Plater.cpp b/src/slic3r/GUI/Plater.cpp
-index e8894df..9ab7ad4 100644
+index e8894df..85b8ac0 100644
 --- a/src/slic3r/GUI/Plater.cpp
 +++ b/src/slic3r/GUI/Plater.cpp
 @@ -10,6 +10,13 @@
@@ -3891,17 +4230,27 @@ index e8894df..9ab7ad4 100644
                                                               MainFrame::PrintSelectType::eSendGcode;
              p_mainframe->set_print_button_to_default(print_btn_type);
  
-@@ -9001,107 +9036,3941 @@ void Sidebar::cleanup_unused_filaments_after_batch_match(const BatchMatchResult
-         }
-     }
- 
--    // Final authoritative serialization of the post-cleanup state (it must
--    // include the `deleted` markings above).  Each delete_filament call above
--    // also serialized once inside update_multi_material_filament_presets — that
--    // per-iteration write is the carrier of the physical-deletion round-trip
--    // and is NOT skippable.
--    if (auto *opt = pb->project_config.option<ConfigOptionString>("mixed_filament_definitions"))
--        opt->value = pb->mixed_filaments.serialize_custom_entries();
+@@ -8991,117 +9026,3951 @@ void Sidebar::cleanup_unused_filaments_after_batch_match(const BatchMatchResult
+             } else if (mapped != static_cast<unsigned int>(old)) {
+                 cfg.set_key_value("extruder", new ConfigOptionInt(static_cast<int>(mapped)));
+             }
+-        };
+-        for (ModelObject* mo : wxGetApp().model().objects) {
+-            remap_config_extruder(mo->config);
+-            for (ModelVolume* mv : mo->volumes)
+-                remap_config_extruder(mv->config);
+-            for (auto &lr : mo->layer_config_ranges)
+-                remap_config_extruder(lr.second);
++        };
++        for (ModelObject* mo : wxGetApp().model().objects) {
++            remap_config_extruder(mo->config);
++            for (ModelVolume* mv : mo->volumes)
++                remap_config_extruder(mv->config);
++            for (auto &lr : mo->layer_config_ranges)
++                remap_config_extruder(lr.second);
++        }
++    }
++
 +    // Final authoritative serialization of the post-cleanup state (it must
 +    // include the `deleted` markings above).  Each delete_filament call above
 +    // also serialized once inside update_multi_material_filament_presets — that
@@ -6559,14 +6908,7 @@ index e8894df..9ab7ad4 100644
 +            out += " (vide)";
 +        return out;
 +    };
- 
--    // Rebuild panels once (skipped per-deletion in the loop above). The object-list
--    // refresh performs the single final Plater update through its model sync path.
--    update_mixed_filament_panel();
--    update_color_mix_panel();
--    obj_list()->update_objects_list_filament_column(pb->filament_presets.size());
--    obj_list()->refresh_layer_range_filament_items();
--}
++
 +    // Real slice estimates when available; nothing invented.
 +    std::string plate_name = plate->get_plate_name();
 +    double est_seconds = 0.0;
@@ -6584,9 +6926,25 @@ index e8894df..9ab7ad4 100644
 +                grams_per_filament[idx] = volume * densities[idx] * 0.001;
 +                total_grams += grams_per_filament[idx];
 +            }
-+        }
-+    }
+         }
+     }
  
+-    // Final authoritative serialization of the post-cleanup state (it must
+-    // include the `deleted` markings above).  Each delete_filament call above
+-    // also serialized once inside update_multi_material_filament_presets — that
+-    // per-iteration write is the carrier of the physical-deletion round-trip
+-    // and is NOT skippable.
+-    if (auto *opt = pb->project_config.option<ConfigOptionString>("mixed_filament_definitions"))
+-        opt->value = pb->mixed_filaments.serialize_custom_entries();
+-
+-    // Rebuild panels once (skipped per-deletion in the loop above). The object-list
+-    // refresh performs the single final Plater update through its model sync path.
+-    update_mixed_filament_panel();
+-    update_color_mix_panel();
+-    obj_list()->update_objects_list_filament_column(pb->filament_presets.size());
+-    obj_list()->refresh_layer_range_filament_items();
+-}
+-
 -void Sidebar::add_custom_filament(wxColour new_col) {
 -    if (p->combos_filament.size() >= MAXIMUM_EXTRUDER_NUMBER) return;
 -    PresetBundle* pb = wxGetApp().preset_bundle;
@@ -8200,7 +8558,7 @@ index e8894df..9ab7ad4 100644
                  if (is_snapmaker_u1)
                  {
                      //check the config has flags to tips switch nozzle and all nozzle will be changed to the same type
-@@ -9666,7 +13723,12 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
+@@ -9666,7 +13741,12 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
              // Do not event.Skip(): the sidebar-level handler would treat this combo as the bed-type combo.
          });
          
@@ -8214,7 +8572,7 @@ index e8894df..9ab7ad4 100644
  
          p->m_nozzle_diameter_lists.push_back(diameter_combo);
  
-@@ -9726,7 +13788,10 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
+@@ -9726,7 +13806,10 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
          }
          default:
          {
@@ -8226,7 +8584,7 @@ index e8894df..9ab7ad4 100644
          }
              
          }
-@@ -11634,6 +15699,10 @@ void read_binary_stl(const std::string& filename, std::string& model_id, std::st
+@@ -11634,6 +15717,10 @@ void read_binary_stl(const std::string& filename, std::string& model_id, std::st
  std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_files, LoadStrategy strategy, bool ask_multi)
  {
      std::vector<size_t> empty_result;
@@ -8237,7 +8595,7 @@ index e8894df..9ab7ad4 100644
      bool dlg_cont = true;
      bool is_user_cancel = false;
      bool translate_old = false;
-@@ -11783,6 +15852,30 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
+@@ -11783,6 +15870,30 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
  
                      handle_newer_3mf_schema(q, config_loaded);
  
@@ -8268,7 +8626,7 @@ index e8894df..9ab7ad4 100644
                      auto imported_string_count = [&config_loaded](const char *key) -> size_t {
                          if (const auto *opt = config_loaded.option<ConfigOptionStrings>(key))
                              return opt->values.size();
-@@ -12716,6 +16809,27 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
+@@ -12716,6 +16827,27 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
              if (msg.ShowModal() == wxID_YES) {}
          }
      }
@@ -8296,7 +8654,7 @@ index e8894df..9ab7ad4 100644
      return obj_idxs;
  }
  
-@@ -15838,6 +19952,20 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
+@@ -15838,6 +19970,20 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
      }
  
      PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
@@ -8317,7 +8675,7 @@ index e8894df..9ab7ad4 100644
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
-@@ -15963,6 +20091,26 @@ void Plater::priv::on_action_print_all(SimpleEvent&)
+@@ -15963,6 +20109,26 @@ void Plater::priv::on_action_print_all(SimpleEvent&)
      }
  
      PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
@@ -8344,7 +8702,7 @@ index e8894df..9ab7ad4 100644
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
-@@ -15988,6 +20136,27 @@ void Plater::priv::on_action_send_gcode(SimpleEvent&)
+@@ -15988,6 +20154,27 @@ void Plater::priv::on_action_send_gcode(SimpleEvent&)
  {
      if (q != nullptr) {
          BOOST_LOG_TRIVIAL(debug) << __FUNCTION__ << ":received export gcode event\n" ;
@@ -8372,7 +8730,7 @@ index e8894df..9ab7ad4 100644
          q->send_gcode_legacy();
      }
  }
-@@ -17862,7 +22031,12 @@ void Plater::load_project(wxString const& filename2,
+@@ -17862,7 +22049,12 @@ void Plater::load_project(wxString const& filename2,
      } else if (originfile != "-") {
          strategy = strategy | LoadStrategy::Restore;
      } else {
@@ -8386,7 +8744,7 @@ index e8894df..9ab7ad4 100644
              case LoadType::OpenProject: break; // Do nothing
              case LoadType::LoadGeometry:; strategy = LoadStrategy::LoadModel; break;
              default: return; // User cancelled
-@@ -20052,7 +24226,14 @@ bool Plater::open_3mf_file(const fs::path &file_path)
+@@ -20052,7 +24244,14 @@ bool Plater::open_3mf_file(const fs::path &file_path)
  
      bool not_empty_plate = !model().objects.empty();
      bool load_setting_ask_when_relevant = wxGetApp().app_config->get(SETTING_PROJECT_LOAD_BEHAVIOUR) == OPTION_PROJECT_LOAD_BEHAVIOUR_ASK_WHEN_RELEVANT;
@@ -8551,300 +8909,3 @@ index d550eb4..d6806f5 100644
  
  if(NOT DEFINED BBL_RELEASE_TO_PUBLIC)
  set(BBL_RELEASE_TO_PUBLIC "1")
-diff --git a/src/libslic3r/PrintConfig.hpp b/src/libslic3r/PrintConfig.hpp
---- a/src/libslic3r/PrintConfig.hpp
-+++ b/src/libslic3r/PrintConfig.hpp
-@@ -1093,4 +1093,20 @@
-     ((ConfigOptionBool,                 detect_overhang_wall))
-     ((ConfigOptionInt, wall_filament))
-+// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
-+// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
-+// AGPL-3.0; mechanism adapted, credits in
-+// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
-+    ((ConfigOptionInt, inner_wall_filament))
-+    ((ConfigOptionFloats, multiace_nozzle_outer_wall_line_width))
-+    ((ConfigOptionFloats, multiace_nozzle_inner_wall_line_width))
-+    ((ConfigOptionFloats, multiace_nozzle_top_surface_line_width))
-+    ((ConfigOptionFloats, multiace_nozzle_sparse_infill_line_width))
-+    ((ConfigOptionFloats, multiace_nozzle_internal_solid_infill_line_width))
-+    ((ConfigOptionFloats, multiace_nozzle_outer_wall_speed))
-+    ((ConfigOptionFloats, multiace_nozzle_inner_wall_speed))
-+    ((ConfigOptionFloats, multiace_nozzle_sparse_infill_speed))
-+    ((ConfigOptionFloats, multiace_nozzle_internal_solid_infill_speed))
-+    ((ConfigOptionFloats, multiace_nozzle_top_surface_speed))
-+    ((ConfigOptionFloats, multiace_nozzle_gap_infill_speed))
-     ((ConfigOptionFloatOrPercent, inner_wall_line_width))
-     ((ConfigOptionFloat, inner_wall_speed))
-@@ -1464,3 +1464,5 @@
-     ((ConfigOptionFloats,             slow_down_min_speed))
-     ((ConfigOptionFloats,             nozzle_diameter))
-+    // SnapMultiACE rev47: Mixte mode flag (FOrca, AGPL-3.0)
-+    ((ConfigOptionBool,               has_mixed_nozzle_sizes))
-     ((ConfigOptionBool,               reduce_infill_retraction))
-diff --git a/src/libslic3r/PrintRegion.cpp b/src/libslic3r/PrintRegion.cpp
---- a/src/libslic3r/PrintRegion.cpp
-+++ b/src/libslic3r/PrintRegion.cpp
-@@ -8,2 +8,6 @@
- 	if (role == frExternalPerimeter)
-+// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
-+// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
-+// AGPL-3.0; mechanism adapted, credits in
-+// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
-         extruder = m_config.wall_filament;
-@@ -10,4 +10,8 @@
-         extruder = m_config.wall_filament;
--    else if (role == frPerimeter)
--        extruder = m_config.wall_filament;
-+    else if (role == frPerimeter)
-+        // OW = wall_filament, IW = inner_wall_filament;
-+        // Mixte OFF keeps inner == wall (stock).
-+        extruder = m_config.inner_wall_filament.value > 0
-+            ? m_config.inner_wall_filament
-+            : m_config.wall_filament;
-     else if (role == frInfill)
-@@ -40,2 +40,31 @@
-     auto nozzle_diameter = float(print_config.nozzle_diameter.get_at(this->extruder(role) - 1));
-+// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
-+// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
-+// AGPL-3.0; mechanism adapted, credits in
-+// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
-+    // Width of the nozzle that actually prints this
-+    // role, resolved per filament in full_fff_config.
-+    // First layer keeps the stock first-layer width.
-+    if (!first_layer &&
-+        print_config.has_mixed_nozzle_sizes.value) {
-+        const int idx = int(this->extruder(role)) - 1;
-+        const ConfigOptionFloats* arr =
-+            (role == frExternalPerimeter)
-+                ? &m_config.multiace_nozzle_outer_wall_line_width
-+            : (role == frPerimeter)
-+                ? &m_config.multiace_nozzle_inner_wall_line_width
-+            : (role == frInfill)
-+                ? &m_config.multiace_nozzle_sparse_infill_line_width
-+            : (role == frSolidInfill)
-+                ? &m_config.multiace_nozzle_internal_solid_infill_line_width
-+            : (role == frTopSolidInfill)
-+                ? &m_config.multiace_nozzle_top_surface_line_width
-+                : nullptr;
-+        if (arr != nullptr && idx >= 0 &&
-+            idx < int(arr->values.size()) &&
-+            arr->values[size_t(idx)] > 0) {
-+            config_width.value = arr->values[size_t(idx)];
-+            config_width.percent = false;
-+        }
-+    }
-     return Flow::new_from_config_width(role, config_width, nozzle_diameter, float(layer_height));
-@@ -90,3 +90,6 @@
-     if (region_config.wall_loops.value > 0 || has_brim) {
- 		emplace_extruder(region_config.wall_filament);
-+        // IW extruder too when OW/IW are split.
-+        if (region_config.inner_wall_filament.value != region_config.wall_filament.value)
-+		emplace_extruder(region_config.inner_wall_filament);
-     }
-diff --git a/src/libslic3r/PrintObject.cpp b/src/libslic3r/PrintObject.cpp
---- a/src/libslic3r/PrintObject.cpp
-+++ b/src/libslic3r/PrintObject.cpp
-@@ -3270,3 +3270,7 @@
- const std::string                                                    key_extruder { "extruder" };
--static constexpr const std::initializer_list<const std::string_view> keys_extruders { "sparse_infill_filament"sv, "solid_infill_filament"sv, "wall_filament"sv };
-+// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
-+// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
-+// AGPL-3.0; mechanism adapted, credits in
-+// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
-+static constexpr const std::initializer_list<const std::string_view> keys_extruders { "sparse_infill_filament"sv, "solid_infill_filament"sv, "wall_filament"sv, "inner_wall_filament"sv };
- 
-@@ -3328,2 +3328,41 @@
- 
-+// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
-+// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
-+// AGPL-3.0; mechanism adapted, credits in
-+// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
-+static void multiace_stamp_per_nozzle_region(PrintRegionConfig& c)
-+{
-+    auto W = [](const ConfigOptionFloats& arr,
-+                ConfigOptionFloatOrPercent& dst, int filament) {
-+        const int i = filament - 1;
-+        if (i >= 0 && i < int(arr.values.size()) &&
-+            arr.values[size_t(i)] > 0) {
-+            dst.value = arr.values[size_t(i)];
-+            dst.percent = false;
-+        }
-+    };
-+    auto S = [](const ConfigOptionFloats& arr,
-+                ConfigOptionFloat& dst, int filament) {
-+        const int i = filament - 1;
-+        if (i >= 0 && i < int(arr.values.size()) &&
-+            arr.values[size_t(i)] > 0)
-+            dst.value = arr.values[size_t(i)];
-+    };
-+    const int wall = c.wall_filament.value;
-+    const int inner = c.inner_wall_filament.value;
-+    const int solid = c.solid_infill_filament.value;
-+    const int sparse = c.sparse_infill_filament.value;
-+    W(c.multiace_nozzle_outer_wall_line_width, c.outer_wall_line_width, wall);
-+    W(c.multiace_nozzle_inner_wall_line_width, c.inner_wall_line_width, inner);
-+    W(c.multiace_nozzle_top_surface_line_width, c.top_surface_line_width, solid);
-+    W(c.multiace_nozzle_internal_solid_infill_line_width, c.internal_solid_infill_line_width, solid);
-+    W(c.multiace_nozzle_sparse_infill_line_width, c.sparse_infill_line_width, sparse);
-+    S(c.multiace_nozzle_outer_wall_speed, c.outer_wall_speed, wall);
-+    S(c.multiace_nozzle_inner_wall_speed, c.inner_wall_speed, inner);
-+    S(c.multiace_nozzle_top_surface_speed, c.top_surface_speed, solid);
-+    S(c.multiace_nozzle_internal_solid_infill_speed, c.internal_solid_infill_speed, solid);
-+    S(c.multiace_nozzle_sparse_infill_speed, c.sparse_infill_speed, sparse);
-+    S(c.multiace_nozzle_gap_infill_speed, c.gap_infill_speed, wall);
-+}
-+
- PrintRegionConfig region_config_from_model_volume(const PrintRegionConfig &default_or_parent_region_config, const DynamicPrintConfig *layer_range_config, const ModelVolume &volume, size_t num_extruders)
-@@ -3348,3 +3348,7 @@
-     clamp_feature_extruder(config.sparse_infill_filament, num_extruders);
-     clamp_feature_extruder(config.wall_filament,          num_extruders);
-+    clamp_feature_extruder(config.inner_wall_filament,    num_extruders);
-+    // Stamp per-nozzle width/speed into the scalars
-+    // the engine reads (0 = leave stock scalar).
-+    multiace_stamp_per_nozzle_region(config);
-     clamp_feature_extruder(config.solid_infill_filament,  num_extruders);
-diff --git a/src/libslic3r/PerimeterGenerator.cpp b/src/libslic3r/PerimeterGenerator.cpp
---- a/src/libslic3r/PerimeterGenerator.cpp
-+++ b/src/libslic3r/PerimeterGenerator.cpp
-@@ -1360,5 +1360,20 @@
-                     //FIXME Is this offset correct if the line width of the inner perimeters differs
-                     // from the line width of the infill?
-                     coord_t distance;
--                    distance = (i == 1) ? ext_perimeter_spacing2 : perimeter_spacing;
-+// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
-+// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
-+// AGPL-3.0; mechanism adapted, credits in
-+// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
-+                    // Split OW/IW: transition loop (first
-+                    // inner loop) sits at the mean of the
-+                    // OW and IW spacings, so a fine OW and
-+                    // a wide IW neither gap nor overlap.
-+                    const bool ow_iw_split =
-+                        this->print_config->has_mixed_nozzle_sizes.value &&
-+                        this->config->wall_filament.value !=
-+                            this->config->inner_wall_filament.value;
-+                    if (ow_iw_split && i == 1)
-+                        distance = coord_t(0.5f * (float(ext_perimeter_spacing) + float(perimeter_spacing)));
-+                    else
-+                        distance = (i == 1) ? ext_perimeter_spacing2 : perimeter_spacing;
-                     //BBS
-diff --git a/src/libslic3r/GCode.cpp b/src/libslic3r/GCode.cpp
---- a/src/libslic3r/GCode.cpp
-+++ b/src/libslic3r/GCode.cpp
-@@ -4270,5 +4270,42 @@
-                         } else
-                             printing_extruders.emplace_back(correct_extruder_id);
- 
-+// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
-+// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
-+// AGPL-3.0; mechanism adapted, credits in
-+// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
-+                        // Split OW/IW: outer loops to the OW
-+                        // filament, inner loops to the IW
-+                        // filament, each at its own width/
-+                        // speed (region scalars stamped).
-+                        if (entity_type == ObjectByExtruder::Island::Region::PERIMETERS &&
-+                            !is_anything_overridden &&
-+                            region.config().inner_wall_filament.value != region.config().wall_filament.value &&
-+                            extrusions->can_sort()) {
-+                            unsigned int outer_ext = (unsigned int)(region.config().wall_filament.value - 1);
-+                            unsigned int inner_ext = (unsigned int)(region.config().inner_wall_filament.value - 1);
-+                            if (!layer_tools.has_extruder(outer_ext)) outer_ext = layer_tools.extruders.back();
-+                            if (!layer_tools.has_extruder(inner_ext)) inner_ext = layer_tools.extruders.back();
-+                            size_t island_idx = n_slices;
-+                            for (size_t i = 0; i < n_slices; ++i) {
-+                                if (point_inside_surface(slices_test_order[i], extrusions->first_point())) {
-+                                    island_idx = slices_test_order[i];
-+                                    break;
-+                                }
-+                            }
-+                            auto& outer_islands = object_islands_by_extruder(by_extruder, outer_ext, &layer_to_print - layers.data(), layers.size(), n_slices + 1);
-+                            if (outer_islands[island_idx].by_region.empty())
-+                                outer_islands[island_idx].by_region.assign(print.num_print_regions(), ObjectByExtruder::Island::Region());
-+                            auto& inner_islands = object_islands_by_extruder(by_extruder, inner_ext, &layer_to_print - layers.data(), layers.size(), n_slices + 1);
-+                            if (inner_islands[island_idx].by_region.empty())
-+                                inner_islands[island_idx].by_region.assign(print.num_print_regions(), ObjectByExtruder::Island::Region());
-+                            for (const ExtrusionEntity* path : extrusions->entities) {
-+                                if (path->role() == erExternalPerimeter)
-+                                    outer_islands[island_idx].by_region[region.print_region_id()].perimeters.push_back(const_cast<ExtrusionEntity*>(path));
-+                                else
-+                                    inner_islands[island_idx].by_region[region.print_region_id()].perimeters.push_back(const_cast<ExtrusionEntity*>(path));
-+                            }
-+                            continue;
-+                        }
-                         // Now we must add this extrusion into the by_extruder map, once for each extruder that will print it:
-                         for (unsigned int extruder : printing_extruders) {
-diff --git a/src/libslic3r/GCode/ToolOrdering.cpp b/src/libslic3r/GCode/ToolOrdering.cpp
---- a/src/libslic3r/GCode/ToolOrdering.cpp
-+++ b/src/libslic3r/GCode/ToolOrdering.cpp
-@@ -180,8 +180,27 @@
-             if (extrusions.has_solid_infill())
-                 extruder = region.config().solid_infill_filament;
-             else
-                 extruder = region.config().sparse_infill_filament;
--        } else
--            extruder = region.config().wall_filament;
-+        } else {
-+// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
-+// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
-+// AGPL-3.0; mechanism adapted, credits in
-+// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
-+            // Inner-only collection = IW filament;
-+            // any external loop present = OW filament
-+            // (mixed collections are split in GCode).
-+            bool has_outer = false;
-+            for (const ExtrusionEntity* ee : extrusions.entities) {
-+                if (ee->role() == erExternalPerimeter)
-+                    has_outer = true;
-+                if (const auto* coll = dynamic_cast<const ExtrusionEntityCollection*>(ee))
-+                    for (const ExtrusionEntity* inner : coll->entities)
-+                        if (inner->role() == erExternalPerimeter)
-+                            has_outer = true;
-+            }
-+            extruder = (!has_outer && region.config().inner_wall_filament.value > 0)
-+                ? (unsigned int)region.config().inner_wall_filament.value
-+                : (unsigned int)region.config().wall_filament.value;
-+        }
-     } else
-         extruder = this->extruder_override;
-@@ -600,3 +600,25 @@
-                 if (something_nonoverriddable){
-                		layer_tools.extruders.emplace_back((extruder_override == 0) ? region.config().wall_filament.value : extruder_override);
-+// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
-+// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
-+// AGPL-3.0; mechanism adapted, credits in
-+// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
-+                    // IW extruder on this layer, only when
-+                    // inner loops actually exist on it.
-+                    if (extruder_override == 0 && region.config().inner_wall_filament.value != region.config().wall_filament.value) {
-+                        bool has_inner_wall = false;
-+                        for (const ExtrusionEntity* ee : layerm->perimeters.entities) {
-+                            if (const auto* coll = dynamic_cast<const ExtrusionEntityCollection*>(ee)) {
-+                                for (const ExtrusionEntity* path : coll->entities)
-+                                    if (path->role() == erPerimeter)
-+                                        has_inner_wall = true;
-+                            } else if (ee->role() == erPerimeter)
-+                                has_inner_wall = true;
-+                        }
-+                        if (has_inner_wall) {
-+                            layer_tools.extruders.emplace_back(region.config().inner_wall_filament.value);
-+                            if (layerCount == 0)
-+                                firstLayerExtruders.emplace_back(region.config().inner_wall_filament.value);
-+                        }
-+                    }
-                     if (layerCount == 0) {
-diff --git a/src/libslic3r/PrintApply.cpp b/src/libslic3r/PrintApply.cpp
---- a/src/libslic3r/PrintApply.cpp
-+++ b/src/libslic3r/PrintApply.cpp
-@@ -790,4 +790,5 @@
-             PrintRegionConfig                       cfg             = parent_region.region->config();
-             cfg.wall_filament.value          = region.extruder_id;
-+            cfg.inner_wall_filament.value    = region.extruder_id; // rev47 OW/IW painted
-             cfg.solid_infill_filament.value  = region.extruder_id;
-             cfg.sparse_infill_filament.value = region.extruder_id;
-@@ -1036,4 +1036,5 @@
-                     PrintRegionConfig cfg = parent_region.region->config();
-                     cfg.wall_filament.value          = painted_extruder_id;
-+                    cfg.inner_wall_filament.value    = painted_extruder_id; // rev47 OW/IW painted
-                     cfg.solid_infill_filament.value  = painted_extruder_id;
-                     cfg.sparse_infill_filament.value = painted_extruder_id;
