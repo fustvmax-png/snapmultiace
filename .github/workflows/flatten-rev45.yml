@@ -17,11 +17,12 @@ jobs:
         run: |
           set -eux
           test -d build-repo/overlay
+          diff -u .github/workflows/build-windows.yml build-repo/.github/workflows/build-windows.yml > /tmp/workflow.diff || true
+          cat /tmp/workflow.diff
           cp -a build-repo/. .
+          git checkout HEAD -- .github/workflows/build-windows.yml
           rm -rf build-repo .github/workflows/flatten-rev45.yml
           ls -la
-          ls -la .github/workflows
-          find overlay -iname "*MultiACEPanel*" | head -n 20
           grep -i -n "rev45" README.md | head
       - name: Commit flatten
         run: |
