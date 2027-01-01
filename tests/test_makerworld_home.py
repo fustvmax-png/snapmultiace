@@ -24,7 +24,7 @@ def check(cond, msg):
 
 
 # --- Identity / base rev20 kept ---
-check("kCurrentRev = 38" in update, "kCurrentRev 38")
+check("kCurrentRev = 39" in update, "kCurrentRev 39")
 check("post_body_set" in patch, "rev20 dryer transport fix kept")
 check((ROOT / "overlay/src/libslic3r/MultiAceConvert3mf.hpp").exists(),
       "rev20 converter kept")
@@ -207,7 +207,7 @@ ret = ret.split("\n+// SnapMultiACE rev22")[0]
 for needle in ["multiace_makerworld_refresh_nav()",
                "makerworld_is_model_page(current)",
                "makerworld_native_retrieve_script()",
-               "kMakerWorldPageWatchdogSeconds",
+               "kMakerWorldRetrieveWatchdogSeconds",
                "makerworld_retrieve_no_start_message"]:
     check(needle in ret, f"rev33 retrieve body missing {needle}")
 check("m_makerworld_downloading = true" not in ret,
@@ -404,14 +404,14 @@ for needle in ["add_DownloadStarting",
 # clicked; converter / Prepare path unchanged (rev32/rev33).
 for needle in ["findBambu", "findToggle", "find3mf",
                "aria-haspopup", "elementFromPoint",
-               "waitMenu(40)", "bambu studio", "3mf",
+               "waitMenu(60", "bambu studio", "3mf",
                "Télécharger en 3MF"]:
     check(needle in header, f"rev34 menu click missing {needle}")
 check("main.click" not in header,
       "rev34 must never click the Bambu Studio button itself")
 check(header.index("var direct=find3mf()")
       < header.index("var main=findBambu()")
-      < header.index("toggle.click()"),
+      < header.index("press(toggle);waitMenu(60,toggle)"),
       "rev34 order: direct 3MF, then menu, then fallback")
 # --- Rev35: green button recovered, rescue touch kept ---
 # The in-page guard diverts the click on "Ouvrir dans Bambu
@@ -551,8 +551,12 @@ for needle in ["wxDialog", "wxWebView::New()",
                "m_makerworld_green_guard_url.clear()",
                "makerworld_popup_closed_message"]:
     check(needle in pop36, f"rev36 popup dialog missing {needle}")
-check("m_makerworld_view->LoadURL" not in pop36,
-      "rev36 popup must not navigate the model page")
+# Rev39: the only main-view load from the popup close is
+# the remembered model page itself, never the popup/login
+# address (rev36 blanking stays gone).
+check(pop36.count("m_makerworld_view->LoadURL") == 1
+      and "m_makerworld_pending_url" in pop36,
+      "rev39 popup close loads only the remembered model")
 # Poll timer installs the popup handler beside the
 # native download handler; green button + converter +
 # Prepare path unchanged.
@@ -589,8 +593,8 @@ for needle in ["m_makerworld_pending_url",
                "m_makerworld_pending_at_ms",
                "m_makerworld_pending_resumed",
                "m_makerworld_resume_after_reload",
-               "makerworld_pending_retrieve_resume",
-               "multiace_makerworld_retrieve(\n+                                            true)",
+               "makerworld_resume_decision",
+               "multiace_makerworld_retrieve(\n+                                                true)",
                "makerworld_popup_closed_pending_message",
                "resumed_after_login"]:
     check(needle in patch,
@@ -645,4 +649,67 @@ check("Lien refusé (" in patch
       "rev38 refused wording")
 check("wxLaunchDefaultBrowser(evt.GetURL()" in patch,
       "rev38 external sites still go to the default browser")
-print("makerworld home rev38 static checks OK")
+# --- Rev39: sign-in / download, site does not answer ---
+# Blank login popup recovered in its own window, resume not
+# consumed by an intermediate load, exact model page loaded
+# after sign-in, retrieve script waits + real press, native
+# download handler also on the login popup, refused popup
+# links said. Green button -> converted -> Prepare kept.
+for needle in ["makerworld_popup_watch",
+               "kMakerWorldPopupBlankSeconds",
+               "makerworld_popup_stuck_message",
+               "makerworld_popup_giveup_message",
+               "makerworld_resume_decision",
+               "MakerWorldResume::Wait",
+               "makerworld_resume_wait_message",
+               "kMakerWorldRetrieveWatchdogSeconds",
+               "pointerdown", "waitControls(60)",
+               "press(toggle)", "waitMenu(60"]:
+    check(needle in header, f"rev39 pure core missing {needle}")
+check("press(main" not in header and "main.click" not in header,
+      "rev39 Bambu Studio button itself never pressed")
+for needle in ["multiace_makerworld_popup_watchdog",
+               "m_makerworld_popup_opened_ms",
+               "m_makerworld_popup_fallback_tried",
+               "m_makerworld_popup_native_handler",
+               "makerworld_popup_watch",
+               "makerworld_popup_stuck_message",
+               "makerworld_popup_giveup_message",
+               "makerworld_resume_decision",
+               "makerworld_resume_wait_message",
+               "kMakerWorldRetrieveWatchdogSeconds",
+               "m_makerworld_popup_view);",
+               "m_makerworld_pending_url));"]:
+    check(needle in patch, f"rev39 GUI missing {needle}")
+# Wait keeps the resume armed: the Wait branch must not
+# clear the pending request or disarm the resume.
+wait39 = patch.split("MakerWorldResume::Wait")[1].split(
+    "makerworld_page_health_script")[0]
+check("m_makerworld_pending_url.clear()" not in
+      wait39.split("} else {")[0],
+      "rev39 Wait must keep the remembered request")
+# Popup watchdog never touches a real page / pending handoff.
+watch39 = patch.split(
+    "void MainFrame::multiace_makerworld_popup_watchdog()")[1]
+watch39 = watch39.split(
+    "void MainFrame::multiace_makerworld_health_report")[0]
+for needle in ["m_makerworld_popup_args != nullptr",
+               "makerworld_popup_fallback_url",
+               "makerworld_home_url",
+               "m_makerworld_popup_login_seen = true"]:
+    check(needle in watch39, f"rev39 watchdog missing {needle}")
+check("m_makerworld_pending_url.clear()" not in watch39,
+      "rev39 watchdog must keep the remembered request")
+# Native download handler accepts main page + login popup,
+# other views still ignored (rev30 isolation kept).
+check("frame->m_makerworld_popup_view" in patch
+      and "const bool ours" in patch,
+      "rev39 native download on login popup")
+check("load_project(from_path(target))" in patch
+      and "select_tab(MainFrame::tp3DEditor)" in patch,
+      "rev39 green button converted on Prepare kept")
+for forbidden in ['header("Cookie"', "GetCookies",
+                  "document.cookie"]:
+    check(forbidden not in patch,
+          f"rev39 cookie handling forbidden: {forbidden}")
+print("makerworld home rev39 static checks OK")

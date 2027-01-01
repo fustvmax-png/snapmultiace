@@ -2304,3 +2304,105 @@ strictement inchangés.
   fonctionnelle ; onglet MultiACE toujours affiché après.
   Tant que ce test n'est pas fait : préparé et testé hors
   ligne, pas « réglé ».
+
+## Rev39 — MakerWorld : connexion, le site ne répond pas (2027-01-01)
+
+Base **rev38 complète**, **rien compilé (slicer), rien publié** :
+zip de test seulement, compilation après feu vert de
+Fabrice. `kCurrentRev = 39`. Retour réel rev38 :
+téléchargement MakerWorld, connexion, le site ne répond
+pas. Convertisseur rev32, bouton vert rev35, connexion
+rev36, liens Bambu Studio rev38 et tout le reste
+strictement inchangés (audit diff rev38 → rev39 : seuls
+MakerWorld, l'identité de rev et les tests diffèrent ;
+`MultiAceConvert3mf.hpp` identique). Chaque étape muette
+de la chaîne connexion → bouton vert → fichier se
+récupère toute seule ou est dite, plus d'attente blanche :
+
+- **Fenêtre de connexion blanche surveillée** : si la
+  fenêtre de connexion reste sur `about:blank` plus de
+  8 s (transfert natif refusé, ou le site ne navigue
+  jamais sa fenêtre `window.open`), la page demandée —
+  ou l'accueil MakerWorld pour une fenêtre vide — est
+  chargée **dans cette même fenêtre**, même session :
+  « Se connecter » touchable dedans, message dit dans le
+  statut. Toujours blanche après ce repli : fenêtre
+  fermée avec message clair, page du modèle et demande
+  du bouton vert gardées pour réessayer. Une fenêtre qui
+  affiche une vraie page n'est jamais touchée, quel que
+  soit le temps de connexion ; un transfert natif en
+  cours est laissé finir. Même repli pour une fenêtre
+  vide imbriquée dans la page de connexion (connexion
+  Google/Apple), et un lien refusé dans la fenêtre de
+  connexion est dit (« Lien refusé (schéma:hôte) »),
+  plus de veto muet.
+- **Reprise après connexion qui ne se perd plus** :
+  fermer la fenêtre de connexion avec une demande du
+  bouton vert en attente charge **cette page modèle
+  exacte** connectée, au lieu d'un rechargement aveugle
+  que le site peut rediriger vers l'accueil après
+  connexion. Et un chargement intermédiaire
+  (redirection, accueil, page de connexion d'abord) ne
+  consomme plus la demande : elle reste armée jusqu'à la
+  page du modèle, statut dit (« retour au modèle en
+  cours… »), puis récupération relancée toute seule,
+  une seule fois, même modèle, demande fraîche seulement
+  (décision pure `makerworld_resume_decision` :
+  Resume / Wait / GiveUp). Connexion en simple navigation
+  = rien récupéré tout seul, comme avant.
+- **Bouton vert / menu : le site répond au clic** : le
+  script de récupération **attend les contrôles de la
+  page** (scrutés ~15 s) au lieu d'échouer tout de suite
+  — après le rechargement connecté, le document est
+  chargé bien avant que le site affiche le bouton vert
+  et son menu — et il appuie sur la petite flèche et sur
+  « Télécharger en 3MF » avec une **vraie séquence
+  d'appui** (`pointerdown/mousedown/pointerup/mouseup/
+  click`, comme le doigt de l'utilisateur) : les menus
+  React/Radix s'ouvrent au `pointerdown`, un simple clic
+  synthétique `.click()` est exactement « le site ne
+  répond pas ». Menu scruté ~9 s avec un second appui de
+  la flèche si le menu ne s'est jamais ouvert. Le bouton
+  « Ouvrir dans Bambu Studio » lui-même et
+  « Télécharger en STL » ne sont toujours jamais
+  appuyés. Délai « pas démarré » porté à 35 s pour
+  couvrir attente + menu sans fausse alerte.
+- **Téléchargement démarré dans la fenêtre de
+  connexion** : même gestionnaire natif WebView2 que la
+  page principale (blob / Content-Disposition, aucun
+  événement de navigation) : fichier récupéré, **ouvert
+  converti pour la U1 sur le plateau Préparer**,
+  réglages du créateur gardés. Les autres vues
+  (MultiACE, Appareil, Cloud) restent ignorées.
+- **Tests** : `test_multiace_makerworld.cpp` rev39
+  (fenêtre blanche jeune/vieille/repli/ vraie page jamais
+  touchée, messages ; reprise Resume/Wait/GiveUp :
+  modèle exact, intermédiaires, périmée, déjà reprise ;
+  script : appui réel, attente contrôles, bouton Bambu
+  jamais appuyé) + `test_makerworld_home.py` rev39
+  (chien de garde branché sur le poll, Wait garde la
+  demande, modèle exact chargé à la fermeture, natif
+  page + fenêtre connexion, converti Préparer gardé,
+  aucun cookie) + mise à jour rev39. Harnais JS sur
+  fausse page MakerWorld (node) : menu qui s'ouvre au
+  `pointerdown` seulement → flèche puis 3MF, bouton
+  Bambu et STL non appuyés ; contrôles affichés après
+  2 s → trouvés, 3MF appuyé ; 3MF direct ; rien sur la
+  page → refus dit ; menu STL seul → STL jamais appuyé,
+  refus dit. Suite hors ligne : voir rapport. Patch :
+  compteurs/offsets de hunks recalculés par script
+  validé à 0 changement sur la rev38, `git apply --check`
+  OK sur source propre v2.4.3.
+- **À prouver en vrai, après feu vert de compilation** :
+  MakerWorld déconnecté → modèle → bouton vert →
+  fenêtre de connexion (formulaire visible, ou page
+  rechargée dedans avec message si le site ne répond
+  pas) → connexion → fermer la fenêtre → retour au
+  modèle connecté → récupération toute seule sans
+  retoucher le bouton vert → modèle converti sur le
+  plateau Préparer, hauteur/réglages du créateur
+  identiques, Bambu Studio ne s'ouvre pas. Aussi :
+  connecté d'avance, bouton vert direct ; touche
+  secours toujours fonctionnelle ; onglet MultiACE
+  toujours affiché après. Tant que ce test n'est pas
+  fait : préparé et testé hors ligne, pas « réglé ».

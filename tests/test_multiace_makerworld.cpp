@@ -674,7 +674,9 @@ int main()
              {"ouvrir", "open", "bambu studio", "3mf",
               "télécharger", "telecharger", "download",
               "aria-haspopup", "elementFromPoint", "setTimeout",
-              "waitMenu(40)", "findToggle", "find3mf",
+              "waitMenu(60", "findToggle", "find3mf",
+              "pointerdown", "mousedown", "pointerup",
+              "mouseup", "press(toggle)", "waitControls(60)",
               "/instance/", "f3mf", "application", "stl",
               ".click()", "native-not-found",
               "snapmultiace_dl_error="})
@@ -682,10 +684,11 @@ int main()
         // Direct 3MF first, menu second, fallback last.
         assert(script.find("var direct=find3mf()") <
                script.find("var main=findBambu()"));
-        assert(script.find("toggle.click()") <
+        assert(script.find("press(toggle)") <
                script.rfind("fallback();"));
         // Never the Bambu Studio button itself.
         assert(script.find("main.click") == std::string::npos);
+        assert(script.find("press(main") == std::string::npos);
         assert(script.find("document.cookie") ==
                std::string::npos);
         assert(script.find("api/v1") == std::string::npos);
@@ -1081,6 +1084,85 @@ int main()
         assert(makerworld_refused_label("javascript:alert(1)") ==
                "javascript:");
     }
-    std::cout << "makerworld rev38 simulation OK\n";
+    // --- Rev39: sign-in / download, site does not answer --
+    // Blank login popup watchdog, resume not consumed by an
+    // intermediate load, retrieve script waits + presses.
+    {
+        // Popup blank: young = wait, old = load home/page in
+        // the popup, still blank after fallback = give up.
+        assert(makerworld_popup_watch("about:blank", 0, false) ==
+               MakerWorldPopupWatch::Wait);
+        assert(makerworld_popup_watch(
+                   "about:blank",
+                   kMakerWorldPopupBlankSeconds - 1, false) ==
+               MakerWorldPopupWatch::Wait);
+        assert(makerworld_popup_watch(
+                   "about:blank", kMakerWorldPopupBlankSeconds,
+                   false) == MakerWorldPopupWatch::LoadHome);
+        assert(makerworld_popup_watch("", 60, false) ==
+               MakerWorldPopupWatch::LoadHome);
+        assert(makerworld_popup_watch(
+                   "about:blank", kMakerWorldPopupBlankSeconds,
+                   true) == MakerWorldPopupWatch::GiveUp);
+        // A real page is never touched, however long sign-in
+        // takes; fallback state does not matter there.
+        assert(makerworld_popup_watch(
+                   "https://bambulab.com/login", 3600, false) ==
+               MakerWorldPopupWatch::Wait);
+        assert(makerworld_popup_watch(
+                   "https://makerworld.com/fr/", 3600, true) ==
+               MakerWorldPopupWatch::Wait);
+        assert(makerworld_popup_stuck_message().find(
+                   "n'a pas répondu") != std::string::npos);
+        assert(makerworld_popup_stuck_message().find(
+                   "converti pour la U1 sur Préparer") !=
+               std::string::npos);
+        assert(makerworld_popup_giveup_message().find(
+                   "ne répond pas") != std::string::npos);
+        assert(makerworld_popup_giveup_message().find(
+                   "bouton vert") != std::string::npos);
+        // Resume decision: same model = resume, intermediate
+        // loads wait (request kept), stale/resumed give up.
+        const std::string model =
+            "https://makerworld.com/fr/models/123-loup";
+        assert(makerworld_resume_decision(model, model, 60,
+                                          false) ==
+               MakerWorldResume::Resume);
+        assert(makerworld_resume_decision(
+                   model, "https://makerworld.com/fr/", 60,
+                   false) == MakerWorldResume::Wait);
+        assert(makerworld_resume_decision(
+                   model, "about:blank", 60, false) ==
+               MakerWorldResume::Wait);
+        assert(makerworld_resume_decision(
+                   model, "https://bambulab.com/login", 60,
+                   false) == MakerWorldResume::Wait);
+        assert(makerworld_resume_decision(
+                   model,
+                   "https://makerworld.com/en/models/999-autre",
+                   60, false) == MakerWorldResume::Wait);
+        assert(makerworld_resume_decision(
+                   model, model,
+                   kMakerWorldPendingRetrieveSeconds + 1,
+                   false) == MakerWorldResume::GiveUp);
+        assert(makerworld_resume_decision(model, model, 60,
+                                          true) ==
+               MakerWorldResume::GiveUp);
+        assert(makerworld_resume_decision(
+                   "https://makerworld.com/fr/", model, 60,
+                   false) == MakerWorldResume::GiveUp);
+        // Wrapper kept consistent with the decision.
+        assert(makerworld_pending_retrieve_resume(model, model,
+                                                  60, false));
+        assert(!makerworld_pending_retrieve_resume(
+            model, "https://makerworld.com/fr/", 60, false));
+        assert(makerworld_resume_wait_message().find(
+                   "repartira toute seule") !=
+               std::string::npos);
+        // Retrieve watchdog covers script wait + menu wait.
+        assert(kMakerWorldRetrieveWatchdogSeconds >
+               kMakerWorldPageWatchdogSeconds);
+    }
+    std::cout << "makerworld rev39 simulation OK\n";
     return 0;
 }

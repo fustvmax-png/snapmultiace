@@ -169,6 +169,33 @@
 // popups keep their rev21 decisions. No credential is
 // asked, seen or stored by us: the login form is the
 // site's own, in its own window.
+// Rev39 (real report rev38: MakerWorld download, sign-in,
+// "the site does not answer"): every silent step of the
+// login -> green button -> file chain now recovers by
+// itself or says so. (1) A sign-in popup still blank
+// after a few seconds (handoff refused / site never
+// navigated its window.open) is loaded with the real
+// MakerWorld home in that same popup window, same
+// session, so "Se connecter" can be touched there;
+// still blank after that, it is closed with a clear
+// message -- never a white window waiting forever.
+// (2) Closing the login window with a green-button
+// request waiting now loads that exact model page
+// (not a blind Reload the site may redirect home), and
+// the resume is not consumed by an intermediate
+// non-model load: it waits for the model page, once,
+// same model, fresh only. (3) The retrieve script
+// waits for the SPA to render its controls (after the
+// signed-in reload the document loads before the green
+// button/menu exist) and presses the arrow toggle and
+// the 3MF item with a real pointer/mouse sequence --
+// React/Radix menus open on pointerdown, a bare
+// synthetic .click() is exactly "the site does not
+// answer". The Bambu Studio button itself and the STL
+// item are still never pressed. (4) A download started
+// inside the login popup (blob/Content-Disposition)
+// gets the same native handler as the main page, and
+// refused popup navigations are said, not silent.
 #include <algorithm>
 #include <cctype>
 #include <string>
@@ -1668,30 +1695,41 @@ inline bool makerworld_is_model_page(const std::string& url)
            std::isdigit(static_cast<unsigned char>(path[id]));
 }
 
-// Script run on the model page only (rev34): the site's own
-// download is a two-step menu, not a visible button. Order:
+// Script run on the model page only (rev34, rev39 wait +
+// real press): the site's own download is a two-step menu,
+// not a visible button. Order:
 //  1. a visible "Telecharger en 3MF" / "Download 3MF" control
 //     already on the page (menu already open, or the green
-//     button itself set to download) is clicked directly;
+//     button itself set to download) is pressed directly;
 //  2. else the small arrow beside "Ouvrir dans Bambu Studio"
-//     / "Open in Bambu Studio" is clicked -- the toggle is
+//     / "Open in Bambu Studio" is pressed -- the toggle is
 //     found by aria-haspopup in the button's container, by a
 //     small clickable immediately right of the button on the
 //     same row, or by the chevron inside the button's right
-//     edge -- and the 3MF menu item is clicked as soon as it
-//     becomes visible (polled ~6 s, menu animation included).
-//     The Bambu Studio button itself is NEVER clicked (it
+//     edge -- and the 3MF menu item is pressed as soon as it
+//     becomes visible (polled ~9 s, menu animation included,
+//     one re-press of the toggle if the menu never opened).
+//     The Bambu Studio button itself is NEVER pressed (it
 //     would hand the model to Bambu Studio) and the STL/CAD
-//     item is never clicked (geometry only, creator settings
+//     item is never pressed (geometry only, creator settings
 //     lost);
 //  3. else the rev33 fallbacks: a visible profile file link
 //     ("/instance/.../f3mf|download|file"), then a visible
 //     generic Telecharger/Download control (app and STL
 //     labels excluded).
-// No cookie, no form, no credential is read; the clicks are
-// the site's own, in its own session. Nothing found, or a
-// menu with no 3MF item, = refusal sentinel
-// "native-not-found", said plainly.
+// Rev39: the controls are waited for (polled ~15 s) instead
+// of failing at once -- after the signed-in reload the
+// document is loaded long before the SPA renders the green
+// button/menu, and the instant rev38 script then reported
+// "no download button" while the site was still answering.
+// Presses are a real pointer/mouse sequence
+// (pointerdown/mousedown/pointerup/mouseup/click), like the
+// user's own finger: React/Radix menus open on pointerdown,
+// a bare synthetic .click() is "the site does not answer".
+// No cookie, no form, no credential is read; the presses
+// are the site's own controls, in its own session. Nothing
+// found after the wait, or a menu with no 3MF item, =
+// refusal sentinel "native-not-found", said plainly.
 inline std::string makerworld_native_retrieve_script()
 {
     return "(function(){function fail(kind){window.location.href="
@@ -1708,6 +1746,17 @@ inline std::string makerworld_native_retrieve_script()
            "+' '+(e.getAttribute('title')||'');"
            "return ((e.innerText||e.textContent||'')+' '+a)"
            ".trim().toLowerCase().replace(/\\s+/g,' ');}"
+           "function press(e){try{if(e.scrollIntoView)"
+           "e.scrollIntoView({block:'nearest'});}catch(x){}"
+           "var types=['pointerdown','mousedown','pointerup',"
+           "'mouseup'];"
+           "for(var i=0;i<types.length;i++){try{"
+           "var Ev=(types[i].indexOf('pointer')===0&&"
+           "typeof PointerEvent!=='undefined')?PointerEvent:"
+           "MouseEvent;"
+           "e.dispatchEvent(new Ev(types[i],{bubbles:true,"
+           "cancelable:true,view:window}));}catch(x){}}"
+           "e.click();}"
            "function isDl(t){return t.indexOf('télécharger')>=0||"
            "t.indexOf('telecharger')>=0||"
            "t.indexOf('download')>=0;}"
@@ -1765,7 +1814,7 @@ inline std::string makerworld_native_retrieve_script()
            "for(var j=0;j<all.length;j++){"
            "var hit2=consider(all[j]);if(hit2)return hit2;}"
            "return geo?geo.e:null;}"
-           "function fallback(){"
+           "function profileLink(){"
            "var links=document.querySelectorAll('a[href]');"
            "for(var i=0;i<links.length;i++){"
            "var href=(links[i].getAttribute('href')||'')"
@@ -1774,7 +1823,11 @@ inline std::string makerworld_native_retrieve_script()
            "href.indexOf('stl')<0&&"
            "(href.indexOf('f3mf')>=0||"
            "href.indexOf('/download')>=0||"
-           "href.indexOf('/file')>=0)){links[i].click();return;}}"
+           "href.indexOf('/file')>=0))return links[i];}"
+           "return null;}"
+           "function fallback(){"
+           "var link=profileLink();"
+           "if(link){link.click();return;}"
            "var els=document.querySelectorAll(SEL);var best=null;"
            "for(var j=0;j<els.length;j++){if(!vis(els[j]))continue;"
            "var t=txt(els[j]);"
@@ -1783,23 +1836,36 @@ inline std::string makerworld_native_retrieve_script()
            "if(isDl(t)){"
            "if(!best||t.length<best.t.length)"
            "best={e:els[j],t:t};}}"
-           "if(best){best.e.click();return;}"
+           "if(best){press(best.e);return;}"
            "fail('native-not-found');}"
-           "function waitMenu(tries){var item=find3mf();"
-           "if(item){item.click();return;}"
+           "function waitMenu(tries,toggle){var item=find3mf();"
+           "if(item){press(item);return;}"
+           "if(tries===40&&toggle)press(toggle);"
            "if(tries<=0){fallback();return;}"
-           "setTimeout(function(){waitMenu(tries-1);},150);}"
+           "setTimeout(function(){waitMenu(tries-1,toggle);},150);}"
+           "function attempt(){"
            "var direct=find3mf();"
-           "if(direct){direct.click();return;}"
+           "if(direct){press(direct);return true;}"
            "var main=findBambu();"
            "if(main){var toggle=findToggle(main);"
-           "if(toggle){toggle.click();waitMenu(40);return;}"
+           "if(toggle){press(toggle);waitMenu(60,toggle);"
+           "return true;}"
+           "try{if(main.scrollIntoView)"
+           "main.scrollIntoView({block:'center'});}catch(x){}"
            "var mr=main.getBoundingClientRect();"
            "var el=document.elementFromPoint("
            "mr.right-14,mr.top+mr.height/2);"
            "if(el&&el!==main&&main.contains(el)){"
-           "el.click();waitMenu(40);return;}}"
-           "fallback();"
+           "press(el);waitMenu(60,null);return true;}"
+           "return false;}"
+           "var link=profileLink();"
+           "if(link){link.click();return true;}"
+           "return false;}"
+           "function waitControls(tries){"
+           "if(attempt())return;"
+           "if(tries<=0){fallback();return;}"
+           "setTimeout(function(){waitControls(tries-1);},250);}"
+           "waitControls(60);"
            "}catch(e){fail('native-not-found');}})();";
 }
 
@@ -2090,17 +2156,56 @@ inline std::string makerworld_model_key(const std::string& url)
 // Same model, still fresh, and not already resumed once
 // (a second sign-in demand must not loop: the user then
 // touches the green button again himself).
+// Rev39: what a page load after the login window closed
+// means for the remembered request. Resume only on the
+// same model page, fresh, once. An intermediate load
+// (redirect, home, login page again, another document
+// first) must NOT consume the request -- rev38 cleared it
+// on the first LOADED whatever it was, so a site redirect
+// after sign-in silently lost the download ("the site
+// does not answer"). Wait keeps it armed for the model
+// page load; GiveUp is only stale / already resumed /
+// no model remembered, said plainly by the GUI.
+enum class MakerWorldResume {
+    Resume, // same model, fresh, once: relaunch by itself
+    Wait,   // not the model page yet: keep waiting for it
+    GiveUp, // stale / already resumed: touch green again
+};
+
+inline MakerWorldResume makerworld_resume_decision(
+    const std::string& pending_url,
+    const std::string& current_url, long long age_seconds,
+    bool already_resumed)
+{
+    const std::string pending = makerworld_model_key(pending_url);
+    if (pending.empty() || already_resumed || age_seconds < 0 ||
+        age_seconds > kMakerWorldPendingRetrieveSeconds)
+        return MakerWorldResume::GiveUp;
+    if (pending == makerworld_model_key(current_url))
+        return MakerWorldResume::Resume;
+    return MakerWorldResume::Wait;
+}
+
 inline bool makerworld_pending_retrieve_resume(
     const std::string& pending_url,
     const std::string& current_url, long long age_seconds,
     bool already_resumed)
 {
-    if (already_resumed || age_seconds < 0 ||
-        age_seconds > kMakerWorldPendingRetrieveSeconds)
-        return false;
-    const std::string pending = makerworld_model_key(pending_url);
-    return !pending.empty() &&
-           pending == makerworld_model_key(current_url);
+    return makerworld_resume_decision(pending_url, current_url,
+                                      age_seconds,
+                                      already_resumed) ==
+           MakerWorldResume::Resume;
+}
+
+// Status while an intermediate page loads after sign-in
+// and the remembered model is still expected: said, not
+// a silent wait.
+inline std::string makerworld_resume_wait_message()
+{
+    return "Connexion MakerWorld terminée : retour au "
+           "modèle en cours, la récupération repartira "
+           "toute seule dès que sa page est affichée, "
+           "modèle converti pour la U1 sur Préparer.";
 }
 
 // Status while the login window is open and a green-button
@@ -2164,6 +2269,68 @@ inline std::string makerworld_popup_blank_message()
            "glisse-le dans SnapMultiACE, il sera converti "
            "pour la U1.";
 }
+
+// Rev39: sign-in popup that stays blank ("the site does
+// not answer" in the login window). The native handoff can
+// be refused after the dialog is shown, or the site never
+// navigates its window.open(): rev38 then left a white
+// window forever with a status saying to sign in inside
+// it. Decision, pure: a popup still on about:blank after
+// kMakerWorldPopupBlankSeconds gets the real MakerWorld
+// home loaded in that same popup window (same session,
+// "Se connecter" touchable there, no auth address guessed);
+// still blank one more period after that fallback, the
+// window is closed with a clear message and the model
+// page (and any remembered green-button request) is kept
+// for a manual retry. A popup showing any real page is
+// never touched, however long the user takes to sign in.
+inline constexpr long long kMakerWorldPopupBlankSeconds = 8;
+
+enum class MakerWorldPopupWatch {
+    Wait,     // real page, or blank but still young
+    LoadHome, // blank too long: load MakerWorld home here
+    GiveUp,   // still blank after the fallback: close, say it
+};
+
+inline MakerWorldPopupWatch makerworld_popup_watch(
+    const std::string& current_url, long long age_seconds,
+    bool fallback_tried)
+{
+    if (!makerworld_is_blank_url(current_url) ||
+        age_seconds < kMakerWorldPopupBlankSeconds)
+        return MakerWorldPopupWatch::Wait;
+    return fallback_tried ? MakerWorldPopupWatch::GiveUp
+                          : MakerWorldPopupWatch::LoadHome;
+}
+
+inline std::string makerworld_popup_stuck_message()
+{
+    return "MakerWorld n'a pas répondu dans la fenêtre de "
+           "connexion : la page est chargée à nouveau "
+           "dans cette fenêtre. Connecte-toi dedans "
+           "(« Se connecter », page officielle, "
+           "SnapMultiACE ne voit pas ton mot de passe), "
+           "puis ferme la fenêtre : le modèle se "
+           "récupérera converti pour la U1 sur Préparer.";
+}
+
+inline std::string makerworld_popup_giveup_message()
+{
+    return "MakerWorld ne répond pas dans la fenêtre de "
+           "connexion, elle a été fermée : la page du "
+           "modèle est restée affichée. Retouche le bouton "
+           "vert du modèle ou « Se connecter » dans la "
+           "page, ou télécharge le .3mf toi-même et "
+           "glisse-le dans SnapMultiACE, il sera converti "
+           "pour la U1.";
+}
+
+// Rev39: retrieve watchdog, longer than the page-fetch one
+// because the script itself now waits for the SPA controls
+// (~15 s) and the menu (~9 s) before giving up; the
+// "not started" message must not fire while it still works.
+inline constexpr long long kMakerWorldRetrieveWatchdogSeconds =
+    35;
 
 // --- Rev31: site health, said plainly ---------------------------
 
