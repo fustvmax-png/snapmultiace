@@ -5,7 +5,7 @@ permissions:
   contents: read
 jobs:
   dmg-test:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -60,10 +60,3 @@ jobs:
           hdiutil detach /tmp/dmgtest
       - uses: actions/upload-artifact@v4
         with:
-          name: dmg-packaging-test
-          path: |
-            SnapMultiACE-rev37_Mac_arm64.dmg
-            SHA256SUMS-arm64.txt
-          if-no-files-found: error
-          retention-days: 3
-          compression-level: 0
