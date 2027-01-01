@@ -2537,3 +2537,91 @@ comme l'application Android avec les mêmes images.
   blanche ; en Head (Bruno) : panneau ORIGINE à gauche comme
   Android. Tant que ce test n'est pas fait : préparé et testé
   hors ligne, pas « réglé ».
+
+## Rev43 — coût total seulement, animation Android exacte Appareil (2027-01-01)
+
+Base **rev42 complète** (tarifs ailleurs, Appareil mêmes images
+Android, buses mixtes T1-T4, convertisseur, Sync, impression
+directe, séchage, onglet MultiACE, mise à jour auto), **rien
+compilé (slicer), rien publié** : zip de test seulement,
+compilation après feu vert de Fabrice. `kCurrentRev = 43`.
+Deux demandes : « coût total seulement tarifs ailleurs » et
+« animation Android exacte Appareil bobine bon sens têtes
+bougent imprimante dessous même page, page actuelle gardée ».
+
+- **Coût total seulement** : la page Imprimer affiche
+  seulement « **Coût total : Y €** » en gras dans la carte
+  Model Information (ou « Coût total : -- € » si les grammes
+  du découpage sont inconnus, aucun nombre inventé). Les
+  grammes ne sont plus sur cette ligne ; ils servent toujours
+  au calcul (pièce + supports + tour de purge). **Tarifs
+  ailleurs, inchangés** : fenêtre **Tarifs bobine** par le
+  bouton de l'onglet MultiACE et par **Aide → Tarifs bobine
+  (coût d'impression)…**, mêmes clés mémorisées
+  (`multiace/spool_price_eur`, `multiace/spool_weight_g`,
+  défaut 20 € / 1000 g), Annuler sans effet. Un seul
+  prix/poids pour toutes les bobines, électricité non
+  comprise, affichage et réglage local seulement :
+  attribution, options et lancement direct inchangés, aucun
+  réglage imprimante/multiACE touché.
+- **Animation Android exacte, page actuelle gardée** : même
+  page Appareil qu'en rev42 (page d'origine à côté intacte,
+  ACE en haut, séchage par ACE, clic bobine, imprimante
+  dessous sur le même panneau, mêmes images Android) ; seule
+  la motion devient celle d'U1 Home Android
+  (`MultiAceProLiveView.headPositions` / `drawSpool`,
+  logique pure testée dans `MultiAceDevice.hpp`) : image
+  toutes les **16 ms** seulement pendant une impression
+  réelle ; la **navette blanche glisse** vers la tête active
+  en **1,45 s** (adoucissement Android, léger soulèvement),
+  la prend — la tête active reste **cachée derrière la
+  blanche**, étiquette « T<n> matière » dessus — revient au
+  centre en **1,2 s**, puis **oscille gauche/droite**
+  (±52, ±54 en changement de bobine, pauses aux extrémités,
+  léger haut/bas) sur l'imprimante dessous. Au repos :
+  blanche à sa place, tête 3 cachée derrière, étiquette
+  « U1 », rien ne bouge. Nouvelle tête ou retour après plus
+  de 2 s d'arrêt : le glissement d'attache repart, comme sur
+  le téléphone. **Pause** : blanche attachée au centre,
+  immobile, rien ne tourne (état `paused` lu tel quel, tête
+  attachée gardée).
+- **Bobine dans le bon sens** : seule la bobine qui imprime
+  vraiment tourne. Bobine ACE : stries qui défilent **de
+  gauche à droite** et **moyeu à 4 branches dans le sens des
+  aiguilles d'une montre**, vitesses Android (plus vite en
+  changement de bobine), cadre orange qui pulse. Bobines
+  Origine (Head) et Normal : stries gauche→droite aux
+  périodes Android (11 verticale / 13 horizontale), cadre
+  qui pulse ; fixes au repos et en pause. Les **tubes**
+  suivent la blanche en mouvement (les autres finissent sur
+  leur tête garée), points de filament animés de la bobine
+  vers la tête au rythme Android.
+- **Limites dites plainement** : le slicer ne connaît pas
+  l'état « commande en cours » d'Android (chargement manuel
+  depuis le panneau = pas d'oscillation dédiée, l'impression
+  et le changement de bobine sont couverts) ; en pause le
+  cadre/« En action » restent affichés (page gardée), seule
+  la motion s'arrête ; animation dessinée par le panneau
+  natif, la page d'origine à côté n'est pas touchée.
+- **Tests** : géométrie/temps Android dans
+  `test_multiace_device.cpp` (attache 1,45 s, retour 1,2 s,
+  oscillation ±52/±54, pause immobile, sens des stries et du
+  moyeu, état paused lu) + `test_device_animation.py`
+  nouveau (câblage 16 ms, blanche mobile, ancien tick
+  120 ms absent, page rev42 gardée) + `test_cost_integration.py`
+  rev43 (coût total seul, grammes retirés de la ligne,
+  tarifs ailleurs inchangés) + mise à jour rev43. Suite hors
+  ligne : 16 C++ verts, 9 Python verts, `git apply --check`
+  OK sur source propre v2.4.3. Patch : écart avec le patch
+  rev42 limité à ces deux demandes.
+- **À prouver en vrai, après feu vert de compilation** :
+  découper puis Imprimer = « Coût total : Y € » seul, juste
+  avec les tarifs réglés ailleurs ; onglet Appareil pendant
+  une impression réelle Multi 2 ACE = blanche qui va chercher
+  la tête, revient et oscille sur l'imprimante dessous,
+  seule la bobine utilisée tourne dans le bon sens, tube qui
+  suit ; changement de tête = nouveau glissement ; pause =
+  tout immobile attaché au centre ; reprise = ça repart ;
+  Head (Bruno) bobine Origine qui tourne, Normal idem.
+  Tant que ce test n'est pas fait : préparé et testé hors
+  ligne, pas « réglé ».

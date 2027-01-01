@@ -35,6 +35,26 @@ séparée, **artefact seulement, aucune Release, rien publié**.
   Comptes : Normal 4 ; Multi 1/2/3/4 ACE = 4/8/12/16 ;
   Head 1/2/3/4 ACE = 7/10/13/16 feeders inclus ; tête sur ACE
   déconnecté = aucune voie ; voie vide sans couleur inventée.
+- Rev43 (**préparée, rien compilé, rien publié**) : base rev42
+  complète, **coût total seulement + animation Android exacte
+  dans Appareil, page actuelle gardée**. La page Imprimer
+  affiche seulement « **Coût total : Y €** » (ou « Coût total :
+  -- € » si grammes inconnus), plus les grammes sur cette
+  ligne ; les tarifs restent ailleurs (fenêtre **Tarifs
+  bobine**, onglet MultiACE et menu Aide, mêmes valeurs
+  mémorisées). Onglet Appareil, même page qu'en rev42 (page
+  d'origine à côté, ACE en haut, imprimante dessous) : seule
+  l'animation devient celle d'U1 Home Android — image toutes
+  les 16 ms, la navette blanche glisse vers la tête active
+  (1,45 s), la prend (tête cachée derrière la blanche),
+  revient au centre (1,2 s) puis oscille gauche/droite avec
+  pauses aux extrémités, étiquette « T<n> matière » sur la
+  blanche, tube qui suit la blanche ; seule la bobine qui
+  imprime vraiment tourne, dans le bon sens Android (stries
+  de gauche à droite, moyeu ACE dans le sens des aiguilles
+  d'une montre), bobines Origine/Normal comprises ; pause =
+  blanche attachée au centre, immobile, rien ne tourne.
+  Détail dans README-MULTIACE.md.
 - Rev42 (**préparée, rien compilé, rien publié**) : base rev41
   complète, **tarifs bobine ailleurs + Appareil ACE comme
   Android mêmes images**. La page Imprimer garde seulement la

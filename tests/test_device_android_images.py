@@ -50,11 +50,12 @@ check("multiace_live_original.jpg" in workflow,
 # --- Sprites cropped from that image, Android rects/masks ---
 for needle in ["sprite_image", "multiace_live_original.jpg",
                "kHeadSpriteRect[1]", "kWhiteSpriteRect",
-               "kWhiteHomeX", "kHeadTopY"]:
+               "head_pos.white_x", "kHeadTopY"]:
     check(needle in patch, f"sprite drawing missing: {needle}")
 for needle in ["kHeadSpriteRect", "{330, 788, 436, 928}",
                "kWhiteSpriteRect", "{408, 852, 518, 1018}",
-               "origin_panel_placement", "origin_spool_geometry"]:
+               "origin_panel_placement", "origin_spool_geometry",
+               "kWhiteHomeX"]:
     check(needle in device, f"Android geometry missing: {needle}")
 # Idle label U1, printing label T<n> material, on the white.
 check('std::string shuttle = "U1";' in patch, "idle shuttle label")
@@ -82,4 +83,4 @@ for needle in ["MultiAceDevicePanel", "ACE_DRY", "ace_photo.jpg",
     check(needle in patch, f"device base missing: {needle}")
 check("makerworld.com" not in patch, "no MakerWorld page back")
 
-print("device android images tests OK (rev42)")
+print("device android images tests OK (rev42 images, rev43 animation)")

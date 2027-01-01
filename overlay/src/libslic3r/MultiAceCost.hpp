@@ -1,5 +1,5 @@
 #pragma once
-// SnapMultiACE rev41+rev42 pure print-cost logic (base rev40
+// SnapMultiACE rev41+rev42+rev43 pure print-cost logic (base rev40
 // mixed nozzles, unchanged): the Imprimer page shows the
 // estimated filament cost of the sliced plate from ONE
 // remembered spool price and spool weight, exactly as Fabrice
@@ -7,7 +7,10 @@
 // price / spool weight. Rev42: the tariffs themselves are
 // set elsewhere (MultiACE tab bar "Tarifs bobine" + Help
 // menu), same remembered config keys; the Imprimer page
-// keeps only the cost line.
+// keeps only the cost line. Rev43 (Fabrice: "cout total
+// seulement tarifs ailleurs"): that line is now the total
+// cost alone ("Cout total : Y EUR", "--" when unknown), no
+// grams on it; tariffs stay elsewhere, unchanged.
 // Grams come from the slice result the page already computes
 // (volumes x filament densities, model + support + wipe tower);
 // nothing is invented when the grams are unknown, and no printer

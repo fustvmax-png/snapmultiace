@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Rev42: print cost line on Imprimer, tariffs menu elsewhere.
+"""Rev43: total cost alone on Imprimer, tariffs elsewhere.
 
 Static integration checks only (nothing compiles or publishes
-the slicer here): base rev41 complete (print cost, mixed
-nozzles T1-T4, converter, Sync, direct print, drying,
-MultiACE tab, no MakerWorld page), with ONE move -- the
-Prix bobine / Poids bobine fields leave the Imprimer page
-(cost line only there) and live in a "Tarifs bobine" dialog
-opened from the MultiACE tab bar and from the Help menu,
-same remembered config keys as rev41. Display and local
+the slicer here): base rev42 complete (print cost, tariffs
+elsewhere, mixed nozzles T1-T4, converter, Sync, direct
+print, drying, MultiACE tab, no MakerWorld page), with the
+Imprimer line reduced to the total cost alone ("Cout total :
+Y EUR", no grams on it, "--" when unknown); tariffs stay in
+the "Tarifs bobine" dialog (MultiACE tab bar + Help menu),
+same remembered config keys as rev41/rev42. Display and local
 settings only: assignment, options, direct launch and every
 printer/multiACE setting stay untouched, electricity is not
 part of this cost.
@@ -29,8 +29,8 @@ def check(cond, msg):
         sys.exit(1)
 
 
-# --- Identity: rev42 on base rev41 ---
-check("kCurrentRev = 42" in update, "kCurrentRev 42")
+# --- Identity: rev43 on base rev42 ---
+check("kCurrentRev = 43" in update, "kCurrentRev 43")
 
 # --- Pure logic present, price/weight only ---
 for needle in ["SpoolCostSettings", "print_cost_eur",
@@ -39,11 +39,13 @@ for needle in ["SpoolCostSettings", "print_cost_eur",
     check(needle in cost, f"cost logic missing: {needle}")
 check("MultiAceCost.hpp" in patch, "cost header included")
 
-# --- Imprimer page: cost line only, no tariff fields ---
-for needle in ["Matière estimée : %.1f g · Coût : %.2f €",
-               "Coût estimé : -- €",
+# --- Imprimer page: total cost alone, no grams, no fields ---
+for needle in ["Coût total : %.2f €",
+               "Coût total : -- €",
                "print_cost_eur(total_grams, cost_settings)"]:
-    check(needle in patch, f"cost line missing: {needle}")
+    check(needle in patch, f"total cost line missing: {needle}")
+for gone in ["Matière estimée", "Coût estimé"]:
+    check(gone not in patch, f"old cost wording still present: {gone}")
 # The rev41 spin row is gone from the print page: no cost_row,
 # no refresh_cost, no enabling of tariff fields while sending.
 for gone in ["cost_row", "refresh_cost",
@@ -78,11 +80,11 @@ check("std::max(t.thumb, 96) + 12" in device,
 check("std::max(t.thumb, 96) + 38" not in device,
       "rev41 cost row budget removed")
 
-# --- Base rev41 kept whole ---
+# --- Base rev42 kept whole ---
 for needle in ["MultiAceNozzles.hpp", "set_head_nozzle_size",
                "multiace_lane_head", "MultiAceConvert3mf.hpp",
                "multiace_print_plate", "ACE_DRY"]:
-    check(needle in patch, f"rev41 base missing: {needle}")
+    check(needle in patch, f"rev42 base missing: {needle}")
 check("makerworld.com" not in patch, "no MakerWorld page back")
 
-print("cost integration tests OK (rev42 tariffs elsewhere)")
+print("cost integration tests OK (rev43 total cost alone, tariffs elsewhere)")

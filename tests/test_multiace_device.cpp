@@ -269,6 +269,88 @@ int main() {
     assert(kWhiteHomeX == 329 && kHeadTopY == 16);
     assert(kHeadCenters[0] == 251 && kHeadCenters[3] == 452);
 
-    std::cout << "rev8+rev10+rev16+rev18+rev42 device/compact tests OK\n";
+
+    // --- Rev43: exact Android animation choreography ---
+    // Frame, attach/return durations, white home at idle.
+    assert(kAnimFrameMs == 16);
+    assert(kAttachSeconds == 1.45 && kReturnSeconds == 1.2);
+    {
+        const auto idle = head_anim_positions(-1, 10, false, false, false);
+        assert(!idle.attached && idle.white_x == kWhiteHomeX);
+        assert(idle.white_y == kWhiteRect[1]);
+    }
+    // Attach slide: starts at home, half-way lifted, ends on
+    // the active head (T2 centre 316, white pick 316-46=270),
+    // not attached until the slide completes.
+    {
+        const auto start = head_anim_positions(1, 0, false, false, false);
+        assert(!start.attached && start.white_x == kWhiteHomeX);
+        const auto mid =
+            head_anim_positions(1, 0.725, false, false, false);
+        assert(!mid.attached);
+        assert(std::abs(mid.white_x - (329 + 270) / 2.0) < 1e-9);
+        assert(std::abs(mid.white_y - (95 - 4)) < 1e-9);
+        const auto picked =
+            head_anim_positions(1, 1.45, false, false, false);
+        assert(picked.attached && picked.white_x == 270);
+        assert(picked.black_x == 316 - 30);
+    }
+    // Return to centre over 1.2 s, then oscillation: at
+    // move_t with sin=1 the pair is +52 (print) / +54 (swap),
+    // at sin=-1 it is -52; black rides 19 right of white.
+    {
+        const auto centre =
+            head_anim_positions(1, 1.45 + 1.2, false, false, false);
+        assert(centre.attached && centre.white_x == kWhiteHomeX);
+        assert(centre.black_x == kWhiteHomeX + 19);
+        const double t_right = 1.45 + 1.2 + 3.141592653589793 / 2 / 2.75;
+        const auto right =
+            head_anim_positions(1, t_right, false, false, false);
+        assert(std::abs(right.white_x - (kWhiteHomeX + 52)) < 1e-6);
+        assert(std::abs(right.black_x - right.white_x - 19) < 1e-9);
+        const double t_left = 1.45 + 1.2 + 3 * 3.141592653589793 / 2 / 2.75;
+        const auto left =
+            head_anim_positions(1, t_left, false, false, false);
+        assert(std::abs(left.white_x - (kWhiteHomeX - 52)) < 1e-6);
+        const double t_swap = 1.45 + 1.2 + 3.141592653589793 / 2 / 2.55;
+        const auto swap =
+            head_anim_positions(1, t_swap, true, false, false);
+        assert(std::abs(swap.white_x - (kWhiteHomeX + 54)) < 1e-6);
+    }
+    // Paused: attached at centre, immobile at any elapsed.
+    {
+        const auto a = head_anim_positions(3, 0, false, false, true);
+        const auto b = head_anim_positions(3, 99, false, false, true);
+        assert(a.attached && a.white_x == kWhiteHomeX);
+        assert(a.white_x == b.white_x && a.white_y == b.white_y);
+        Json paused_state = multi_state();
+        paused_state["printer_state"] = "paused";
+        const DeviceView paused_view = parse_device_view(paused_state);
+        assert(paused_view.printing && paused_view.paused);
+        assert(paused_view.active_lane == 1); // attached head kept
+        assert(!view.paused);
+    }
+    // Spool direction: offsets grow with t (stripes travel
+    // left-to-right), periods and speeds as Android; hub
+    // angle grows (clockwise on screen), spokes quarter-turn.
+    assert(ace_spool_stripe_offset(0, false) == 0);
+    assert(ace_spool_stripe_offset(0.1, false) >
+           ace_spool_stripe_offset(0.05, false));
+    assert(std::abs(ace_spool_stripe_offset(0.1, true) - 6.24) < 1e-9);
+    assert(ace_spool_stripe_offset(10, false) < 16);
+    assert(ace_spool_hub_angle(0.2, false, 0) >
+           ace_spool_hub_angle(0.1, false, 0));
+    assert(std::abs(ace_spool_hub_angle(0, false, 1) -
+                    3.141592653589793 / 2) < 1e-12);
+    assert(origin_spool_stripe_offset(0.1, true) >
+           origin_spool_stripe_offset(0.05, true));
+    assert(origin_spool_stripe_offset(10, true) < 11);
+    assert(origin_spool_stripe_offset(10, false) < 13);
+    assert(filament_dot_fraction(0, 0) == 0);
+    assert(filament_dot_fraction(1, 0) > filament_dot_fraction(0.5, 0));
+    assert(std::abs(ace_frame_pulse(0) - 1) < 1e-12);
+    assert(std::abs(origin_frame_pulse(0) - 1) < 1e-12);
+
+    std::cout << "rev8+rev10+rev16+rev18+rev42+rev43 device/compact/animation tests OK\n";
     return 0;
 }
