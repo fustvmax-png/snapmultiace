@@ -5,7 +5,6 @@ on:
     paths: [.github/workflows/extract-rev44.yml]
 permissions:
   contents: write
-  actions: write
 jobs:
   extract:
     runs-on: ubuntu-latest
@@ -14,25 +13,22 @@ jobs:
         with:
           ref: test-snapmaker-durable-etape3-20261229
       - name: Verify and extract zip rev44
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euxo pipefail
           echo "faaccf97d0f8d156c3f923879ad6c2e0a3358574d106026848276d688317ebb3  snapmaker-durable-step3-rev44-build-repo.zip" | sha256sum -c -
           rm -rf /tmp/rev44 && mkdir -p /tmp/rev44
           unzip -q snapmaker-durable-step3-rev44-build-repo.zip -d /tmp/rev44
-          find /tmp/rev44 -maxdepth 3 -print | sort
-          SRC=/tmp/rev44
-          if [ ! -f "$SRC/multiace.patch" ]; then
-            COUNT=$(find /tmp/rev44 -mindepth 1 -maxdepth 1 -type d | wc -l)
-            FILES=$(find /tmp/rev44 -mindepth 1 -maxdepth 1 -type f | wc -l)
-            if [ "$COUNT" = "1" ] && [ "$FILES" = "0" ]; then SRC=$(find /tmp/rev44 -mindepth 1 -maxdepth 1 -type d); fi
-          fi
+          SRC=/tmp/rev44/build-repo
           test -f "$SRC/multiace.patch"
           test -d "$SRC/overlay"
           test -f "$SRC/.github/workflows/build-windows.yml"
-          rm -rf overlay tests .github/workflows
+          echo "=== DIFF build-windows.yml (actuel -> rev44) ==="
+          diff -u .github/workflows/build-windows.yml "$SRC/.github/workflows/build-windows.yml" || true
+          echo "=== FIN DIFF ==="
+          rm -rf overlay tests
           cp -a "$SRC/." .
+          rm -rf .github/workflows
+          git checkout HEAD -- .github/workflows
           rm -f snapmaker-durable-step3-rev44-build-repo.zip
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -40,4 +36,3 @@ jobs:
           git status --short
           git commit -m "Extraction zip rev44 onglet Buses couleurs ACE"
           git push origin HEAD:test-snapmaker-durable-etape3-20261229
-          gh workflow run build-windows.yml --ref test-snapmaker-durable-etape3-20261229
