@@ -108,6 +108,7 @@ jobs:
           if (-not (Test-Path snap-src/resources/multiace/python/python.exe)) { Write-Error 'python.exe missing after extract'; exit 1 }
           if (-not (Test-Path snap-src/resources/multiace/multiace_direct_prepare.py)) { Write-Error 'direct launch runner missing'; exit 1 }
           if (-not (Test-Path snap-src/resources/multiace/ace_photo.jpg)) { Write-Error 'rev10 ace_photo missing'; exit 1 }
+          if (-not (Test-Path snap-src/resources/multiace/multiace_live_original.jpg)) { Write-Error 'rev42 multiace_live_original missing'; exit 1 }
           if (-not (Test-Path snap-src/resources/multiace/u1_printer.png)) { Write-Error 'rev10 u1_printer missing'; exit 1 }
           & snap-src/resources/multiace/python/python.exe --version
           & snap-src/resources/multiace/python/python.exe -m py_compile snap-src/resources/multiace/multiace_direct_prepare.py
