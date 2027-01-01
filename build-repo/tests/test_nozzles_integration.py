@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Rev40+rev44: mixed nozzle sizes T1..T4, Buses tab, size only.
+"""Rev40+rev44+rev45: mixed nozzle sizes T1..T4, Buses tab, size only,
+persisted per head (back to 0.4 after slicing fixed), ACE colours kept.
 
 Static integration checks only (nothing compiles or publishes
 the slicer here): each nozzle tab changes only its head's size
@@ -28,8 +29,8 @@ def check(cond, msg):
         sys.exit(1)
 
 
-# --- Identity: rev44 Buses tab on base rev43 ---
-check("kCurrentRev = 44" in update, "kCurrentRev 44")
+# --- Identity: rev45 persisted sizes on base rev44 ---
+check("kCurrentRev = 45" in update, "kCurrentRev 45")
 
 # --- Pure logic present, size only ---
 for needle in ["kNozzleSizes", "set_head_nozzle_size",
@@ -113,5 +114,30 @@ for needle in ["makerworld.com", "multiace_makerworld",
 for needle in ["multiace_sync_dialog", "multiace_print_plate",
                "MultiAceConvert3mf.hpp", "MultiAceTab.hpp"]:
     check(needle in patch, f"rev37 function kept: {needle}")
+
+# --- Rev45 persistence per head, like FOrca stored choice ---
+for needle in ["persisted_nozzle_sizes", "serialize_nozzle_sizes",
+               "parse_nozzle_sizes", "resolve_nozzle_sizes",
+               "NozzleSizeSource"]:
+    check(needle in nozzles, f"persistence logic missing: {needle}")
+check("rev45" in nozzles.lower() and "FOrcaSlicer" in nozzles,
+      "rev45 FOrca credit in nozzle header")
+# Project store defined once, written by every change path
+# (Buses, Prepare, printer sync) and read on every read path
+# (Buses refresh, Prepare tabs, composed print config).
+check(patch.count('"multiace_nozzle_diameter"') >= 8,
+      "project nozzle store read/written everywhere")
+check(patch.count('"nozzle_sizes_t1_t4"') >= 6,
+      "app nozzle store read/written everywhere")
+check(patch.count("resolve_nozzle_sizes(") == 3,
+      "resolution in print config + Buses + Prepare")
+check(patch.count("serialize_nozzle_sizes(sizes)") == 3,
+      "persist on Buses + Prepare + printer sync changes")
+check("Tailles mémorisées" in patch,
+      "Buses tab says sizes are remembered")
+# ACE colours untouched by persistence: lane heads + colours
+# still recorded/shown exactly as rev40/rev44.
+check('"multiace_lane_head"' in patch and "filament_colour" in patch,
+      "ACE colours/lane heads kept")
 
 print("test_nozzles_integration: OK")

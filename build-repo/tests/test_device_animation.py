@@ -29,7 +29,7 @@ def check(cond, msg):
 
 
 # --- Identity: rev43 on base rev42 ---
-check("kCurrentRev = 44" in update, "kCurrentRev 44")
+check("kCurrentRev = 45" in update, "kCurrentRev 45")
 
 # --- Pure Android choreography in the header ---
 for needle in ["kAnimFrameMs = 16", "kAttachSeconds = 1.45",

@@ -1,5 +1,5 @@
 #pragma once
-// SnapMultiACE rev40+rev44: mixed nozzle sizes on the Snapmaker U1,
+// SnapMultiACE rev40+rev44+rev45: mixed nozzle sizes on the U1,
 // size only. Pure logic, no GUI, no network, no printer setting
 // touched. The stock slicer forces one diameter for the four
 // toolheads (changing one nozzle tab syncs the other three and
@@ -20,6 +20,23 @@
 // no diameter is guessed: the expansion refuses and the caller
 // keeps the stock vector, the GUI telling the user to re-run
 // MultiACE Sync before slicing.
+//
+// Rev45 (Fabrice: size back to 0.4 after slicing; do like
+// FOrcaSlicer, AGPL-3.0, where the per-head choice is stored
+// and survives restart / printer switch): the four head sizes
+// are PERSISTED per head, not only written into the edited
+// printer preset. That edited preset is unsaved dirty state:
+// any preset reload (slicing included) restored the stock
+// uniform 0.4 preset and the chosen sizes were lost. Now the
+// sizes live in two stores the GUI keeps in sync on every
+// change and re-applies on every read (Prepare T1..T4 tabs,
+// Buses tab, composed print config): the project itself
+// (multiace_nozzle_diameter, saved in the 3MF, travels with
+// it) and the app config (multiace/nozzle_sizes_t1_t4,
+// survives restart and a new project, like FOrca's stored
+// profile choice; idea adapted, no FOrca code copied). ACE
+// colours are untouched: lane heads / colours keep coming
+// from MultiACE Sync exactly as in rev40/rev44.
 
 #include <array>
 #include <cmath>
@@ -131,6 +148,122 @@ inline std::array<double, 4> set_head_nozzle_size(
         throw std::invalid_argument("not a U1 nozzle size");
     sizes[size_t(head)] = *snapped;
     return sizes;
+}
+
+
+// ------------------------------------------------------------------
+// Rev45: persisted head sizes (see header). Pure logic only:
+// the GUI owns the two stores, this decides what wins.
+// ------------------------------------------------------------------
+
+// A persisted vector is valid only as exactly four U1 sizes.
+// The project option defaults to {0,0,0,0} = never set, and a
+// short / unreadable vector is never padded into a guess.
+inline std::optional<std::array<double, 4>> persisted_nozzle_sizes(
+    const std::vector<double>& values)
+{
+    if (values.size() != 4)
+        return std::nullopt;
+    std::array<double, 4> sizes;
+    for (size_t i = 0; i < sizes.size(); ++i) {
+        const auto size = snap_nozzle_size(values[i]);
+        if (!size)
+            return std::nullopt;
+        sizes[i] = *size;
+    }
+    return sizes;
+}
+
+// App-config form: "0.2,0.4,0.6,0.8" (T1,T2,T3,T4).
+inline std::string serialize_nozzle_sizes(
+    const std::array<double, 4>& sizes)
+{
+    std::string out;
+    for (size_t i = 0; i < sizes.size(); ++i) {
+        if (i)
+            out += ",";
+        out += format_nozzle_size(sizes[i]);
+    }
+    return out;
+}
+
+// Strict inverse of serialize_nozzle_sizes (separators , ; or
+// space, optional "mm" per value). Anything else = no stored
+// sizes, never a partial guess.
+inline std::optional<std::array<double, 4>> parse_nozzle_sizes(
+    const std::string& text)
+{
+    std::vector<double> values;
+    std::string token;
+    auto flush = [&]() -> bool {
+        const size_t begin = token.find_first_not_of(" \t");
+        if (begin == std::string::npos) {
+            token.clear();
+            return true; // empty gap between separators
+        }
+        const auto size = parse_nozzle_size(token);
+        token.clear();
+        if (!size)
+            return false;
+        values.push_back(*size);
+        return true;
+    };
+    for (char c : text) {
+        if (c == ',' || c == ';') {
+            if (!flush())
+                return std::nullopt;
+        } else {
+            token += c;
+        }
+    }
+    if (!flush())
+        return std::nullopt;
+    return persisted_nozzle_sizes(values);
+}
+
+enum class NozzleSizeSource {
+    Project, // saved in the project (3MF): wins, travels with it
+    App,     // remembered in the app config: survives restart
+    Preset,  // nothing persisted yet: stock preset diameters
+};
+
+struct ResolvedNozzleSizes {
+    std::array<double, 4> sizes{{kDefaultNozzleSize, kDefaultNozzleSize,
+                                 kDefaultNozzleSize, kDefaultNozzleSize}};
+    NozzleSizeSource source = NozzleSizeSource::Preset;
+    // True when a persisted store exists: the caller must
+    // re-apply these sizes over the (possibly reloaded, stock
+    // 0.4) edited preset instead of trusting it. This is the
+    // rev45 fix for "back to 0.4 after slicing".
+    bool persisted = false;
+};
+
+// Resolution order: project, then app config, then the preset
+// vector as before rev45 (uniform stored once pads, empty
+// falls back to 0.4). A persisted choice therefore survives
+// slicing, a preset reload, a restart and a new project, and
+// is changed only where it is shown: Buses / Prepare T1..T4
+// (or a printer nozzle sync reporting readable sizes).
+inline ResolvedNozzleSizes resolve_nozzle_sizes(
+    const std::vector<double>& project_values,
+    const std::string& app_text,
+    const std::vector<double>& preset_values)
+{
+    ResolvedNozzleSizes out;
+    if (const auto project = persisted_nozzle_sizes(project_values)) {
+        out.sizes = *project;
+        out.source = NozzleSizeSource::Project;
+        out.persisted = true;
+        return out;
+    }
+    if (const auto app = parse_nozzle_sizes(app_text)) {
+        out.sizes = *app;
+        out.source = NozzleSizeSource::App;
+        out.persisted = true;
+        return out;
+    }
+    out.sizes = head_nozzle_sizes(preset_values);
+    return out;
 }
 
 // Head of a lane from its stable identity alone. Only an

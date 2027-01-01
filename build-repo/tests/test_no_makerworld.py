@@ -27,7 +27,7 @@ def check(cond, msg):
 
 
 # --- Identity ---
-check("kCurrentRev = 44" in update, "kCurrentRev 44")
+check("kCurrentRev = 45" in update, "kCurrentRev 45")
 
 # --- MakerWorld integration is gone ---
 check(not (ROOT / "overlay/src/libslic3r/MultiAceMakerWorld.hpp").exists(),

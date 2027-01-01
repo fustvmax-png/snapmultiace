@@ -32,13 +32,13 @@ static std::string release_json(const std::string& tag, int rev,
 
 int main() {
     // Current build identity.
-    assert(kCurrentRev == 44);
-    // Rev44 running (base rev43, Buses tab size per head +
-    // visible colour assignment): a rev44 release is up to
-    // date, rev45 offered.
-    assert(parse_latest_release(release_json("v1.0.0-rev44", 44))
-               .status == UpdateCheck::UpToDate);
+    assert(kCurrentRev == 45);
+    // Rev45 running (base rev44, persisted nozzle sizes per
+    // head + total cost grams fixed): a rev45 release is up
+    // to date, rev46 offered.
     assert(parse_latest_release(release_json("v1.0.0-rev45", 45))
+               .status == UpdateCheck::UpToDate);
+    assert(parse_latest_release(release_json("v1.0.0-rev46", 46))
                .status == UpdateCheck::Available);
     assert(std::string(kUpdateApiUrl).find(
                "api.github.com/repos/fustvmax-png/snapmultiace/") !=

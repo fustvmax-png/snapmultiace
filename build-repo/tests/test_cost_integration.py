@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Rev43: total cost alone on Imprimer, tariffs elsewhere.
+"""Rev43+rev45: total cost alone on Imprimer, tariffs elsewhere,
+grams fixed (composed densities + G-code weight fallback).
 
 Static integration checks only (nothing compiles or publishes
 the slicer here): base rev42 complete (print cost, tariffs
@@ -30,7 +31,7 @@ def check(cond, msg):
 
 
 # --- Identity: rev43 on base rev42 ---
-check("kCurrentRev = 44" in update, "kCurrentRev 44")
+check("kCurrentRev = 45" in update, "kCurrentRev 45")
 
 # --- Pure logic present, price/weight only ---
 for needle in ["SpoolCostSettings", "print_cost_eur",
@@ -87,4 +88,20 @@ for needle in ["MultiAceNozzles.hpp", "set_head_nozzle_size",
     check(needle in patch, f"rev42 base missing: {needle}")
 check("makerworld.com" not in patch, "no MakerWorld page back")
 
-print("cost integration tests OK (rev43 total cost alone, tariffs elsewhere)")
+# --- Rev45 grams: composed densities, G-code fallback ---
+for needle in ["grams_from_volumes", "parse_gcode_total_grams",
+               "GramsEstimate"]:
+    check(needle in cost, f"grams logic missing: {needle}")
+check("pb->full_config()" in patch,
+      "densities from composed full config")
+check("grams_from_volumes(" in patch
+      and "parse_gcode_total_grams(text)" in patch,
+      "grams + G-code fallback wired in Imprimer page")
+# The broken read (density only from project_config, grams
+# always 0, "-- EUR") is gone as the sole source: full config
+# first, project_config fallback only.
+check(patch.index("pb->full_config()")
+      < patch.index('"filament_density"', patch.index("pb->full_config()")),
+      "full config density read before project fallback")
+
+print("cost integration tests OK (rev45 total cost grams fixed, tariffs elsewhere)")

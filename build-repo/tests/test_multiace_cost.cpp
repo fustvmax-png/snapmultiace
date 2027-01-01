@@ -89,6 +89,58 @@ int main()
     assert(print_compact_plan(1069, 558 - 36, 8).fits);
     assert(print_compact_plan(1069, 558 - 36, 4).fits);
 
+    // Rev45 grams (total cost was never shown: densities read
+    // from project_config, where they do not live, grams 0).
+    {
+        // Volumes mm3 x densities g/cm3: 10000 mm3 PLA 1.24
+        // = 12.4 g; ACE lanes past T4 count like the rest.
+        const auto grams = grams_from_volumes(
+            {{0, 10000.0}, {4, 5000.0}}, {1.24, 1.24, 1.24, 1.24, 1.27});
+        assert(grams.known);
+        assert(near(grams.per_filament.at(0), 12.4));
+        assert(near(grams.per_filament.at(4), 6.35));
+        assert(near(grams.total, 18.75));
+        assert(print_cost_eur(grams.total, def) &&
+               near(*print_cost_eur(grams.total, def), 0.375));
+        // Empty density list (the old project_config read):
+        // unknown, never a partial/invented total.
+        assert(!grams_from_volumes({{0, 10000.0}}, {}).known);
+        assert(!grams_from_volumes({{0, 10000.0}}, {0.0}).known);
+        assert(!grams_from_volumes({{1, 10000.0}}, {1.24}).known);
+        assert(!grams_from_volumes({}, {1.24}).known);
+        assert(!grams_from_volumes({{0, 0.0}}, {1.24}).known);
+        // Zero-volume filament needs no density.
+        const auto one = grams_from_volumes(
+            {{0, 10000.0}, {1, 0.0}}, {1.24});
+        assert(one.known && near(one.total, 12.4));
+
+        // G-code weight fallback: total line wins, per-filament
+        // summed, mm/cm3 ignored, garbage unknown.
+        assert(parse_gcode_total_grams(
+                   "; total filament weight [g] = 45.20\n") &&
+               near(*parse_gcode_total_grams(
+                        "; total filament weight [g] = 45.20\n"),
+                    45.20));
+        assert(parse_gcode_total_grams(
+                   "; filament used [g] = 30.1, 15.1\n"
+                   "; total filament used [g] = 45.2\n") &&
+               near(*parse_gcode_total_grams(
+                        "; filament used [g] = 30.1, 15.1\n"
+                        "; total filament used [g] = 45.2\n"),
+                    45.2));
+        assert(parse_gcode_total_grams(
+                   "; filament used [g] = 30.1, 15.1\n") &&
+               near(*parse_gcode_total_grams(
+                        "; filament used [g] = 30.1, 15.1\n"),
+                    45.2));
+        assert(!parse_gcode_total_grams(
+            "; filament used [mm] = 12345.6\n"
+            "; filament used [cm3] = 29.6\n"));
+        assert(!parse_gcode_total_grams("G1 X10 Y10\n"));
+        assert(!parse_gcode_total_grams(
+            "; total filament weight [g] = 0\n"));
+    }
+
     std::printf("multiace cost tests OK\n");
     return 0;
 }

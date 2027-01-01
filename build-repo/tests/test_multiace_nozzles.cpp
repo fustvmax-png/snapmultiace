@@ -251,6 +251,78 @@ int main()
         }
     }
 
+    // Rev45 persistence: sizes survive slicing / preset
+    // reload / restart, per head, like FOrca's stored choice.
+    {
+        // Serialize/parse round-trip, strict refusal otherwise.
+        assert(serialize_nozzle_sizes(mixed) == "0.2,0.4,0.6,0.8");
+        assert(parse_nozzle_sizes("0.2,0.4,0.6,0.8") == mixed);
+        assert(parse_nozzle_sizes("0.2; 0.4;0.6 ; 0.8mm") == mixed);
+        assert(!parse_nozzle_sizes(""));
+        assert(!parse_nozzle_sizes("0.4"));
+        assert(!parse_nozzle_sizes("0.4,0.4,0.4"));
+        assert(!parse_nozzle_sizes("0.4,0.4,0.4,0.5"));
+        assert(!parse_nozzle_sizes("0.4,0.4,0.4,0.4,0.4"));
+        assert(!parse_nozzle_sizes("abc"));
+        // Project store: exactly four U1 sizes, {0,0,0,0} unset.
+        assert(persisted_nozzle_sizes({0.2, 0.4, 0.6, 0.8}) == mixed);
+        assert(!persisted_nozzle_sizes({0, 0, 0, 0}));
+        assert(!persisted_nozzle_sizes({0.4}));
+        assert(!persisted_nozzle_sizes({}));
+
+        // The bug: preset reloaded to stock 0.4 after slicing,
+        // persisted mixed sizes win (project first).
+        const auto after_slice = resolve_nozzle_sizes(
+            {0.2, 0.4, 0.6, 0.8}, "", {0.4, 0.4, 0.4, 0.4});
+        assert(after_slice.persisted &&
+               after_slice.source == NozzleSizeSource::Project);
+        assert(after_slice.sizes == mixed);
+        // Restart / new project: app store wins over preset.
+        const auto after_restart = resolve_nozzle_sizes(
+            {0, 0, 0, 0}, "0.4,0.4,0.6,0.4", {0.4});
+        assert(after_restart.persisted &&
+               after_restart.source == NozzleSizeSource::App);
+        assert((after_restart.sizes ==
+                std::array<double, 4>{{0.4, 0.4, 0.6, 0.4}}));
+        // Project beats app (saved project travels as saved).
+        const auto project_wins = resolve_nozzle_sizes(
+            {0.6, 0.6, 0.6, 0.6}, "0.2,0.2,0.2,0.2", {0.4});
+        assert(project_wins.source == NozzleSizeSource::Project);
+        assert((project_wins.sizes ==
+                std::array<double, 4>{{0.6, 0.6, 0.6, 0.6}}));
+        // Uniform persisted (all 0.6) also survives a 0.4 reload.
+        const auto uniform = resolve_nozzle_sizes(
+            {}, "0.6,0.6,0.6,0.6", {0.4, 0.4, 0.4, 0.4});
+        assert(uniform.persisted && !mixed_nozzle_sizes(uniform.sizes));
+        assert(uniform.sizes[0] == 0.6);
+        // Nothing persisted yet: stock preset behaviour kept.
+        const auto stock = resolve_nozzle_sizes({}, "", {0.4});
+        assert(!stock.persisted &&
+               stock.source == NozzleSizeSource::Preset);
+        assert((stock.sizes ==
+                std::array<double, 4>{{0.4, 0.4, 0.4, 0.4}}));
+        const auto stock_mixed_preset =
+            resolve_nozzle_sizes({0, 0, 0, 0}, "garbage",
+                                 {0.2, 0.4, 0.6, 0.8});
+        assert(!stock_mixed_preset.persisted);
+        assert(stock_mixed_preset.sizes == mixed);
+        // One head changed, persisted, reloaded: only it moved,
+        // ACE lane expansion still slices each lane at its head.
+        auto sizes = resolve_nozzle_sizes({}, "0.4,0.4,0.4,0.4",
+                                          {0.4}).sizes;
+        sizes = set_head_nozzle_size(sizes, 2, 0.6); // T3
+        const auto reloaded = resolve_nozzle_sizes(
+            {sizes[0], sizes[1], sizes[2], sizes[3]},
+            serialize_nozzle_sizes(sizes), {0.4, 0.4, 0.4, 0.4});
+        assert((reloaded.sizes ==
+                std::array<double, 4>{{0.4, 0.4, 0.6, 0.4}}));
+        const auto expanded = filament_nozzle_diameters(
+            reloaded.sizes,
+            std::vector<int>{0, 1, 2, 3, 0, 1, 2, 3}, 8);
+        assert(expanded && *expanded == std::vector<double>(
+            {0.4, 0.4, 0.6, 0.4, 0.4, 0.4, 0.6, 0.4}));
+    }
+
     std::printf("test_multiace_nozzles: OK\n");
     return 0;
 }
