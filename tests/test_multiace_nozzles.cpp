@@ -1,4 +1,5 @@
-// Rev40: mixed nozzle sizes on the U1, size only, T1..T4 chosen
+// Rev47: FOrca Mixte mode, OW/IW, width/speed per nozzle,
+// standard no-ACE correction; rev40 mixed sizes T1..T4 chosen
 // before slicing, the slicer then slices each filament at its
 // head's size alone (ACE lanes included). Pure logic only: the
 // four U1 sizes, one head changed at a time, lane heads recorded
@@ -8,6 +9,7 @@
 #include "../overlay/src/libslic3r/MultiAceSync.hpp"
 
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 #include <stdexcept>
 #include <vector>
@@ -321,6 +323,112 @@ int main()
             std::vector<int>{0, 1, 2, 3, 0, 1, 2, 3}, 8);
         assert(expanded && *expanded == std::vector<double>(
             {0.4, 0.4, 0.6, 0.4, 0.4, 0.4, 0.6, 0.4}));
+    }
+
+
+    // Rev47: true FOrca Mixte mode, OW/IW, width/speed per
+    // nozzle, standard no-ACE correction.
+    {
+        MixedNozzleSettings s;
+        // Mixte OFF by default = stock, nothing stamped.
+        assert(!mixed_mode_active(s));
+        assert(s.outer_wall_filament == 1 &&
+               s.inner_wall_filament == 1);
+        // Auto widths follow the head size (stock ratios).
+        assert(std::abs(auto_outer_width(0.4) - 0.42) < 1e-9);
+        assert(std::abs(auto_inner_width(0.4) - 0.45) < 1e-9);
+        assert(std::abs(auto_outer_width(0.2) - 0.21) < 1e-9);
+        assert(std::abs(auto_inner_width(0.8) - 0.9) < 1e-9);
+        // OW 0.2 head, IW 0.6 head, explicit IW speed.
+        s.mixed_mode = true;
+        s.outer_wall_filament = 1; // T1 0.2
+        s.inner_wall_filament = 3; // T3 0.6
+        s.inner_speed = {{0, 0, 120, 0}};
+        const std::array<double, 4> sizes{{0.2, 0.4, 0.6, 0.8}};
+        assert(mixed_mode_active(s));
+        assert(valid_mixed_settings(s, sizes, 4));
+        assert(std::abs(resolved_outer_width(s, 0, 0.2) - 0.21) < 1e-9);
+        assert(std::abs(resolved_inner_width(s, 2, 0.6) - 0.675) < 1e-9);
+        assert(resolved_inner_speed(s, 2, 80) == 120);
+        assert(resolved_outer_speed(s, 0, 60) == 60);
+        // Explicit width wins over auto.
+        s.outer_width[0] = 0.24;
+        assert(resolved_outer_width(s, 0, 0.2) == 0.24);
+        // Refusals: filament out of range, absurd width/speed.
+        auto bad = s; bad.inner_wall_filament = 5;
+        assert(!valid_mixed_settings(bad, sizes, 4));
+        bad = s; bad.outer_width[0] = 1.0; // 0.2 tip, 1.0 line
+        assert(!valid_mixed_settings(bad, sizes, 4));
+        bad = s; bad.inner_speed[2] = 900;
+        assert(!valid_mixed_settings(bad, sizes, 4));
+        // Serialize/parse round-trip, strict refusal.
+        const auto round = parse_mixed_settings(
+            serialize_mixed_settings(s));
+        assert(round && round->mixed_mode &&
+               round->outer_wall_filament == 1 &&
+               round->inner_wall_filament == 3 &&
+               std::abs(round->outer_width[0] - 0.24) < 1e-9 &&
+               round->inner_speed[2] == 120);
+        assert(!parse_mixed_settings(""));
+        assert(!parse_mixed_settings("1;1;2"));
+        assert(!parse_mixed_settings("x;1;2;0,0,0,0;0,0,0,0;"
+                                     "0,0,0,0;0,0,0,0"));
+        // Per-filament expansion through ACE lane heads:
+        // 8 lanes on T1..T4,T1..T4 take their head's width.
+        const std::array<double, 4> widths{{0.21, 0.42, 0.63, 0.84}};
+        const auto expanded = expand_per_filament(
+            widths, std::vector<int>{0, 1, 2, 3, 0, 1, 2, 3}, 8);
+        assert(expanded && *expanded == std::vector<double>(
+            {0.21, 0.42, 0.63, 0.84, 0.21, 0.42, 0.63, 0.84}));
+        // Unknown ACE lane head + differing values: refuse.
+        assert(!expand_per_filament(
+            widths, std::vector<int>{0, 1, 2, 3, -1}, 5));
+        // Uniform values expand without known heads.
+        const auto uniform = expand_per_filament(
+            std::array<double, 4>{{60, 60, 60, 60}},
+            std::vector<int>{-1, -1, -1, -1, -1}, 5);
+        assert(uniform && uniform->size() == 5 &&
+               (*uniform)[4] == 60);
+        // OW/IW spacing: transition loop = mean, stock kept
+        // when not split.
+        assert(ow_iw_loop_spacing(0.21, 0.675, 1, true) ==
+               0.5 * (0.21 + 0.675));
+        assert(ow_iw_loop_spacing(0.21, 0.675, 2, true) == 0.675);
+        assert(ow_iw_loop_spacing(0.42, 0.45, 1, false) == 0.42);
+        assert(ow_iw_loop_spacing(0.42, 0.45, 2, false) == 0.45);
+        // Layer height bounded by smallest used nozzle.
+        assert(layer_height_ok(0.14, sizes, {0, 2}));
+        assert(!layer_height_ok(0.2, sizes, {0, 2}));
+        assert(layer_height_ok(0.2, sizes, {2, 3}));
+    }
+    // Rev47 standard no-ACE correction: Normal 4 filaments,
+    // identity heads, no Sync needed, stale ACE vector ignored.
+    {
+        assert(standard_no_ace({}, 4));
+        assert(standard_no_ace(
+            {"U1|EXTERNAL:0", "U1|EXTERNAL:1",
+             "U1|EXTERNAL:2", "U1|EXTERNAL:3"}, 4));
+        assert(!standard_no_ace({"U1|ACE:0:0"}, 4));
+        assert(!standard_no_ace({}, 8));
+        // Stale/unknown lane heads corrected to identity.
+        assert(effective_lane_heads_standard(
+                   {}, std::vector<int>{-1, -1, -1, -1}, 4) ==
+               std::vector<int>({0, 1, 2, 3}));
+        assert(effective_lane_heads_standard(
+                   {}, std::vector<int>{3, 3, 3, 3}, 4) ==
+               std::vector<int>({0, 1, 2, 3}));
+        // ACE installation: Sync heads kept exactly.
+        assert(effective_lane_heads_standard(
+                   {"U1|ACE:0:0", "U1|ACE:0:1", "U1|ACE:0:2",
+                    "U1|ACE:0:3", "U1|ACE:1:0"},
+                   std::vector<int>{0, 0, 0, 0, 1}, 5) ==
+               std::vector<int>({0, 0, 0, 0, 1}));
+        // No-ACE mixed sizes expand identity, never refuse.
+        const auto diameters = filament_nozzle_diameters(
+            std::array<double, 4>{{0.2, 0.4, 0.6, 0.8}},
+            effective_lane_heads_standard({}, {}, 4), 4);
+        assert(diameters && *diameters == std::vector<double>(
+            {0.2, 0.4, 0.6, 0.8}));
     }
 
     std::printf("test_multiace_nozzles: OK\n");

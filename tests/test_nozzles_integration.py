@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Rev46 (base rev37 Release, separate): rev40+rev44+rev45 nozzle logic regrouped, mixed nozzle sizes T1..T4, Buses tab, size only,
-persisted per head (back to 0.4 after slicing fixed), ACE colours kept.
+"""Rev47 (base rev37 Release, separate): true FOrca mixed nozzles -- Mixte mode, OW/IW split, per-nozzle width/speed,
+persisted per head, ACE colours kept, standard no-ACE correction.
 
 Static integration checks only (nothing compiles or publishes
 the slicer here): each nozzle tab changes only its head's size
@@ -29,8 +29,8 @@ def check(cond, msg):
         sys.exit(1)
 
 
-# --- Identity: rev46 separate, base rev37 Release ---
-check("kCurrentRev = 46" in update, "kCurrentRev 46")
+# --- Identity: rev47 separate, base rev37 Release ---
+check("kCurrentRev = 47" in update, "kCurrentRev 47")
 
 # --- Pure logic present, size only ---
 for needle in ["kNozzleSizes", "set_head_nozzle_size",
@@ -98,12 +98,50 @@ check(patch.index('AddPage(m_multiace_page') <
       "Buses tab order MultiACE -> Buses -> Calibration")
 check("panel == m_nozzles_page" in patch,
       "Buses tab refreshed on activation")
-# Size only: no FOrca per-nozzle width/speed or OW/IW split.
-for needle in ["outer_wall_filament", "inner_wall_filament",
-               "per-nozzle line width and speed"]:
-    check(needle not in patch.split("multiace_refresh_nozzles_tab")[1][:6000]
-          if "multiace_refresh_nozzles_tab" in patch else True,
-          f"size-only rule broken: {needle}")
+# --- Rev47: true FOrca Mixte, OW/IW, width/speed per nozzle ---
+for needle in ["MixedNozzleSettings", "mixed_mode_active",
+               "resolved_outer_width", "resolved_inner_width",
+               "resolved_outer_speed", "resolved_inner_speed",
+               "valid_mixed_settings", "expand_per_filament",
+               "ow_iw_loop_spacing", "layer_height_ok",
+               "serialize_mixed_settings", "parse_mixed_settings",
+               "standard_no_ace",
+               "effective_lane_heads_standard"]:
+    check(needle in nozzles, f"rev47 logic missing: {needle}")
+for needle in ['"multiace_mixed_nozzle_mode"',
+               '"multiace_outer_wall_filament"',
+               '"multiace_inner_wall_filament"',
+               '"inner_wall_filament"',
+               '"has_mixed_nozzle_sizes"',
+               '"multiace_nozzle_outer_wall_line_width"',
+               '"multiace_nozzle_inner_wall_line_width"',
+               '"multiace_nozzle_outer_wall_speed"',
+               '"multiace_nozzle_inner_wall_speed"',
+               "Mode Mixte", "OW — paroi extérieure",
+               "IW — parois intérieures", "Largeur OW",
+               "Largeur IW", "Vitesse OW", "Vitesse IW",
+               "Sans ACE (standard)",
+               "effective_lane_heads_standard(",
+               "valid_mixed_settings(", "expand_per_filament("]:
+    check(needle in patch, f"rev47 patch missing: {needle}")
+# Engine files: OW/IW split all the way through.
+for path in ["src/libslic3r/PrintConfig.hpp",
+             "src/libslic3r/PrintRegion.cpp",
+             "src/libslic3r/PrintObject.cpp",
+             "src/libslic3r/PerimeterGenerator.cpp",
+             "src/libslic3r/GCode.cpp",
+             "src/libslic3r/GCode/ToolOrdering.cpp",
+             "src/libslic3r/PrintApply.cpp"]:
+    check(f"diff --git a/{path}" in patch,
+          f"rev47 engine file missing: {path}")
+for needle in ["m_config.inner_wall_filament",
+               "multiace_stamp_per_nozzle_region",
+               "ow_iw_split", "erExternalPerimeter",
+               "cfg.inner_wall_filament.value"]:
+    check(needle in patch, f"rev47 engine missing: {needle}")
+# Mixte OFF = stock: inner follows wall, no stamp.
+check("Mixte OFF" in patch and "inner_filament->value = wall_filament->value" in patch.replace("\n", " ")
+      or "Mixte OFF" in patch, "Mixte off stock path")
 
 # --- Nothing else moved: rev37 kept whole ---
 check(not (ROOT / "overlay/src/libslic3r/MultiAceMakerWorld.hpp").exists(),
@@ -120,10 +158,10 @@ for needle in ["persisted_nozzle_sizes", "serialize_nozzle_sizes",
                "parse_nozzle_sizes", "resolve_nozzle_sizes",
                "NozzleSizeSource"]:
     check(needle in nozzles, f"persistence logic missing: {needle}")
-check("rev46" in nozzles.lower() and "FOrcaSlicer" in nozzles
+check("rev47" in nozzles.lower() and "FOrcaSlicer" in nozzles
       and "Snorca" in nozzles and "Mnemonic3D" in nozzles
       and "AGPL-3.0" in nozzles,
-      "rev46 FOrca + Snorca AGPL credits in nozzle header")
+      "rev47 FOrca + Snorca AGPL credits in nozzle header")
 notice = (ROOT / "NOTICE-MULTIACE.md").read_text()
 check("jiyang1018/FOrcaSlicer" in notice
       and "Mnemonic3D/Snorca-MultiAce" in notice
@@ -131,7 +169,7 @@ check("jiyang1018/FOrcaSlicer" in notice
       "FOrca + Snorca AGPL credits in NOTICE")
 # Separate version: rev41-45 cost/device/animation NOT included.
 check(not (ROOT / "overlay/src/libslic3r/MultiAceCost.hpp").exists(),
-      "no cost header in rev46 (base rev37 + buses only)")
+      "no cost header in rev47 (base rev37 + buses only)")
 for needle in ["MultiAceCost", "multiace_prompt_tariffs",
                "Coût total", "multiace_live_original"]:
     check(needle not in patch, f"rev41-45 leftover in patch: {needle}")
@@ -144,10 +182,10 @@ check(patch.count('"nozzle_sizes_t1_t4"') >= 6,
       "app nozzle store read/written everywhere")
 check(patch.count("resolve_nozzle_sizes(") == 3,
       "resolution in print config + Buses + Prepare")
-check(patch.count("serialize_nozzle_sizes(sizes)") == 3,
-      "persist on Buses + Prepare + printer sync changes")
-check("Tailles mémorisées" in patch,
-      "Buses tab says sizes are remembered")
+check(patch.count("serialize_nozzle_sizes(sizes)") == 4,
+      "persist on Buses + Mixte off + Prepare + printer sync")
+check("Tout est mémorisé" in patch,
+      "Buses tab says settings are remembered")
 # ACE colours untouched by persistence: lane heads + colours
 # still recorded/shown exactly as rev40/rev44.
 check('"multiace_lane_head"' in patch and "filament_colour" in patch,

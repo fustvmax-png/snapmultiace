@@ -2434,3 +2434,85 @@ avant toute publication. `kCurrentRev = 46`.
   de compilation : Buses T1 0,4 / T3 0,6, découpage 2 couleurs
   ACE, tailles gardées après découpage/redémarrage, pièce ACE
   surveillée, retour 4×0,4. Pas « réglé » avant ce test.
+
+## Rev47 — vrai FOrca buses mixtes, OW/IW, largeur/vitesse par buse (2027-01-01)
+
+Base **Release rev37 complète** (v1.2.0-rev37 Latest, inchangée,
+rien republié) + rev46 (taille par tête, onglet Buses, tailles
+mémorisées) + **un seul changement de fonction : les buses
+mixtes exactement comme FOrcaSlicer**, plus la **correction du
+mode standard sans ACE**. **Rien compilé (slicer), rien
+publié** : zip de test seulement, Fabrice teste avant toute
+publication. `kCurrentRev = 47`.
+
+- **Crédits AGPL** : FOrcaSlicer (jiyang1018/FOrcaSlicer,
+  https://github.com/jiyang1018/FOrcaSlicer, AGPL-3.0) et
+  Snorca MultiAce (Mnemonic3D/Snorca-MultiAce,
+  https://github.com/Mnemonic3D/Snorca-MultiAce, AGPL-3.0,
+  construit sur FOrcaSlicer). Mécanisme adapté, crédits dans
+  NOTICE-MULTIACE.md, `MultiAceNozzles.hpp` et chaque fichier
+  moteur touché ; code AGPL-3.0, source dans le zip. Aucun
+  patch SSH Companion, aucun réglage imprimante/multiACE/
+  firmware touché.
+- **Mode Mixte** (interrupteur onglet Buses, comme le
+  désync FOrca) : coupé = origine, une taille synchronisée
+  sur les 4 têtes, OW et IW sur le même filament, aucun
+  réglage process touché. Allumé = chaque tête garde sa
+  taille, sa largeur et sa vitesse, même à diamètre égal.
+  Un projet rev46 déjà en tailles mixtes passe en Mixte tout
+  seul. Couper Mixte resynchronise sur T1.
+- **OW / IW séparés** : OW (paroi extérieure visible) et IW
+  (parois intérieures) choisies par filament dans Buses
+  (numéro, tête, taille, couleur affichés), comme FOrca
+  `wall_filament` = OW + `inner_wall_filament` = IW. Le
+  moteur suit jusqu'au bout : région (extrudeur par rôle),
+  espacement OW→IW à la moyenne des deux largeurs, ordre des
+  outils (IW collecté seulement si boucles intérieures sur la
+  couche), G-code (collections de périmètres séparées par
+  rôle), peinture multicolore (OW+IW = filament peint, la
+  couleur peinte est gardée).
+- **Largeur et vitesse par buse** : par tête T1-T4, largeur
+  OW, largeur IW, vitesse OW, vitesse IW dans Buses. Auto :
+  largeur OW 105 % et IW 112,5 % du diamètre de la tête
+  (0,42/0,45 sur 0,4 comme l'origine), vitesse = profil
+  process ; toute valeur modifiée est mémorisée (projet 3MF +
+  application, redémarrage compris). Tableaux résolus par
+  buse, étendus par filament via la tête de voie ACE, posés
+  dans les réglages de région que le moteur lit ; remplissage,
+  solide, surface supérieure et gap suivent aussi la buse qui
+  les imprime (scalaire process ramené à son diamètre).
+  Valeur absurde (ex. ligne 1,0 sur buse 0,2) ou tête de voie
+  ACE inconnue avec valeurs différentes : rien n'est posé,
+  config d'origine gardée, jamais deviné.
+- **Correction sans ACE standard** : installation Normal =
+  4 filaments de têtes, aucune voie ACE. Têtes = identité
+  T1-T4 par construction : aucun MultiACE Sync nécessaire
+  pour découper, un vieux vecteur de voies ACE ne fuit pas
+  dans le projet, Mixte coupé = config d'origine intacte,
+  Mixte allumé = OW/IW directement sur les têtes.
+- **Couleurs ACE gardées** : synchro, palette, attribution,
+  impression directe rev37 inchangées ; chaque bobine ACE est
+  découpée à la taille/largeur/vitesse de sa tête.
+- **Limites dites** : une seule hauteur de couche (≤ 0,75 ×
+  plus petite buse utilisée, garde FOrca), tour de purge et
+  supports pas encore par buse, réglage OW/IW dans l'onglet
+  Buses seulement (pas dans l'onglet process), envoi direct
+  depuis le slicer (écran imprimante et buses mixtes : comme
+  FOrca, non garanti par le firmware). Contexte des nouveaux
+  hunks moteur pris sur les lignes d'origine autour de la
+  fonction FOrca (base FOrca 2.3.2, nous 2.4.3) : le
+  `git apply --check` du workflow de compilation les vérifiera
+  bruyamment avant tout build, rien n'est publié avant.
+- **Tests hors ligne** : `test_multiace_nozzles.cpp` étendu
+  (Mixte, OW/IW, auto largeur/vitesse, refus, expansion ACE,
+  espacement OW/IW, hauteur de couche, sans ACE identité ;
+  logique buses compilée seule verte, le test complet exige
+  `nlohmann/json.hpp` absent ici comme avant),
+  `test_nozzles_integration.py` (fichiers moteur, crédits,
+  Mixte coupé = origine), suite Python complète verte, C++
+  compilables ici verts (8 sans nlohmann, comme avant).
+  À prouver en vrai après feu vert de compilation : Mixte
+  coupé sans ACE = comme avant ; Mixte T1 0,2 OW / T3 0,6 IW
+  découpé, aperçu OW fine IW large, vitesses différentes
+  dans le G-code ; pièce ACE surveillée ; retour Mixte coupé
+  4×0,4. Pas « réglé » avant ce test.

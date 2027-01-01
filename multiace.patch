@@ -195,21 +195,31 @@ index 3d10c56..40f9b3f 100644
  #include "FilamentColorLibrary.hpp"
  #include "PrintConfig.hpp"
  #include "libslic3r.h"
-@@ -231,6 +232,9 @@ static std::vector<std::string> s_project_options {
+@@ -231,6 +232,18 @@ static std::vector<std::string> s_project_options {
      "dithering_local_z_infill",
      "dithering_local_z_direct_multicolor",
      "dithering_step_painted_zones_only",
 +    // SnapMultiACE rev45: persisted nozzle size per head
 +    // T1..T4, restored from the saved project (3MF).
 +    "multiace_nozzle_diameter",
++    // SnapMultiACE rev47: FOrca Mixte mode + OW/IW choice +
++    // per-head width/speed (0 = auto), saved in the 3MF.
++    "multiace_mixed_nozzle_mode",
++    "multiace_outer_wall_filament",
++    "multiace_inner_wall_filament",
++    "multiace_nozzle_outer_width",
++    "multiace_nozzle_inner_width",
++    "multiace_nozzle_outer_speed",
++    "multiace_nozzle_inner_speed",
  };
  
  // SM_FEATURE: add Snapmaker machine as default
-@@ -2779,6 +2783,62 @@ DynamicPrintConfig PresetBundle::full_fff_config() const
+@@ -2779,6 +2783,240 @@ DynamicPrintConfig PresetBundle::full_fff_config() const
      add_if_some_non_empty(std::move(different_settings),            "different_settings_to_system");
      add_if_some_non_empty(std::move(print_compatible_printers),     "print_compatible_printers");
  
-+    // SnapMultiACE rev40: mixed nozzle sizes T1..T4, size only.
++    // SnapMultiACE rev47: FOrca Mixte mode, OW/IW split,
++    // per-nozzle width/speed (rev40 sizes T1..T4 below).
 +    // The printer preset keeps the four head sizes; the engine
 +    // indexes nozzle_diameter by filament and falls back to the
 +    // first value past the end, so with ACE lanes (more filaments
@@ -245,22 +255,199 @@ index 3d10c56..40f9b3f 100644
 +                !multiace::mixed_nozzle_sizes(head_sizes))
 +                diameters->values.assign(head_sizes.begin(),
 +                                         head_sizes.end());
++            // Rev47: FOrca Mixte mode + OW/IW + per-nozzle
++            // width/speed, and the standard no-ACE
++            // correction. Lane heads: Normal (no ACE, four
++            // head filaments) is identity T1..T4 by
++            // construction -- never unknown, no Sync needed,
++            // no stale ACE vector. ACE keeps Sync heads.
++            std::vector<std::string> lane_ids;
++            std::vector<int> lane_heads;
++            if (const auto* ids = this->project_config
++                    .option<ConfigOptionStrings>("multiace_lane_id"))
++                lane_ids = ids->values;
++            if (const auto* heads = this->project_config
++                    .option<ConfigOptionInts>("multiace_lane_head"))
++                lane_heads = heads->values;
++            const std::vector<int> eff_heads =
++                multiace::effective_lane_heads_standard(
++                    lane_ids, lane_heads, num_filaments);
 +            if (multiace::mixed_nozzle_sizes(head_sizes)) {
-+                std::vector<std::string> lane_ids;
-+                std::vector<int> lane_heads;
-+                if (const auto* ids = this->project_config
-+                        .option<ConfigOptionStrings>("multiace_lane_id"))
-+                    lane_ids = ids->values;
-+                if (const auto* heads = this->project_config
-+                        .option<ConfigOptionInts>("multiace_lane_head"))
-+                    lane_heads = heads->values;
-+                const auto expanded = multiace::filament_nozzle_diameters(
-+                    head_sizes,
-+                    multiace::effective_lane_heads(lane_ids, lane_heads,
-+                                                   num_filaments),
-+                    num_filaments);
++                const auto expanded =
++                    multiace::filament_nozzle_diameters(
++                        head_sizes, eff_heads, num_filaments);
 +                if (expanded)
 +                    diameters->values = *expanded;
++            }
++            multiace::MixedNozzleSettings mixed;
++            if (const auto* opt = this->project_config
++                    .option<ConfigOptionBool>(
++                        "multiace_mixed_nozzle_mode"))
++                mixed.mixed_mode = opt->value;
++            // Migration: a rev46 project with mixed sizes but
++            // no Mixte toggle yet is already in Mixte mode.
++            if (multiace::mixed_nozzle_sizes(head_sizes))
++                mixed.mixed_mode = true;
++            if (const auto* opt = this->project_config
++                    .option<ConfigOptionInt>(
++                        "multiace_outer_wall_filament"))
++                mixed.outer_wall_filament = opt->value;
++            if (const auto* opt = this->project_config
++                    .option<ConfigOptionInt>(
++                        "multiace_inner_wall_filament"))
++                mixed.inner_wall_filament = opt->value;
++            auto read_heads = [this](const char* key,
++                                     std::array<double, 4>& dst) {
++                if (const auto* opt = this->project_config
++                        .option<ConfigOptionFloats>(key))
++                    for (size_t i = 0; i < dst.size() &&
++                         i < opt->values.size(); ++i)
++                        dst[i] = opt->values[i];
++            };
++            read_heads("multiace_nozzle_outer_width",
++                       mixed.outer_width);
++            read_heads("multiace_nozzle_inner_width",
++                       mixed.inner_width);
++            read_heads("multiace_nozzle_outer_speed",
++                       mixed.outer_speed);
++            read_heads("multiace_nozzle_inner_speed",
++                       mixed.inner_speed);
++            auto* inner_filament = out.option<ConfigOptionInt>(
++                "inner_wall_filament", true);
++            auto* wall_filament = out.option<ConfigOptionInt>(
++                "wall_filament", true);
++            auto* has_mixed = out.option<ConfigOptionBool>(
++                "has_mixed_nozzle_sizes", true);
++            if (!multiace::mixed_mode_active(mixed) ||
++                !multiace::valid_mixed_settings(
++                    mixed, head_sizes, num_filaments)) {
++                // Mixte OFF (or invalid choice): stock.
++                // OW and IW on the same filament, no array
++                // stamped, process scalars untouched. This
++                // is also the standard no-ACE path.
++                if (inner_filament && wall_filament)
++                    inner_filament->value = wall_filament->value;
++                if (has_mixed)
++                    has_mixed->value = false;
++            } else {
++                // Mixte ON, FOrca semantics: OW filament on
++                // the outer wall, IW filament on the inner
++                // walls, resolved width/speed per head
++                // expanded per filament through its lane
++                // head. Painted regions re-assign both to
++                // the painted filament (PrintApply), so
++                // multicolour painting keeps its colour.
++                // Unknown ACE lane head + differing values
++                // refuses the whole stamp (stock kept).
++                const double process_ow_speed =
++                    out.has("outer_wall_speed")
++                        ? out.opt_float("outer_wall_speed") : 0;
++                const double process_iw_speed =
++                    out.has("inner_wall_speed")
++                        ? out.opt_float("inner_wall_speed") : 0;
++                std::array<double, 4> ow_width, iw_width;
++                std::array<double, 4> ow_speed, iw_speed;
++                for (size_t head = 0; head < head_sizes.size();
++                     ++head) {
++                    ow_width[head] =
++                        multiace::resolved_outer_width(
++                            mixed, int(head), head_sizes[head]);
++                    iw_width[head] =
++                        multiace::resolved_inner_width(
++                            mixed, int(head), head_sizes[head]);
++                    ow_speed[head] =
++                        multiace::resolved_outer_speed(
++                            mixed, int(head), process_ow_speed);
++                    iw_speed[head] =
++                        multiace::resolved_inner_speed(
++                            mixed, int(head), process_iw_speed);
++                }
++                // Infill/solid/top/gap follow the nozzle
++                // that prints them too (FOrca): process
++                // scalar ratioed to that head's diameter,
++                // percent scalars already ratioed by the
++                // engine, absolute scalars authored on the
++                // OW head size as reference.
++                auto scaled_width = [&out, &head_sizes](
++                                        const char* key) {
++                    std::array<double, 4> values{{0, 0, 0, 0}};
++                    const auto* scalar =
++                        out.option<ConfigOptionFloatOrPercent>(
++                            key);
++                    if (!scalar || scalar->value <= 0)
++                        return values;
++                    for (size_t head = 0;
++                         head < head_sizes.size(); ++head)
++                        values[head] = scalar->percent
++                            ? scalar->get_abs_value(
++                                  head_sizes[head])
++                            : scalar->value * head_sizes[head] /
++                                  head_sizes[0];
++                    return values;
++                };
++                auto plain_speed = [&out](const char* key) {
++                    std::array<double, 4> values{{0, 0, 0, 0}};
++                    if (out.has(key))
++                        values.fill(out.opt_float(key));
++                    return values;
++                };
++                const std::vector<std::pair<
++                    const char*, std::array<double, 4>>> arrays{
++                    {"multiace_nozzle_outer_wall_line_width",
++                     ow_width},
++                    {"multiace_nozzle_inner_wall_line_width",
++                     iw_width},
++                    {"multiace_nozzle_outer_wall_speed",
++                     ow_speed},
++                    {"multiace_nozzle_inner_wall_speed",
++                     iw_speed},
++                    {"multiace_nozzle_sparse_infill_line_width",
++                     scaled_width("sparse_infill_line_width")},
++                    {"multiace_nozzle_internal_solid_infill_line_width",
++                     scaled_width(
++                         "internal_solid_infill_line_width")},
++                    {"multiace_nozzle_top_surface_line_width",
++                     scaled_width("top_surface_line_width")},
++                    {"multiace_nozzle_sparse_infill_speed",
++                     plain_speed("sparse_infill_speed")},
++                    {"multiace_nozzle_internal_solid_infill_speed",
++                     plain_speed(
++                         "internal_solid_infill_speed")},
++                    {"multiace_nozzle_top_surface_speed",
++                     plain_speed("top_surface_speed")},
++                    {"multiace_nozzle_gap_infill_speed",
++                     plain_speed("gap_infill_speed")},
++                };
++                bool stamp_ok = true;
++                std::vector<std::vector<double>> expanded;
++                for (const auto& entry : arrays) {
++                    auto values = multiace::expand_per_filament(
++                        entry.second, eff_heads, num_filaments);
++                    if (!values)
++                        stamp_ok = false;
++                    else
++                        expanded.push_back(*values);
++                }
++                if (stamp_ok) {
++                    if (wall_filament)
++                        wall_filament->value =
++                            mixed.outer_wall_filament;
++                    if (inner_filament)
++                        inner_filament->value =
++                            mixed.inner_wall_filament;
++                    if (has_mixed)
++                        has_mixed->value = true;
++                    for (size_t i = 0; i < arrays.size(); ++i)
++                        out.option<ConfigOptionFloats>(
++                               arrays[i].first, true)
++                            ->values = expanded[i];
++                } else {
++                    if (inner_filament && wall_filament)
++                        inner_filament->value =
++                            wall_filament->value;
++                    if (has_mixed)
++                        has_mixed->value = false;
++                }
 +            }
 +        }
 +    }
@@ -272,7 +459,7 @@ diff --git a/src/libslic3r/PrintConfig.cpp b/src/libslic3r/PrintConfig.cpp
 index 32f6da7..2b22886 100644
 --- a/src/libslic3r/PrintConfig.cpp
 +++ b/src/libslic3r/PrintConfig.cpp
-@@ -2171,6 +2171,38 @@ void PrintConfigDef::init_fff_params()
+@@ -2171,6 +2171,108 @@ void PrintConfigDef::init_fff_params()
      def->max = 1;
      def->set_default_value(new ConfigOptionInts{ 0 });
  
@@ -307,6 +494,76 @@ index 32f6da7..2b22886 100644
 +    def->mode = comDevelop;
 +    def->cli = ConfigOptionDef::nocli;
 +    def->set_default_value(new ConfigOptionFloats{ 0, 0, 0, 0 });
++
++    // SnapMultiACE rev47: true FOrca mixed nozzles
++    // (jiyang1018/FOrcaSlicer, AGPL-3.0; mechanism adapted,
++    // credits in NOTICE-MULTIACE.md). Mixte mode toggle,
++    // OW/IW filament choice, per-head width/speed (project
++    // store, 0 = auto). The engine keys below mirror FOrca:
++    // wall_filament = outer wall, inner_wall_filament =
++    // inner walls, multiace_nozzle_<scalar> = resolved
++    // per-filament width/speed arrays stamped into the
++    // region scalars (PrintObject) and re-read by role
++    // (PrintRegion::flow). Mixte OFF: inner = wall and the
++    // arrays stay zero, stock config untouched.
++    def = this->add("multiace_mixed_nozzle_mode", coBool);
++    def->label = L("MultiACE mixed nozzle mode");
++    def->mode = comDevelop;
++    def->cli = ConfigOptionDef::nocli;
++    def->set_default_value(new ConfigOptionBool(false));
++    def = this->add("multiace_outer_wall_filament", coInt);
++    def->label = L("MultiACE outer wall filament");
++    def->mode = comDevelop;
++    def->cli = ConfigOptionDef::nocli;
++    def->set_default_value(new ConfigOptionInt(1));
++    def = this->add("multiace_inner_wall_filament", coInt);
++    def->label = L("MultiACE inner wall filament");
++    def->mode = comDevelop;
++    def->cli = ConfigOptionDef::nocli;
++    def->set_default_value(new ConfigOptionInt(1));
++    for (const char* key : {"multiace_nozzle_outer_width",
++                            "multiace_nozzle_inner_width",
++                            "multiace_nozzle_outer_speed",
++                            "multiace_nozzle_inner_speed"}) {
++        def = this->add(key, coFloats);
++        def->label = L("MultiACE per-head width/speed");
++        def->mode = comDevelop;
++        def->cli = ConfigOptionDef::nocli;
++        def->set_default_value(
++            new ConfigOptionFloats{ 0, 0, 0, 0 });
++    }
++    def = this->add("inner_wall_filament", coInt);
++    def->gui_type = ConfigOptionDef::GUIType::i_enum_open;
++    def->label = L("Inner walls");
++    def->category = L("Extruders");
++    def->tooltip = L("Filament to print inner walls. When set, inner walls use a separate extruder from outer walls.");
++    def->min = 1;
++    def->mode = comAdvanced;
++    def->set_default_value(new ConfigOptionInt(1));
++    def = this->add("has_mixed_nozzle_sizes", coBool);
++    def->label = L("Has mixed nozzle sizes");
++    def->tooltip = L("Automatically set when Mixte mode splits OW/IW or head sizes differ. Not user-editable.");
++    def->mode = comAdvanced;
++    def->set_default_value(new ConfigOptionBool(false));
++    for (const char* key :
++         {"multiace_nozzle_outer_wall_line_width",
++          "multiace_nozzle_inner_wall_line_width",
++          "multiace_nozzle_top_surface_line_width",
++          "multiace_nozzle_sparse_infill_line_width",
++          "multiace_nozzle_internal_solid_infill_line_width",
++          "multiace_nozzle_outer_wall_speed",
++          "multiace_nozzle_inner_wall_speed",
++          "multiace_nozzle_sparse_infill_speed",
++          "multiace_nozzle_internal_solid_infill_speed",
++          "multiace_nozzle_top_surface_speed",
++          "multiace_nozzle_gap_infill_speed"}) {
++        def = this->add(key, coFloats);
++        def->label = L("MultiACE per-nozzle resolved value");
++        def->mode = comAdvanced;
++        def->cli = ConfigOptionDef::nocli;
++        def->set_default_value(
++            new ConfigOptionFloats{ 0, 0, 0, 0 });
++    }
 +
      def           = this->add("thumb0", coStrings);
      def->label    = L("small thumb");
@@ -2016,7 +2273,7 @@ index d8d4bd4..c9c2f83 100644
  
      if (wxGetApp().is_enable_multi_machine()) {
          m_multi_machine = new MultiMachinePage(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
-@@ -1311,6 +2902,172 @@ void MainFrame::init_tabpanel() {
+@@ -1311,6 +2902,173 @@ void MainFrame::init_tabpanel() {
      m_project->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_project, _L("Project"), std::string("tab_auxiliary_active"), std::string("tab_auxiliary_active"), false);
  
@@ -2140,11 +2397,11 @@ index d8d4bd4..c9c2f83 100644
 +        m_tabpanel->AddPage(m_multiace_page, "MultiACE", std::string("tab_auxiliary_active"), std::string("tab_auxiliary_active"), false);
 +    }
 +
-+    // SnapMultiACE rev44: "Buses" tab, like FOrcaSlicer
-+    // (jiyang1018/FOrcaSlicer, AGPL-3.0: one tab per nozzle on
-+    // the U1; idea adapted, no FOrca code copied). Size per
-+    // head T1..T4 only (rev40 rule: no per-nozzle line width /
-+    // speed, no outer/inner wall split), with the colours /
++    // SnapMultiACE rev47: "Buses" tab, true FOrca mixed
++    // nozzles (jiyang1018/FOrcaSlicer, AGPL-3.0: Mixte mode,
++    // OW/IW split, per-nozzle width/speed; mechanism
++    // adapted, credits in NOTICE-MULTIACE.md). Size per
++    // head T1..T4, with the colours /
 +    // filaments affected to each head visible on its card.
 +    // Same nozzle_diameter data as the Prepare T1..T4 tabs:
 +    // changing a size here updates them, and this page is
@@ -2157,7 +2414,7 @@ index d8d4bd4..c9c2f83 100644
 +        auto* nozzles_sizer = new wxBoxSizer(wxVERTICAL);
 +        auto* nozzles_title = new wxStaticText(
 +            m_nozzles_page, wxID_ANY,
-+            wxString::FromUTF8("Buses — taille par tête"));
++            wxString::FromUTF8("Buses — mode Mixte, OW / IW"));
 +        nozzles_title->SetForegroundColour(wxColour(255, 255, 255));
 +        wxFont nozzles_font = nozzles_title->GetFont();
 +        nozzles_font.SetWeight(wxFONTWEIGHT_BOLD);
@@ -2166,10 +2423,11 @@ index d8d4bd4..c9c2f83 100644
 +        auto* nozzles_sub = new wxStaticText(
 +            m_nozzles_page, wxID_ANY,
 +            wxString::FromUTF8(
-+                "Choisis la taille de chaque tête T1 à T4 avant de "
-+                "découper. Les couleurs affectées à chaque tête "
-+                "sont affichées sous sa taille. Tailles mémorisées : "
-+                "elles restent après le découpage et au redémarrage."));
++                "Mode Mixte comme FOrcaSlicer : chaque tête T1 à T4 "
++                "garde sa taille, sa largeur et sa vitesse. OW = "
++                "paroi extérieure (visible, petite buse), IW = "
++                "parois intérieures (grosse buse, plus vite). "
++                "Tout est mémorisé après découpage et redémarrage."));
 +        nozzles_sub->SetForegroundColour(wxColour(180, 190, 200));
 +        m_nozzles_body = new wxPanel(m_nozzles_page, wxID_ANY);
 +        m_nozzles_body->SetBackgroundColour(wxColour(24, 26, 29));
@@ -2189,7 +2447,7 @@ index d8d4bd4..c9c2f83 100644
      m_calibration = new CalibrationPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
      m_calibration->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_calibration, _L("Calibration"), std::string("tab_calibration_active"), std::string("tab_calibration_active"), false);
-@@ -1329,15 +3086,470 @@ void MainFrame::init_tabpanel() {
+@@ -1329,15 +3086,803 @@ void MainFrame::init_tabpanel() {
      }
  }
  
@@ -2197,9 +2455,10 @@ index d8d4bd4..c9c2f83 100644
 +// Address resolution mirrors MultiACE Sync / direct print exactly:
 +// stored multiace/printer_host first, else the printer preset
 +// print_host, LAN/Tailscale guard, prompt when missing or refused.
-+// SnapMultiACE rev44: rebuild the Buses tab from the current
-+// project: one card per head T1..T4 with its size choice
-+// (0.2/0.4/0.6/0.8, size only) and the colours/filaments
++// SnapMultiACE rev47: rebuild the Buses tab from the current
++// project: Mixte toggle, OW/IW filament choice, one card
++// per head T1..T4 with size (0.2/0.4/0.6/0.8), OW/IW width
++// and speed, and the colours/filaments
 +// affected to that head (true-colour swatch + filament number).
 +// Filaments past T4 whose lane head is not recorded (project
 +// synced before rev40) are shown as unknown with the plain
@@ -2295,6 +2554,226 @@ index d8d4bd4..c9c2f83 100644
 +                                       filament_count),
 +        filament_count, colors);
 +
++    // Rev47: Mixte settings (project store, app store as
++    // restart fallback like the sizes). Mixed sizes from a
++    // rev46 project already mean Mixte on.
++    multiace::MixedNozzleSettings mixed;
++    {
++        auto& project = bundle->project_config;
++        if (const auto* opt = project.option<ConfigOptionBool>(
++                "multiace_mixed_nozzle_mode"))
++            mixed.mixed_mode = opt->value;
++        if (const auto* opt = project.option<ConfigOptionInt>(
++                "multiace_outer_wall_filament"))
++            mixed.outer_wall_filament = opt->value;
++        if (const auto* opt = project.option<ConfigOptionInt>(
++                "multiace_inner_wall_filament"))
++            mixed.inner_wall_filament = opt->value;
++        auto read_heads = [&project](const char* key,
++                                     std::array<double, 4>& dst) {
++            if (const auto* opt =
++                    project.option<ConfigOptionFloats>(key))
++                for (size_t i = 0; i < dst.size() &&
++                     i < opt->values.size(); ++i)
++                    dst[i] = opt->values[i];
++        };
++        read_heads("multiace_nozzle_outer_width",
++                   mixed.outer_width);
++        read_heads("multiace_nozzle_inner_width",
++                   mixed.inner_width);
++        read_heads("multiace_nozzle_outer_speed",
++                   mixed.outer_speed);
++        read_heads("multiace_nozzle_inner_speed",
++                   mixed.inner_speed);
++        const bool project_default =
++            !mixed.mixed_mode &&
++            mixed.outer_wall_filament == 1 &&
++            mixed.inner_wall_filament == 1;
++        if (project_default) {
++            if (const auto stored =
++                    multiace::parse_mixed_settings(
++                        wxGetApp().app_config->get(
++                            "multiace", "mixed_nozzle_settings")))
++                mixed = *stored;
++        }
++        if (view.mixed)
++            mixed.mixed_mode = true;
++        if (mixed.outer_wall_filament < 1 ||
++            mixed.outer_wall_filament > int(filament_count))
++            mixed.outer_wall_filament = 1;
++        if (mixed.inner_wall_filament < 1 ||
++            mixed.inner_wall_filament > int(filament_count))
++            mixed.inner_wall_filament =
++                mixed.outer_wall_filament;
++    }
++    const bool no_ace_standard =
++        multiace::standard_no_ace(lane_ids, filament_count);
++    const std::vector<int> eff_heads =
++        multiace::effective_lane_heads_standard(
++            lane_ids, lane_heads, filament_count);
++    // Persist + reslice trigger, shared by every control.
++    auto persist_mixed =
++        [this](const multiace::MixedNozzleSettings& value) {
++            PresetBundle* bundle = wxGetApp().preset_bundle;
++            if (!bundle)
++                return;
++            auto& project = bundle->project_config;
++            project.option<ConfigOptionBool>(
++                       "multiace_mixed_nozzle_mode", true)
++                ->value = value.mixed_mode;
++            project.option<ConfigOptionInt>(
++                       "multiace_outer_wall_filament", true)
++                ->value = value.outer_wall_filament;
++            project.option<ConfigOptionInt>(
++                       "multiace_inner_wall_filament", true)
++                ->value = value.inner_wall_filament;
++            auto write_heads =
++                [&project](const char* key,
++                           const std::array<double, 4>& src) {
++                    project.option<ConfigOptionFloats>(key, true)
++                        ->values.assign(src.begin(), src.end());
++                };
++            write_heads("multiace_nozzle_outer_width",
++                        value.outer_width);
++            write_heads("multiace_nozzle_inner_width",
++                        value.inner_width);
++            write_heads("multiace_nozzle_outer_speed",
++                        value.outer_speed);
++            write_heads("multiace_nozzle_inner_speed",
++                        value.inner_speed);
++            wxGetApp().app_config->set(
++                "multiace", "mixed_nozzle_settings",
++                multiace::serialize_mixed_settings(value));
++            bundle->export_selections(*wxGetApp().app_config);
++            if (wxGetApp().plater()) {
++                wxGetApp().plater()
++                    ->update_project_dirty_from_presets();
++                wxGetApp().plater()->on_config_change(
++                    bundle->full_config());
++                wxGetApp().plater()->sidebar()
++                    .update_nozzle_settings(true);
++            }
++            wxTheApp->CallAfter([this]() {
++                multiace_refresh_nozzles_tab();
++            });
++        };
++    {
++        auto* mixte = new wxCheckBox(
++            m_nozzles_body, wxID_ANY,
++            wxString::FromUTF8(
++                "Mode Mixte — buses différentes, OW / IW "
++                "séparés, largeur et vitesse par buse"));
++        mixte->SetForegroundColour(wxColour(255, 255, 255));
++        mixte->SetValue(mixed.mixed_mode);
++        mixte->Bind(wxEVT_CHECKBOX,
++                    [this, mixed, persist_mixed, head_sizes](
++                        wxCommandEvent& event) {
++            multiace::MixedNozzleSettings value = mixed;
++            value.mixed_mode = event.IsChecked();
++            if (!value.mixed_mode) {
++                // FOrca rule: Mixte off syncs every head to
++                // T1 and OW/IW back on the same filament.
++                value.inner_wall_filament =
++                    value.outer_wall_filament;
++                PresetBundle* bundle =
++                    wxGetApp().preset_bundle;
++                if (bundle) {
++                    std::array<double, 4> sizes;
++                    sizes.fill(head_sizes[0]);
++                    bundle->printers.get_edited_preset()
++                        .config.option<ConfigOptionFloats>(
++                            "nozzle_diameter", true)
++                        ->values.assign(sizes.begin(),
++                                        sizes.end());
++                    bundle->project_config
++                        .option<ConfigOptionFloats>(
++                            "multiace_nozzle_diameter", true)
++                        ->values.assign(sizes.begin(),
++                                        sizes.end());
++                    wxGetApp().app_config->set(
++                        "multiace", "nozzle_sizes_t1_t4",
++                        multiace::serialize_nozzle_sizes(sizes));
++                }
++            }
++            persist_mixed(value);
++        });
++        body->Add(mixte, 0,
++                  wxLEFT | wxRIGHT | wxTOP, FromDIP(14));
++        if (no_ace_standard)
++            note(wxString::FromUTF8(
++                     "Sans ACE (standard) : T1 à T4 directs, "
++                     "aucun Sync nécessaire. Mixte coupé = "
++                     "comportement d'origine, rien n'est "
++                     "changé."),
++                 wxColour(140, 220, 160));
++        // OW / IW filament choice, FOrca Filament for
++        // Features semantics: OW prints the visible outer
++        // wall, IW the inner walls behind it.
++        auto filament_label = [&](size_t index) {
++            wxString label = wxString::Format(
++                wxString::FromUTF8("Filament %d"),
++                int(index) + 1);
++            const int head = index < eff_heads.size()
++                ? eff_heads[index] : -1;
++            if (head >= 0 && head < 4)
++                label += wxString::Format(
++                    wxString::FromUTF8(" — T%d %s mm"),
++                    head + 1,
++                    wxString(multiace::format_nozzle_size(
++                        head_sizes[size_t(head)])));
++            if (index < colors.size() &&
++                !multiace::normalize_filament_color(
++                     colors[index]).empty())
++                label += " " + wxString(
++                    multiace::normalize_filament_color(
++                        colors[index]));
++            return label;
++        };
++        auto* ow_iw_row = new wxBoxSizer(wxHORIZONTAL);
++        for (int which = 0; which < 2; ++which) {
++            auto* column = new wxBoxSizer(wxVERTICAL);
++            auto* label = new wxStaticText(
++                m_nozzles_body, wxID_ANY,
++                wxString::FromUTF8(
++                    which == 0
++                        ? "OW — paroi extérieure (visible)"
++                        : "IW — parois intérieures"));
++            label->SetForegroundColour(
++                wxColour(180, 190, 200));
++            auto* choice = new wxChoice(m_nozzles_body,
++                                        wxID_ANY);
++            for (size_t i = 0; i < filament_count; ++i)
++                choice->Append(filament_label(i));
++            const int selected = which == 0
++                ? mixed.outer_wall_filament
++                : mixed.inner_wall_filament;
++            if (selected >= 1 &&
++                selected <= int(filament_count))
++                choice->SetSelection(selected - 1);
++            choice->Enable(mixed.mixed_mode);
++            choice->Bind(wxEVT_CHOICE,
++                         [mixed, persist_mixed, choice, which](
++                             wxCommandEvent&) {
++                multiace::MixedNozzleSettings value = mixed;
++                const int filament =
++                    choice->GetSelection() + 1;
++                if (filament < 1)
++                    return;
++                if (which == 0)
++                    value.outer_wall_filament = filament;
++                else
++                    value.inner_wall_filament = filament;
++                persist_mixed(value);
++            });
++            column->Add(label, 0, wxBOTTOM, FromDIP(4));
++            column->Add(choice, 0, wxEXPAND);
++            ow_iw_row->Add(column, 1,
++                           wxLEFT | wxRIGHT, FromDIP(8));
++        }
++        body->Add(ow_iw_row, 0,
++                  wxEXPAND | wxLEFT | wxRIGHT | wxTOP,
++                  FromDIP(8));
++    }
 +    auto* cards = new wxBoxSizer(wxHORIZONTAL);
 +    for (int head = 0; head < multiace::kHeads; ++head) {
 +        const auto& card_data = view.heads[size_t(head)];
@@ -2331,9 +2810,27 @@ index d8d4bd4..c9c2f83 100644
 +            auto* diameters = bundle->printers.get_edited_preset()
 +                .config.option<ConfigOptionFloats>(
 +                    "nozzle_diameter", true);
-+            const auto sizes = multiace::set_head_nozzle_size(
-+                multiace::head_nozzle_sizes(diameters->values),
-+                head, *chosen);
++            // Rev47: Mixte off = stock rule, one size
++            // synced on the four heads; Mixte on (or
++            // already mixed sizes) = this head only.
++            const bool mixte_on =
++                (bundle->project_config
++                     .option<ConfigOptionBool>(
++                         "multiace_mixed_nozzle_mode") &&
++                 bundle->project_config
++                     .option<ConfigOptionBool>(
++                         "multiace_mixed_nozzle_mode")
++                     ->value) ||
++                multiace::mixed_nozzle_sizes(
++                    multiace::head_nozzle_sizes(
++                        diameters->values));
++            std::array<double, 4> sizes =
++                multiace::set_head_nozzle_size(
++                    multiace::head_nozzle_sizes(
++                        diameters->values),
++                    head, *chosen);
++            if (!mixte_on)
++                sizes.fill(*chosen);
 +            diameters->values.assign(sizes.begin(), sizes.end());
 +            // Rev45: persist per head (project + app config),
 +            // like FOrca's stored choice: the edited preset
@@ -2363,6 +2860,94 @@ index d8d4bd4..c9c2f83 100644
 +        card_sizer->Add(choice, 0,
 +                        wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM,
 +                        FromDIP(10));
++        // Rev47: largeur et vitesse par buse, OW and IW.
++        // Shown values are resolved (auto follows the head
++        // size / process speed); editing stores an explicit
++        // per-head value, persisted like the sizes.
++        {
++            const auto& print_config =
++                bundle->prints.get_edited_preset().config;
++            const double process_ow_speed =
++                print_config.has("outer_wall_speed")
++                    ? print_config.opt_float("outer_wall_speed")
++                    : 60;
++            const double process_iw_speed =
++                print_config.has("inner_wall_speed")
++                    ? print_config.opt_float("inner_wall_speed")
++                    : 80;
++            struct SpinSpec {
++                const char* label;
++                double value;
++                double min_value;
++                double max_value;
++                double increment;
++                int digits;
++                int field; // 0 OW width 1 IW width 2 OW speed 3 IW speed
++            };
++            const SpinSpec specs[4] = {
++                {"Largeur OW (mm)",
++                 multiace::resolved_outer_width(
++                     mixed, head, card_data.size),
++                 0.1, 1.6, 0.01, 2, 0},
++                {"Largeur IW (mm)",
++                 multiace::resolved_inner_width(
++                     mixed, head, card_data.size),
++                 0.1, 1.6, 0.01, 2, 1},
++                {"Vitesse OW (mm/s)",
++                 multiace::resolved_outer_speed(
++                     mixed, head, process_ow_speed),
++                 1, 500, 5, 0, 2},
++                {"Vitesse IW (mm/s)",
++                 multiace::resolved_inner_speed(
++                     mixed, head, process_iw_speed),
++                 1, 500, 5, 0, 3},
++            };
++            for (const SpinSpec& spec : specs) {
++                auto* row = new wxBoxSizer(wxHORIZONTAL);
++                auto* label = new wxStaticText(
++                    card, wxID_ANY,
++                    wxString::FromUTF8(spec.label));
++                label->SetForegroundColour(
++                    wxColour(180, 190, 200));
++                auto* spin = new wxSpinCtrlDouble(
++                    card, wxID_ANY, wxEmptyString,
++                    wxDefaultPosition, wxDefaultSize,
++                    wxSP_ARROW_KEYS, spec.min_value,
++                    spec.max_value, spec.value,
++                    spec.increment);
++                spin->SetDigits(spec.digits);
++                spin->Enable(mixed.mixed_mode);
++                const int field = spec.field;
++                spin->Bind(wxEVT_SPINCTRLDOUBLE,
++                           [mixed, persist_mixed, spin, head,
++                            field](wxSpinDoubleEvent&) {
++                    multiace::MixedNozzleSettings value =
++                        mixed;
++                    const double entered = spin->GetValue();
++                    if (field == 0)
++                        value.outer_width[size_t(head)] =
++                            entered;
++                    else if (field == 1)
++                        value.inner_width[size_t(head)] =
++                            entered;
++                    else if (field == 2)
++                        value.outer_speed[size_t(head)] =
++                            entered;
++                    else
++                        value.inner_speed[size_t(head)] =
++                            entered;
++                    persist_mixed(value);
++                });
++                row->Add(label, 1,
++                         wxALIGN_CENTER_VERTICAL | wxRIGHT,
++                         FromDIP(6));
++                row->Add(spin, 0);
++                card_sizer->Add(row, 0,
++                                wxEXPAND | wxLEFT | wxRIGHT |
++                                    wxBOTTOM,
++                                FromDIP(10));
++            }
++        }
 +        auto* colours_title = new wxStaticText(
 +            card, wxID_ANY,
 +            wxString::FromUTF8("Couleurs sur cette tête :"));
@@ -2435,9 +3020,15 @@ index d8d4bd4..c9c2f83 100644
 +                   "seulement si tu as monté une autre buse."),
 +         wxColour(180, 190, 200));
 +    note(wxString::FromUTF8(
-+             "Taille seulement : aucun autre réglage n'est "
-+             "touché (ni hauteur de couche, ni profil, ni "
-+             "température, ni réglage imprimante / multiACE)."),
++             mixed.mixed_mode
++                 ? "OW sur sa buse, IW sur la sienne, "
++                   "chacune à sa largeur et sa vitesse. "
++                   "Une seule hauteur de couche, limitée "
++                   "par la plus petite buse utilisée. "
++                   "Redécoupe après un changement."
++                 : "Mixte coupé : comportement d'origine, "
++                   "une taille pour les 4 têtes, OW et IW "
++                   "sur le même filament."),
 +         wxColour(140, 150, 160));
 +    m_nozzles_body->Layout();
 +}
@@ -7516,7 +8107,7 @@ index e8894df..9ab7ad4 100644
          }
  
          diameter_combo->Bind(wxEVT_COMBOBOX, [this, diameter_combo, i](wxCommandEvent& event) {
-@@ -9622,6 +13611,74 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
+@@ -9622,6 +13611,92 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
                  std::string printer_model   = printer_model_opt->value;
                  bool        is_snapmaker_u1 = boost::icontains(printer_model, "Snapmaker") && boost::icontains(printer_model, "U1");
  
@@ -7536,9 +8127,27 @@ index e8894df..9ab7ad4 100644
 +                    auto* diameters = bundle->printers.get_edited_preset()
 +                        .config.option<ConfigOptionFloats>(
 +                            "nozzle_diameter", true);
-+                    const auto sizes = multiace::set_head_nozzle_size(
-+                        multiace::head_nozzle_sizes(diameters->values),
-+                        int(i), *chosen);
++                    // Rev47: Mixte off syncs the four heads
++                    // (stock), Mixte on changes this head
++                    // only, like FOrcaSlicer (AGPL-3.0).
++                    const bool mixte_on =
++                        (bundle->project_config
++                             .option<ConfigOptionBool>(
++                                 "multiace_mixed_nozzle_mode") &&
++                         bundle->project_config
++                             .option<ConfigOptionBool>(
++                                 "multiace_mixed_nozzle_mode")
++                             ->value) ||
++                        multiace::mixed_nozzle_sizes(
++                            multiace::head_nozzle_sizes(
++                                diameters->values));
++                    std::array<double, 4> sizes =
++                        multiace::set_head_nozzle_size(
++                            multiace::head_nozzle_sizes(
++                                diameters->values),
++                            int(i), *chosen);
++                    if (!mixte_on)
++                        sizes.fill(*chosen);
 +                    diameters->values.assign(sizes.begin(), sizes.end());
 +                    // Rev45: persist per head (project + app
 +                    // config), like FOrca's stored choice: the
@@ -7942,3 +8551,300 @@ index d550eb4..d6806f5 100644
  
  if(NOT DEFINED BBL_RELEASE_TO_PUBLIC)
  set(BBL_RELEASE_TO_PUBLIC "1")
+diff --git a/src/libslic3r/PrintConfig.hpp b/src/libslic3r/PrintConfig.hpp
+--- a/src/libslic3r/PrintConfig.hpp
++++ b/src/libslic3r/PrintConfig.hpp
+@@ -1093,4 +1093,20 @@
+     ((ConfigOptionBool,                 detect_overhang_wall))
+     ((ConfigOptionInt, wall_filament))
++// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
++// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
++// AGPL-3.0; mechanism adapted, credits in
++// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
++    ((ConfigOptionInt, inner_wall_filament))
++    ((ConfigOptionFloats, multiace_nozzle_outer_wall_line_width))
++    ((ConfigOptionFloats, multiace_nozzle_inner_wall_line_width))
++    ((ConfigOptionFloats, multiace_nozzle_top_surface_line_width))
++    ((ConfigOptionFloats, multiace_nozzle_sparse_infill_line_width))
++    ((ConfigOptionFloats, multiace_nozzle_internal_solid_infill_line_width))
++    ((ConfigOptionFloats, multiace_nozzle_outer_wall_speed))
++    ((ConfigOptionFloats, multiace_nozzle_inner_wall_speed))
++    ((ConfigOptionFloats, multiace_nozzle_sparse_infill_speed))
++    ((ConfigOptionFloats, multiace_nozzle_internal_solid_infill_speed))
++    ((ConfigOptionFloats, multiace_nozzle_top_surface_speed))
++    ((ConfigOptionFloats, multiace_nozzle_gap_infill_speed))
+     ((ConfigOptionFloatOrPercent, inner_wall_line_width))
+     ((ConfigOptionFloat, inner_wall_speed))
+@@ -1464,3 +1464,5 @@
+     ((ConfigOptionFloats,             slow_down_min_speed))
+     ((ConfigOptionFloats,             nozzle_diameter))
++    // SnapMultiACE rev47: Mixte mode flag (FOrca, AGPL-3.0)
++    ((ConfigOptionBool,               has_mixed_nozzle_sizes))
+     ((ConfigOptionBool,               reduce_infill_retraction))
+diff --git a/src/libslic3r/PrintRegion.cpp b/src/libslic3r/PrintRegion.cpp
+--- a/src/libslic3r/PrintRegion.cpp
++++ b/src/libslic3r/PrintRegion.cpp
+@@ -8,2 +8,6 @@
+ 	if (role == frExternalPerimeter)
++// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
++// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
++// AGPL-3.0; mechanism adapted, credits in
++// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
+         extruder = m_config.wall_filament;
+@@ -10,4 +10,8 @@
+         extruder = m_config.wall_filament;
+-    else if (role == frPerimeter)
+-        extruder = m_config.wall_filament;
++    else if (role == frPerimeter)
++        // OW = wall_filament, IW = inner_wall_filament;
++        // Mixte OFF keeps inner == wall (stock).
++        extruder = m_config.inner_wall_filament.value > 0
++            ? m_config.inner_wall_filament
++            : m_config.wall_filament;
+     else if (role == frInfill)
+@@ -40,2 +40,31 @@
+     auto nozzle_diameter = float(print_config.nozzle_diameter.get_at(this->extruder(role) - 1));
++// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
++// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
++// AGPL-3.0; mechanism adapted, credits in
++// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
++    // Width of the nozzle that actually prints this
++    // role, resolved per filament in full_fff_config.
++    // First layer keeps the stock first-layer width.
++    if (!first_layer &&
++        print_config.has_mixed_nozzle_sizes.value) {
++        const int idx = int(this->extruder(role)) - 1;
++        const ConfigOptionFloats* arr =
++            (role == frExternalPerimeter)
++                ? &m_config.multiace_nozzle_outer_wall_line_width
++            : (role == frPerimeter)
++                ? &m_config.multiace_nozzle_inner_wall_line_width
++            : (role == frInfill)
++                ? &m_config.multiace_nozzle_sparse_infill_line_width
++            : (role == frSolidInfill)
++                ? &m_config.multiace_nozzle_internal_solid_infill_line_width
++            : (role == frTopSolidInfill)
++                ? &m_config.multiace_nozzle_top_surface_line_width
++                : nullptr;
++        if (arr != nullptr && idx >= 0 &&
++            idx < int(arr->values.size()) &&
++            arr->values[size_t(idx)] > 0) {
++            config_width.value = arr->values[size_t(idx)];
++            config_width.percent = false;
++        }
++    }
+     return Flow::new_from_config_width(role, config_width, nozzle_diameter, float(layer_height));
+@@ -90,3 +90,6 @@
+     if (region_config.wall_loops.value > 0 || has_brim) {
+ 		emplace_extruder(region_config.wall_filament);
++        // IW extruder too when OW/IW are split.
++        if (region_config.inner_wall_filament.value != region_config.wall_filament.value)
++		emplace_extruder(region_config.inner_wall_filament);
+     }
+diff --git a/src/libslic3r/PrintObject.cpp b/src/libslic3r/PrintObject.cpp
+--- a/src/libslic3r/PrintObject.cpp
++++ b/src/libslic3r/PrintObject.cpp
+@@ -3270,3 +3270,7 @@
+ const std::string                                                    key_extruder { "extruder" };
+-static constexpr const std::initializer_list<const std::string_view> keys_extruders { "sparse_infill_filament"sv, "solid_infill_filament"sv, "wall_filament"sv };
++// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
++// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
++// AGPL-3.0; mechanism adapted, credits in
++// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
++static constexpr const std::initializer_list<const std::string_view> keys_extruders { "sparse_infill_filament"sv, "solid_infill_filament"sv, "wall_filament"sv, "inner_wall_filament"sv };
+ 
+@@ -3328,2 +3328,41 @@
+ 
++// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
++// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
++// AGPL-3.0; mechanism adapted, credits in
++// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
++static void multiace_stamp_per_nozzle_region(PrintRegionConfig& c)
++{
++    auto W = [](const ConfigOptionFloats& arr,
++                ConfigOptionFloatOrPercent& dst, int filament) {
++        const int i = filament - 1;
++        if (i >= 0 && i < int(arr.values.size()) &&
++            arr.values[size_t(i)] > 0) {
++            dst.value = arr.values[size_t(i)];
++            dst.percent = false;
++        }
++    };
++    auto S = [](const ConfigOptionFloats& arr,
++                ConfigOptionFloat& dst, int filament) {
++        const int i = filament - 1;
++        if (i >= 0 && i < int(arr.values.size()) &&
++            arr.values[size_t(i)] > 0)
++            dst.value = arr.values[size_t(i)];
++    };
++    const int wall = c.wall_filament.value;
++    const int inner = c.inner_wall_filament.value;
++    const int solid = c.solid_infill_filament.value;
++    const int sparse = c.sparse_infill_filament.value;
++    W(c.multiace_nozzle_outer_wall_line_width, c.outer_wall_line_width, wall);
++    W(c.multiace_nozzle_inner_wall_line_width, c.inner_wall_line_width, inner);
++    W(c.multiace_nozzle_top_surface_line_width, c.top_surface_line_width, solid);
++    W(c.multiace_nozzle_internal_solid_infill_line_width, c.internal_solid_infill_line_width, solid);
++    W(c.multiace_nozzle_sparse_infill_line_width, c.sparse_infill_line_width, sparse);
++    S(c.multiace_nozzle_outer_wall_speed, c.outer_wall_speed, wall);
++    S(c.multiace_nozzle_inner_wall_speed, c.inner_wall_speed, inner);
++    S(c.multiace_nozzle_top_surface_speed, c.top_surface_speed, solid);
++    S(c.multiace_nozzle_internal_solid_infill_speed, c.internal_solid_infill_speed, solid);
++    S(c.multiace_nozzle_sparse_infill_speed, c.sparse_infill_speed, sparse);
++    S(c.multiace_nozzle_gap_infill_speed, c.gap_infill_speed, wall);
++}
++
+ PrintRegionConfig region_config_from_model_volume(const PrintRegionConfig &default_or_parent_region_config, const DynamicPrintConfig *layer_range_config, const ModelVolume &volume, size_t num_extruders)
+@@ -3348,3 +3348,7 @@
+     clamp_feature_extruder(config.sparse_infill_filament, num_extruders);
+     clamp_feature_extruder(config.wall_filament,          num_extruders);
++    clamp_feature_extruder(config.inner_wall_filament,    num_extruders);
++    // Stamp per-nozzle width/speed into the scalars
++    // the engine reads (0 = leave stock scalar).
++    multiace_stamp_per_nozzle_region(config);
+     clamp_feature_extruder(config.solid_infill_filament,  num_extruders);
+diff --git a/src/libslic3r/PerimeterGenerator.cpp b/src/libslic3r/PerimeterGenerator.cpp
+--- a/src/libslic3r/PerimeterGenerator.cpp
++++ b/src/libslic3r/PerimeterGenerator.cpp
+@@ -1360,5 +1360,20 @@
+                     //FIXME Is this offset correct if the line width of the inner perimeters differs
+                     // from the line width of the infill?
+                     coord_t distance;
+-                    distance = (i == 1) ? ext_perimeter_spacing2 : perimeter_spacing;
++// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
++// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
++// AGPL-3.0; mechanism adapted, credits in
++// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
++                    // Split OW/IW: transition loop (first
++                    // inner loop) sits at the mean of the
++                    // OW and IW spacings, so a fine OW and
++                    // a wide IW neither gap nor overlap.
++                    const bool ow_iw_split =
++                        this->print_config->has_mixed_nozzle_sizes.value &&
++                        this->config->wall_filament.value !=
++                            this->config->inner_wall_filament.value;
++                    if (ow_iw_split && i == 1)
++                        distance = coord_t(0.5f * (float(ext_perimeter_spacing) + float(perimeter_spacing)));
++                    else
++                        distance = (i == 1) ? ext_perimeter_spacing2 : perimeter_spacing;
+                     //BBS
+diff --git a/src/libslic3r/GCode.cpp b/src/libslic3r/GCode.cpp
+--- a/src/libslic3r/GCode.cpp
++++ b/src/libslic3r/GCode.cpp
+@@ -4270,5 +4270,42 @@
+                         } else
+                             printing_extruders.emplace_back(correct_extruder_id);
+ 
++// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
++// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
++// AGPL-3.0; mechanism adapted, credits in
++// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
++                        // Split OW/IW: outer loops to the OW
++                        // filament, inner loops to the IW
++                        // filament, each at its own width/
++                        // speed (region scalars stamped).
++                        if (entity_type == ObjectByExtruder::Island::Region::PERIMETERS &&
++                            !is_anything_overridden &&
++                            region.config().inner_wall_filament.value != region.config().wall_filament.value &&
++                            extrusions->can_sort()) {
++                            unsigned int outer_ext = (unsigned int)(region.config().wall_filament.value - 1);
++                            unsigned int inner_ext = (unsigned int)(region.config().inner_wall_filament.value - 1);
++                            if (!layer_tools.has_extruder(outer_ext)) outer_ext = layer_tools.extruders.back();
++                            if (!layer_tools.has_extruder(inner_ext)) inner_ext = layer_tools.extruders.back();
++                            size_t island_idx = n_slices;
++                            for (size_t i = 0; i < n_slices; ++i) {
++                                if (point_inside_surface(slices_test_order[i], extrusions->first_point())) {
++                                    island_idx = slices_test_order[i];
++                                    break;
++                                }
++                            }
++                            auto& outer_islands = object_islands_by_extruder(by_extruder, outer_ext, &layer_to_print - layers.data(), layers.size(), n_slices + 1);
++                            if (outer_islands[island_idx].by_region.empty())
++                                outer_islands[island_idx].by_region.assign(print.num_print_regions(), ObjectByExtruder::Island::Region());
++                            auto& inner_islands = object_islands_by_extruder(by_extruder, inner_ext, &layer_to_print - layers.data(), layers.size(), n_slices + 1);
++                            if (inner_islands[island_idx].by_region.empty())
++                                inner_islands[island_idx].by_region.assign(print.num_print_regions(), ObjectByExtruder::Island::Region());
++                            for (const ExtrusionEntity* path : extrusions->entities) {
++                                if (path->role() == erExternalPerimeter)
++                                    outer_islands[island_idx].by_region[region.print_region_id()].perimeters.push_back(const_cast<ExtrusionEntity*>(path));
++                                else
++                                    inner_islands[island_idx].by_region[region.print_region_id()].perimeters.push_back(const_cast<ExtrusionEntity*>(path));
++                            }
++                            continue;
++                        }
+                         // Now we must add this extrusion into the by_extruder map, once for each extruder that will print it:
+                         for (unsigned int extruder : printing_extruders) {
+diff --git a/src/libslic3r/GCode/ToolOrdering.cpp b/src/libslic3r/GCode/ToolOrdering.cpp
+--- a/src/libslic3r/GCode/ToolOrdering.cpp
++++ b/src/libslic3r/GCode/ToolOrdering.cpp
+@@ -180,8 +180,27 @@
+             if (extrusions.has_solid_infill())
+                 extruder = region.config().solid_infill_filament;
+             else
+                 extruder = region.config().sparse_infill_filament;
+-        } else
+-            extruder = region.config().wall_filament;
++        } else {
++// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
++// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
++// AGPL-3.0; mechanism adapted, credits in
++// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
++            // Inner-only collection = IW filament;
++            // any external loop present = OW filament
++            // (mixed collections are split in GCode).
++            bool has_outer = false;
++            for (const ExtrusionEntity* ee : extrusions.entities) {
++                if (ee->role() == erExternalPerimeter)
++                    has_outer = true;
++                if (const auto* coll = dynamic_cast<const ExtrusionEntityCollection*>(ee))
++                    for (const ExtrusionEntity* inner : coll->entities)
++                        if (inner->role() == erExternalPerimeter)
++                            has_outer = true;
++            }
++            extruder = (!has_outer && region.config().inner_wall_filament.value > 0)
++                ? (unsigned int)region.config().inner_wall_filament.value
++                : (unsigned int)region.config().wall_filament.value;
++        }
+     } else
+         extruder = this->extruder_override;
+@@ -600,3 +600,25 @@
+                 if (something_nonoverriddable){
+                		layer_tools.extruders.emplace_back((extruder_override == 0) ? region.config().wall_filament.value : extruder_override);
++// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
++// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
++// AGPL-3.0; mechanism adapted, credits in
++// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
++                    // IW extruder on this layer, only when
++                    // inner loops actually exist on it.
++                    if (extruder_override == 0 && region.config().inner_wall_filament.value != region.config().wall_filament.value) {
++                        bool has_inner_wall = false;
++                        for (const ExtrusionEntity* ee : layerm->perimeters.entities) {
++                            if (const auto* coll = dynamic_cast<const ExtrusionEntityCollection*>(ee)) {
++                                for (const ExtrusionEntity* path : coll->entities)
++                                    if (path->role() == erPerimeter)
++                                        has_inner_wall = true;
++                            } else if (ee->role() == erPerimeter)
++                                has_inner_wall = true;
++                        }
++                        if (has_inner_wall) {
++                            layer_tools.extruders.emplace_back(region.config().inner_wall_filament.value);
++                            if (layerCount == 0)
++                                firstLayerExtruders.emplace_back(region.config().inner_wall_filament.value);
++                        }
++                    }
+                     if (layerCount == 0) {
+diff --git a/src/libslic3r/PrintApply.cpp b/src/libslic3r/PrintApply.cpp
+--- a/src/libslic3r/PrintApply.cpp
++++ b/src/libslic3r/PrintApply.cpp
+@@ -790,4 +790,5 @@
+             PrintRegionConfig                       cfg             = parent_region.region->config();
+             cfg.wall_filament.value          = region.extruder_id;
++            cfg.inner_wall_filament.value    = region.extruder_id; // rev47 OW/IW painted
+             cfg.solid_infill_filament.value  = region.extruder_id;
+             cfg.sparse_infill_filament.value = region.extruder_id;
+@@ -1036,4 +1036,5 @@
+                     PrintRegionConfig cfg = parent_region.region->config();
+                     cfg.wall_filament.value          = painted_extruder_id;
++                    cfg.inner_wall_filament.value    = painted_extruder_id; // rev47 OW/IW painted
+                     cfg.solid_infill_filament.value  = painted_extruder_id;
+                     cfg.sparse_infill_filament.value = painted_extruder_id;

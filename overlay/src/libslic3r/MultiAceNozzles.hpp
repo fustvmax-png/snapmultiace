@@ -1,10 +1,15 @@
 #pragma once
-// SnapMultiACE rev46 (separate version, base rev37 Release):
-// mixed nozzle sizes on the U1, size only. Feature copied /
+// SnapMultiACE rev47 (separate version, base rev37 Release):
+// true FOrca mixed nozzles on the U1: Mixte mode toggle,
+// outer wall (OW) / inner wall (IW) split onto different
+// heads, per-nozzle line width and speed. Feature copied /
 // adapted from FOrcaSlicer (jiyang1018/FOrcaSlicer,
 // https://github.com/jiyang1018/FOrcaSlicer, AGPL-3.0: one
 // nozzle size per head, per-nozzle tabs, stored per-head
-// choice) and Snorca MultiAce (Mnemonic3D/Snorca-MultiAce,
+// choice, OW/IW split (wall_filament = OW, separate
+// inner_wall_filament = IW), per-nozzle resolved width/speed
+// arrays stamped into the region scalars the engine reads,
+// perimeter collections split by role at G-code time) and Snorca MultiAce (Mnemonic3D/Snorca-MultiAce,
 // https://github.com/Mnemonic3D/Snorca-MultiAce, AGPL-3.0:
 // filament-to-nozzle map and per-nozzle slot grid, itself
 // built on FOrcaSlicer). Credits kept here and in
@@ -12,16 +17,20 @@
 // SnapMultiACE, source in the test zip. No Snorca Companion
 // SSH printer patch is used or needed. ACE colours/lanes
 // stay exactly as MultiACE Sync recorded them (rev37).
-// Logic first prepared as rev40+rev44+rev45, regrouped here
-// alone on the rev37 base (no cost/device changes).
-// size only. Pure logic, no GUI, no network, no printer setting
+// Logic first prepared as rev40+rev44+rev45, regrouped as
+// rev46 alone on the rev37 base (no cost/device changes);
+// rev47 adds the FOrca Mixte mode + OW/IW + per-nozzle
+// width/speed below and the standard no-ACE correction.
+// Pure logic, no GUI, no network, no printer setting
 // touched. The stock slicer forces one diameter for the four
 // toolheads (changing one nozzle tab syncs the other three and
 // selects the matching uniform printer preset, and a printer
 // reporting mixed diameters is refused with "select one nozzle
 // for this print"). Here each head T1..T4 keeps its own size,
-// chosen before slicing; nothing else is changed (no process,
-// filament, layer-height or temperature setting is rewritten).
+// chosen before slicing. With Mixte OFF nothing else is
+// changed (stock behaviour); with Mixte ON only the OW/IW
+// filament assignment and the per-nozzle width/speed arrays
+// below are stamped into the composed config.
 //
 // The slicing engine indexes nozzle_diameter by filament, not by
 // head, and falls back to the first value past the end of the
@@ -54,6 +63,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <optional>
 #include <stdexcept>
@@ -347,9 +357,8 @@ inline std::optional<std::vector<double>> filament_nozzle_diameters(
 // ------------------------------------------------------------------
 // Rev44: "Buses" tab view model, like FOrcaSlicer
 // (jiyang1018/FOrcaSlicer, AGPL-3.0: per-nozzle tabs on the U1).
-// Idea adapted, no FOrca code copied, and size only here: no
-// per-nozzle line width/speed, no outer/inner wall split (rev40
-// rule kept). The tab shows, per head T1..T4, its size AND the
+// Rev47 extends the tab with the Mixte toggle, OW/IW choice
+// and per-head width/speed (MixedNozzleSettings below). The tab shows, per head T1..T4, its size AND the
 // colours/filaments affected to that head, so the assignment is
 // visible before slicing instead of hidden in the palette order.
 // A filament past T4 whose lane head is unknown is listed as
@@ -444,6 +453,314 @@ inline NozzleTabView nozzle_tab_view(
             view.unknown.push_back(filament);
     }
     return view;
+}
+
+
+// ------------------------------------------------------------------
+// Rev47: true FOrca mixed nozzles (jiyang1018/FOrcaSlicer,
+// AGPL-3.0; mechanism adapted, credits above and in
+// NOTICE-MULTIACE.md). Exactly the FOrca model, on the
+// MultiACE lane map instead of FOrca's filament->nozzle map:
+//   * "Mixte" mode toggle (FOrca desync): OFF = stock, one
+//     size synced on the four heads, OW and IW on the same
+//     filament, process width/speed scalars untouched.
+//     ON = each head keeps its size and its own width/speed,
+//     even when two heads share the same diameter.
+//   * OW/IW split: wall_filament prints the outer wall,
+//     inner_wall_filament the inner walls; each is a filament
+//     (so an ACE lane on the small head can print OW and a
+//     lane on the large head IW, same colour or not).
+//   * Per-nozzle line width and speed: resolved arrays, one
+//     value per head, expanded per filament through the lane
+//     head (like the diameters), stamped by the engine into
+//     the outer/inner wall width and speed scalars of the
+//     region that actually prints them. 0 = auto: width
+//     follows the head size (OW 105%, IW 112.5% of the
+//     diameter, the stock 0.42/0.45 mm on a 0.4 nozzle),
+//     speed follows the process scalar until edited per head.
+//   * One shared layer height, bounded by the smallest nozzle
+//     actually used (FOrca guard, warning side here).
+//
+// Standard no-ACE correction (rev47): a Normal installation
+// has exactly the four head filaments and no ACE lane. Its
+// lane heads are the identity T1..T4 by construction, never
+// "unknown": no Sync is needed to slice, Mixte OFF is byte-
+// for-byte the stock config, Mixte ON assigns OW/IW directly
+// to heads. A stale lane-head vector from an ACE project
+// must not leak into a no-ACE project either.
+// ------------------------------------------------------------------
+
+struct MixedNozzleSettings {
+    bool mixed_mode = false;       // "Mixte" toggle
+    int outer_wall_filament = 1;   // OW, 1-based filament
+    int inner_wall_filament = 1;   // IW, 1-based filament
+    // Per head T1..T4, 0 = auto (see above).
+    std::array<double, 4> outer_width{{0, 0, 0, 0}};
+    std::array<double, 4> inner_width{{0, 0, 0, 0}};
+    std::array<double, 4> outer_speed{{0, 0, 0, 0}};
+    std::array<double, 4> inner_speed{{0, 0, 0, 0}};
+};
+
+inline bool mixed_mode_active(const MixedNozzleSettings& s)
+{
+    return s.mixed_mode;
+}
+
+// Auto widths, FOrca percent-of-own-nozzle rule with the
+// stock ratios (0.42 OW / 0.45 IW on 0.4).
+inline double auto_outer_width(double nozzle_size)
+{
+    return 1.05 * nozzle_size;
+}
+inline double auto_inner_width(double nozzle_size)
+{
+    return 1.125 * nozzle_size;
+}
+
+// Resolved width/speed for one head. Explicit value wins;
+// 0 width = auto ratio, 0 speed = process scalar.
+inline double resolved_outer_width(const MixedNozzleSettings& s,
+                                   int head, double nozzle_size)
+{
+    const double v = s.outer_width[size_t(head)];
+    return v > 0 ? v : auto_outer_width(nozzle_size);
+}
+inline double resolved_inner_width(const MixedNozzleSettings& s,
+                                   int head, double nozzle_size)
+{
+    const double v = s.inner_width[size_t(head)];
+    return v > 0 ? v : auto_inner_width(nozzle_size);
+}
+inline double resolved_outer_speed(const MixedNozzleSettings& s,
+                                   int head, double process_speed)
+{
+    const double v = s.outer_speed[size_t(head)];
+    return v > 0 ? v : process_speed;
+}
+inline double resolved_inner_speed(const MixedNozzleSettings& s,
+                                   int head, double process_speed)
+{
+    const double v = s.inner_speed[size_t(head)];
+    return v > 0 ? v : process_speed;
+}
+
+// A setting the engine may stamp: OW/IW filaments exist,
+// widths are auto or sane for their head (0.5x..2x diameter,
+// never a 0.2 tip told to lay a 1.0 line), speeds auto or
+// 1..500 mm/s. Anything else is refused whole, never
+// half-stamped.
+inline bool valid_mixed_settings(const MixedNozzleSettings& s,
+                                 const std::array<double, 4>& sizes,
+                                 size_t filament_count)
+{
+    if (filament_count == 0)
+        return false;
+    if (s.outer_wall_filament < 1 ||
+        s.outer_wall_filament > int(filament_count) ||
+        s.inner_wall_filament < 1 ||
+        s.inner_wall_filament > int(filament_count))
+        return false;
+    for (size_t head = 0; head < sizes.size(); ++head) {
+        for (double width : {s.outer_width[head],
+                             s.inner_width[head]})
+            if (width != 0 &&
+                (width < 0.5 * sizes[head] ||
+                 width > 2.0 * sizes[head]))
+                return false;
+        for (double speed : {s.outer_speed[head],
+                             s.inner_speed[head]})
+            if (speed != 0 && (speed < 1 || speed > 500))
+                return false;
+    }
+    return true;
+}
+
+// Standard no-ACE (Normal) installation: at most the four
+// head filaments and no ACE lane identity. EXTERNAL feeder
+// identities are the heads themselves, still standard.
+inline bool standard_no_ace(const std::vector<std::string>& lane_ids,
+                            size_t filament_count)
+{
+    if (filament_count > 4)
+        return false;
+    for (const std::string& id : lane_ids)
+        if (id.find("|ACE:") != std::string::npos)
+            return false;
+    return true;
+}
+
+// Lane heads with the no-ACE correction: standard = identity
+// T1..T4 whatever stale vector the project carries; ACE
+// installations keep the Sync-recorded heads exactly.
+inline std::vector<int> effective_lane_heads_standard(
+    const std::vector<std::string>& lane_ids,
+    const std::vector<int>& lane_heads, size_t filament_count)
+{
+    if (standard_no_ace(lane_ids, filament_count)) {
+        std::vector<int> heads(filament_count, -1);
+        for (size_t i = 0; i < filament_count; ++i)
+            heads[i] = int(i);
+        return heads;
+    }
+    return effective_lane_heads(lane_ids, lane_heads,
+                                filament_count);
+}
+
+// One resolved value per filament from a per-head array,
+// through the lane head (ACE lanes take their head's value,
+// no-ACE identity). Unknown head past T4 refuses (nullopt)
+// when the per-head values actually differ; uniform values
+// expand trivially. Same refusal rule as the diameters.
+inline std::optional<std::vector<double>> expand_per_filament(
+    const std::array<double, 4>& per_head,
+    const std::vector<int>& lane_heads, size_t filament_count)
+{
+    bool uniform = true;
+    for (size_t i = 1; i < per_head.size(); ++i)
+        if (per_head[i] != per_head[0])
+            uniform = false;
+    std::vector<double> out;
+    out.reserve(filament_count);
+    for (size_t i = 0; i < filament_count; ++i) {
+        int head = i < lane_heads.size() ? lane_heads[i] : -1;
+        if (head < 0 && i < per_head.size())
+            head = int(i);
+        if (head < 0 || head >= 4) {
+            if (!uniform)
+                return std::nullopt;
+            head = 0;
+        }
+        out.push_back(per_head[size_t(head)]);
+    }
+    return out;
+}
+
+// OW/IW loop spacing (PerimeterGenerator): stock uses the
+// external spacing for the OW->IW transition whatever the
+// widths; split OW/IW uses the mean of the two spacings at
+// the transition loop (i == 1, the first inner loop), the
+// external spacing before it and the inner spacing after.
+// FOrca rule with one OW loop (stock wall_loops semantics).
+inline double ow_iw_loop_spacing(double external_spacing,
+                                 double inner_spacing, int loop,
+                                 bool split)
+{
+    if (!split)
+        return loop == 1 ? external_spacing : inner_spacing;
+    if (loop < 1)
+        return external_spacing;
+    if (loop == 1)
+        return 0.5 * (external_spacing + inner_spacing);
+    return inner_spacing;
+}
+
+// Shared layer height guard: bounded by the smallest nozzle
+// actually used (OW/IW heads), FOrca 0.75x rule.
+inline bool layer_height_ok(double layer_height,
+                            const std::array<double, 4>& sizes,
+                            const std::vector<int>& used_heads)
+{
+    double smallest = 0;
+    for (int head : used_heads)
+        if (head >= 0 && head < 4 &&
+            (smallest == 0 || sizes[size_t(head)] < smallest))
+            smallest = sizes[size_t(head)];
+    if (smallest == 0 || layer_height <= 0)
+        return true;
+    return layer_height <= 0.75 * smallest + 1e-9;
+}
+
+// App-config form, one line:
+// "mode;ow;iw;ow_w0,ow_w1,ow_w2,ow_w3;iw_w...;ow_s...;iw_s..."
+// Strict inverse: anything malformed = no stored settings.
+inline std::string serialize_mixed_settings(
+    const MixedNozzleSettings& s)
+{
+    auto join = [](const std::array<double, 4>& values) {
+        std::string out;
+        for (size_t i = 0; i < values.size(); ++i) {
+            if (i)
+                out += ",";
+            // Fixed 3 decimals, trailing zeros trimmed by the
+            // parser's strtod; exact for GUI-entered values.
+            char buf[32];
+            std::snprintf(buf, sizeof(buf), "%.3f", values[i]);
+            out += buf;
+        }
+        return out;
+    };
+    return std::string(s.mixed_mode ? "1" : "0") + ";" +
+           std::to_string(s.outer_wall_filament) + ";" +
+           std::to_string(s.inner_wall_filament) + ";" +
+           join(s.outer_width) + ";" + join(s.inner_width) +
+           ";" + join(s.outer_speed) + ";" + join(s.inner_speed);
+}
+
+inline std::optional<MixedNozzleSettings> parse_mixed_settings(
+    const std::string& text)
+{
+    std::vector<std::string> parts;
+    std::string part;
+    for (char c : text) {
+        if (c == ';') {
+            parts.push_back(part);
+            part.clear();
+        } else
+            part += c;
+    }
+    parts.push_back(part);
+    if (parts.size() != 7)
+        return std::nullopt;
+    MixedNozzleSettings s;
+    if (parts[0] == "1")
+        s.mixed_mode = true;
+    else if (parts[0] != "0")
+        return std::nullopt;
+    auto parse_int = [](const std::string& v, int& out) {
+        if (v.empty())
+            return false;
+        char* end = nullptr;
+        const long value = std::strtol(v.c_str(), &end, 10);
+        if (end == v.c_str() || *end != '\0' || value < 1 ||
+            value > 64)
+            return false;
+        out = int(value);
+        return true;
+    };
+    if (!parse_int(parts[1], s.outer_wall_filament) ||
+        !parse_int(parts[2], s.inner_wall_filament))
+        return std::nullopt;
+    std::array<double, 4>* arrays[4] = {&s.outer_width,
+                                        &s.inner_width,
+                                        &s.outer_speed,
+                                        &s.inner_speed};
+    for (int a = 0; a < 4; ++a) {
+        std::vector<double> values;
+        std::string token;
+        auto flush = [&]() {
+            if (token.empty())
+                return false;
+            char* end = nullptr;
+            const double value = std::strtod(token.c_str(), &end);
+            token.clear();
+            if (end == nullptr || *end != '\0' || value < 0)
+                return false;
+            values.push_back(value);
+            return true;
+        };
+        for (char c : parts[size_t(3 + a)]) {
+            if (c == ',') {
+                if (!flush())
+                    return std::nullopt;
+            } else
+                token += c;
+        }
+        if (!flush() || values.size() != 4)
+            return std::nullopt;
+        for (size_t i = 0; i < 4; ++i)
+            (*arrays[a])[i] = values[i];
+    }
+    return s;
 }
 
 } // namespace multiace

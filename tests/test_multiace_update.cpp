@@ -32,15 +32,15 @@ static std::string release_json(const std::string& tag, int rev,
 
 int main() {
     // Current build identity.
-    assert(kCurrentRev == 46);
-    // Rev46 running (base rev37 Release, multi-diameter only,
-    // separate test version): a rev46 release is up to date,
-    // rev47 offered; rev37 Latest never downgrades it.
-    assert(parse_latest_release(release_json("v1.2.0-rev46", 46))
+    assert(kCurrentRev == 47);
+    // Rev47 running (base rev37 Release, FOrca Mixte OW/IW,
+    // separate test version): a rev47 release is up to date,
+    // rev48 offered; rev37 Latest never downgrades it.
+    assert(parse_latest_release(release_json("v1.2.0-rev47", 47))
                .status == UpdateCheck::UpToDate);
     assert(parse_latest_release(release_json("v1.2.0-rev37", 37))
                .status == UpdateCheck::UpToDate);
-    assert(parse_latest_release(release_json("v1.2.0-rev47", 47))
+    assert(parse_latest_release(release_json("v1.2.0-rev48", 48))
                .status == UpdateCheck::Available);
     assert(std::string(kUpdateApiUrl).find(
                "api.github.com/repos/fustvmax-png/snapmultiace/") !=

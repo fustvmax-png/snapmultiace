@@ -35,6 +35,26 @@ séparée, **artefact seulement, aucune Release, rien publié**.
   Comptes : Normal 4 ; Multi 1/2/3/4 ACE = 4/8/12/16 ;
   Head 1/2/3/4 ACE = 7/10/13/16 feeders inclus ; tête sur ACE
   déconnecté = aucune voie ; voie vide sans couleur inventée.
+- Rev47 (**version à part, préparée, rien compilé, rien
+  publié**) : base **Release rev37 complète** + rev46 buses +
+  **vrai FOrca buses mixtes** : **mode Mixte** (interrupteur
+  onglet Buses), **OW / IW séparés** (paroi extérieure sur sa
+  buse, parois intérieures sur la leur, filament au choix),
+  **largeur et vitesse par buse** (OW et IW par tête T1-T4,
+  auto = suit la taille, modifiable, mémorisé projet 3MF +
+  application). Mixte coupé = comportement d'origine (une
+  taille synchronisée, OW/IW même filament). **Correction
+  sans ACE standard** : Normal 4 têtes directes, aucun Sync
+  nécessaire, Mixte coupé = config d'origine intacte.
+  Fonction copiée/adaptée de **FOrcaSlicer** (jiyang1018,
+  AGPL-3.0) et **Snorca MultiAce** (Mnemonic3D, AGPL-3.0),
+  crédits NOTICE + en-tête buses ; aucun patch SSH Companion.
+  Couleurs ACE inchangées, chaque bobine à la taille/largeur/
+  vitesse de sa tête. Une seule hauteur de couche (≤ plus
+  petite buse utilisée), tour de purge mixte expérimentale.
+  Zip de test seulement, compilation et publication après feu
+  vert de Fabrice, test avant. Détail README-MULTIACE.md
+  (section Rev47).
 - Rev46 (**version à part, préparée, rien compilé, rien
   publié**) : base **Release rev37 complète** (v1.2.0-rev37,
   Latest inchangée) + **multi-diamètre seulement**, regroupé

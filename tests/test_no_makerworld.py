@@ -10,7 +10,7 @@ and everything else is still there -- foreign-3MF converter
 browser, still opens converted for the U1), MultiACE Sync,
 direct print, Device drying (rev20 post_body_set fix),
 MultiACE tab auto-recovery (rev30, now MultiAceTab.hpp) and
-auto-update at rev46 (base rev37 Release, multi-diameter only).
+auto-update at rev47 (base rev37 Release, FOrca Mixte OW/IW).
 """
 import pathlib
 import sys
@@ -27,7 +27,7 @@ def check(cond, msg):
 
 
 # --- Identity ---
-check("kCurrentRev = 46" in update, "kCurrentRev 46")
+check("kCurrentRev = 47" in update, "kCurrentRev 47")
 
 # --- MakerWorld integration is gone ---
 check(not (ROOT / "overlay/src/libslic3r/MultiAceMakerWorld.hpp").exists(),
