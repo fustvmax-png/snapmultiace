@@ -1,0 +1,102 @@
+name: Publish macOS rev37 test release from build artifacts
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Actions run id holding the SnapMultiACE-macOS artifacts"
+        required: true
+        default: "53161094929"
+      tag:
+        description: "Release tag"
+        required: true
+        default: "v1.2.0-rev37-mac"
+      target_sha:
+        description: "Commit the tag points to (the built commit)"
+        required: true
+        default: "cb49024"
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download macOS build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: SnapMultiACE-macOS-*
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: assets
+
+      - name: Prepare DMG assets and checksums
+        run: |
+          set -euo pipefail
+          find assets -type f -print
+          mkdir -p release
+          arm64_dmg=$(find assets -name '*arm64*.dmg' | head -n 1)
+          x64_dmg=$(find assets -name '*x86_64*.dmg' | head -n 1)
+          test -n "$arm64_dmg"
+          test -n "$x64_dmg"
+          cp "$arm64_dmg" release/SnapMultiACE-U1-Slicer-rev37_macOS-arm64.dmg
+          cp "$x64_dmg" release/SnapMultiACE-U1-Slicer-rev37_macOS-x86_64.dmg
+          test -s release/SnapMultiACE-U1-Slicer-rev37_macOS-arm64.dmg
+          test -s release/SnapMultiACE-U1-Slicer-rev37_macOS-x86_64.dmg
+          cd release
+          sha256sum SnapMultiACE-U1-Slicer-rev37_macOS-arm64.dmg SnapMultiACE-U1-Slicer-rev37_macOS-x86_64.dmg > SHA256SUMS-macOS.txt
+          cat SHA256SUMS-macOS.txt
+          ls -lh
+
+      - name: Write release notes
+        env:
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          cat > notes.md <<EOF
+          # SnapMultiACE U1 Slicer rev37 — macOS (version de test)
+
+          ## Français
+
+          **Version macOS de TEST, NON testée sur un vrai Mac.** Elle a été compilée et empaquetée en DMG sur les runners macOS de GitHub Actions (run ${RUN_ID}), mais personne ne l'a encore ouverte sur un Mac réel : merci de signaler le résultat de votre test (modèle de Mac, version de macOS, Apple Silicon ou Intel, ouverture de l'app, avec ou sans ACE).
+
+          - Même base **Snapmaker Orca 2.4.3** et **mêmes modifications que la release Windows rev37** (convertisseur 3MF automatique, MultiACE intégré, sans plugin).
+          - **Compatible avec ou sans ACE.**
+          - **Aucun système de buses ajouté.**
+          - Choisissez le bon DMG : **arm64** pour Apple Silicon (M1/M2/M3/M4…), **x86_64** pour Mac Intel.
+          - App **non signée et non notarisée par Apple** : ouvrez le DMG, glissez l'app dans Applications, puis clic droit sur l'app → Ouvrir. Si macOS bloque encore, autorisez-la dans Réglages Système → Confidentialité et sécurité.
+          - Vérifiez les empreintes avec SHA256SUMS-macOS.txt.
+          - Projet **indépendant et non officiel**, non affilié à Snapmaker.
+
+          ## English
+
+          **macOS TEST build, NOT tested on a real Mac yet.** Built and packaged as DMGs on GitHub Actions macOS runners (run ${RUN_ID}); please report your test result (Mac model, macOS version, Apple Silicon or Intel, app launch, with or without ACE).
+
+          - Same **Snapmaker Orca 2.4.3** base and **same changes as the Windows rev37 release** (automatic 3MF converter, built-in MultiACE, no plugin).
+          - **Works with or without ACE.**
+          - **No nozzle system added.**
+          - Pick the right DMG: **arm64** for Apple Silicon (M1/M2/M3/M4…), **x86_64** for Intel Macs.
+          - **Unsigned / not notarized** app: open the DMG, drag the app to Applications, then right-click the app → Open. If macOS still blocks it, allow it in System Settings → Privacy & Security.
+          - Verify downloads with SHA256SUMS-macOS.txt.
+          - **Independent, unofficial** project, not affiliated with Snapmaker.
+          EOF
+          cat notes.md
+
+      - name: Create or update prerelease
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+          TARGET_SHA: ${{ inputs.target_sha }}
+        run: |
+          set -euo pipefail
+          full_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TARGET_SHA" --jq .sha)
+          echo "Tag target: $full_sha"
+          title="SnapMultiACE U1 Slicer rev37 — macOS (test, non testée sur vrai Mac)"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/* --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file notes.md --prerelease
+          else
+            gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --target "$full_sha" --title "$title" --notes-file notes.md --prerelease
+          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,isPrerelease,assets
