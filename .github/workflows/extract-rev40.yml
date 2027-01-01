@@ -1,0 +1,64 @@
+name: Extraction zip rev40 (temporaire)
+on:
+  push:
+    branches:
+      - test-snapmaker-durable-etape3-20261229
+    paths:
+      - snapmaker-durable-step3-rev40-build-repo.zip
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: test-snapmaker-durable-etape3-20261229
+          fetch-depth: 0
+      - name: Verifier et extraire le zip rev40
+        shell: bash
+        run: |
+          set -euxo pipefail
+          ZIP=snapmaker-durable-step3-rev40-build-repo.zip
+          test -f "$ZIP"
+          echo "c6f347549047e4b8b37e2558e557ebc78f032d417b4b9d589946b8b0392c4345  $ZIP" | sha256sum -c -
+          python3 - "$ZIP" <<'PY'
+          import sys, zipfile
+          z=zipfile.ZipFile(sys.argv[1])
+          for n in z.namelist():
+              p=n.replace('\\','/')
+              if p.startswith('/') or p=='..' or p.startswith('../') or '/../' in p:
+                  raise SystemExit(f'chemin dangereux: {n}')
+          print(f'{len(z.namelist())} entrees zip')
+          PY
+          rm -rf /tmp/extract-rev40
+          mkdir -p /tmp/extract-rev40
+          unzip -q "$ZIP" -d /tmp/extract-rev40
+          find /tmp/extract-rev40 -type f | sort | head -n 300
+          SRC=/tmp/extract-rev40
+          if [ ! -f "$SRC/multiace.patch" ]; then
+            FOUND=$(find /tmp/extract-rev40 -name multiace.patch -type f | head -n 1)
+            test -n "$FOUND"
+            SRC=$(dirname "$FOUND")
+          fi
+          echo "SRC=$SRC"
+          test -f "$SRC/multiace.patch"
+          cp .github/workflows/build-windows.yml /tmp/build-windows.yml.bak
+          find . -mindepth 1 -maxdepth 1 ! -name .git ! -name "$ZIP" -exec rm -rf {} +
+          cp -a "$SRC"/. .
+          rm -f "$ZIP" .github/workflows/extract-rev40.yml
+          if [ ! -f .github/workflows/build-windows.yml ]; then
+            mkdir -p .github/workflows
+            cp /tmp/build-windows.yml.bak .github/workflows/build-windows.yml
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          if git diff --cached --quiet; then
+            echo "Aucun changement apres extraction"
+            exit 0
+          fi
+          git commit -m "Extraction zip rev40 buses via workflow temporaire (SHA256 c6f3475)"
+          git push origin HEAD:test-snapmaker-durable-etape3-20261229
