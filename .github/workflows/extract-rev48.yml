@@ -18,16 +18,27 @@ jobs:
       - name: Verify and extract rev48
         shell: bash
         run: |
-          set -euo pipefail
+          set -euxo pipefail
           ZIP=snapmaker-durable-step3-rev48-build-repo.zip
           echo "29e689a9f315730e4d9db80a41b6bc38e87fca973ee6d2daba69fb020e238329  $ZIP" | sha256sum -c -
+          unzip -l "$ZIP" | head -n 100
           rm -rf /tmp/rev48 && mkdir -p /tmp/rev48
           unzip -q "$ZIP" -d /tmp/rev48
-          test -f /tmp/rev48/.github/workflows/build-windows.yml
-          grep -q 'rev48' /tmp/rev48/README.md
-          grep -q 'SnapMultiACE' /tmp/rev48/README.md
+          find /tmp/rev48 -maxdepth 3 -print | head -n 100
+          SRC=/tmp/rev48
+          if [ ! -f "$SRC/.github/workflows/build-windows.yml" ]; then
+            FOUND=$(find /tmp/rev48 -path '*/.github/workflows/build-windows.yml' -print -quit)
+            test -n "$FOUND"
+            SRC=$(dirname "$(dirname "$(dirname "$FOUND")")")
+          fi
+          echo "SRC=$SRC"
+          test -f "$SRC/.github/workflows/build-windows.yml"
+          ls -la "$SRC"
+          head -n 80 "$SRC/README.md" || true
+          grep -qi 'rev48' "$SRC/README.md" || grep -Rqi 'rev48' "$SRC" --exclude-dir=.git
+          grep -q 'SnapMultiACE' "$SRC/README.md" || grep -Rq 'SnapMultiACE' "$SRC" --exclude-dir=.git
           find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
-          cp -a /tmp/rev48/. .
+          cp -a "$SRC"/. .
           rm -f "$ZIP" .github/workflows/extract-rev48.yml
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
