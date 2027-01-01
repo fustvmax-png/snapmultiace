@@ -1,6 +1,8 @@
 name: Extract rev44
 on:
-  workflow_dispatch:
+  push:
+    branches: [test-snapmaker-durable-etape3-20261229]
+    paths: [.github/workflows/extract-rev44.yml]
 permissions:
   contents: write
   actions: write
