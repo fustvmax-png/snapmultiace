@@ -1,5 +1,6 @@
 name: extract-rev48
 on:
+  workflow_dispatch:
   push:
     branches: [test-snapmaker-durable-etape3-20261229]
     paths: ['.github/workflows/extract-rev48.yml']
