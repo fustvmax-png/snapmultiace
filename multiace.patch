@@ -232,40 +232,39 @@ index 52388a4..fee2626 100644
                          for (unsigned int extruder : printing_extruders) {
                              std::vector<ObjectByExtruder::Island>& islands =
 diff --git a/src/libslic3r/GCode/ToolOrdering.cpp b/src/libslic3r/GCode/ToolOrdering.cpp
-index 369c9b8..99ad7d5 100644
+index 369c9b8..88d8ca7 100644
 --- a/src/libslic3r/GCode/ToolOrdering.cpp
 +++ b/src/libslic3r/GCode/ToolOrdering.cpp
-@@ -292,8 +292,27 @@ unsigned int LayerTools::resolve_mixed_1based(unsigned int filament_id) const
- 
- // Return a zero based extruder from the region, or extruder_override if overriden.
- unsigned int LayerTools::wall_filament(const PrintRegion &region) const
--{
--	assert(region.config().wall_filament.value > 0);
-+        } else {
-+// SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
-+// per-nozzle width/speed (jiyang1018/FOrcaSlicer,
-+// AGPL-3.0; mechanism adapted, credits in
-+// NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
-+            // Inner-only collection = IW filament;
-+            // any external loop present = OW filament
-+            // (mixed collections are split in GCode).
-+            bool has_outer = false;
-+            for (const ExtrusionEntity* ee : extrusions.entities) {
-+                if (ee->role() == erExternalPerimeter)
-+                    has_outer = true;
-+                if (const auto* coll = dynamic_cast<const ExtrusionEntityCollection*>(ee))
-+                    for (const ExtrusionEntity* inner : coll->entities)
-+                        if (inner->role() == erExternalPerimeter)
-+                            has_outer = true;
-+            }
-+            extruder = (!has_outer && region.config().inner_wall_filament.value > 0)
-+                ? (unsigned int)region.config().inner_wall_filament.value
-+                : (unsigned int)region.config().wall_filament.value;
+@@ -326,6 +326,28 @@ unsigned int LayerTools::extruder(const ExtrusionEntityCollection &extrusions, c
+             return sparse_infill_filament(region);
+         return is_solid_infill(role) ? solid_infill_filament(region) : sparse_infill_filament(region);
+     }
++    // SnapMultiACE rev47: FOrca mixed nozzles, OW/IW split,
++    // per-nozzle width/speed (jiyang1018/FOrcaSlicer,
++    // AGPL-3.0; mechanism adapted, credits in
++    // NOTICE-MULTIACE.md). Mixte OFF = stock behaviour.
++    // Inner-only collection = IW filament; any external
++    // loop present = OW filament (mixed collections are
++    // split in GCode). Adapted to Snapmaker v2.4.3
++    // LayerTools::extruder()/wall_filament() split.
++    if (this->extruder_override == 0 && region.config().inner_wall_filament.value > 0
++        && region.config().inner_wall_filament.value != region.config().wall_filament.value) {
++        bool has_outer = false;
++        for (const ExtrusionEntity* ee : extrusions.entities) {
++            if (ee->role() == erExternalPerimeter)
++                has_outer = true;
++            if (const auto* coll = dynamic_cast<const ExtrusionEntityCollection*>(ee))
++                for (const ExtrusionEntity* inner : coll->entities)
++                    if (inner->role() == erExternalPerimeter)
++                        has_outer = true;
 +        }
- 	unsigned int id = (this->extruder_override == 0) ? region.config().wall_filament.value : this->extruder_override;
- 	return resolve_mixed_1based(id) - 1;
++        if (!has_outer)
++            return resolve_mixed_1based((unsigned int)region.config().inner_wall_filament.value) - 1;
++    }
+     return wall_filament(region);
  }
-@@ -767,6 +786,28 @@ void ToolOrdering::collect_extruders(const PrintObject &object, const std::vecto
+ 
+@@ -767,6 +789,28 @@ void ToolOrdering::collect_extruders(const PrintObject &object, const std::vecto
                  }
  
                  if (something_nonoverriddable){
@@ -764,7 +763,7 @@ index 57dbb45..0bf8d9f 100644
      ((ConfigOptionBool,               ooze_prevention))
      ((ConfigOptionString,             filename_format))
 diff --git a/src/libslic3r/PrintObject.cpp b/src/libslic3r/PrintObject.cpp
-index 82fa071..1cb858f 100644
+index 82fa071..3e626c6 100644
 --- a/src/libslic3r/PrintObject.cpp
 +++ b/src/libslic3r/PrintObject.cpp
 @@ -3246,7 +3246,11 @@ PrintObjectConfig PrintObject::object_config_from_model_object(const PrintObject
@@ -830,7 +829,7 @@ index 82fa071..1cb858f 100644
      }
      // Clamp invalid extruders to the default extruder (with index 1).
      clamp_exturder_to_default(config.sparse_infill_filament,       num_extruders);
-+    clamp_feature_extruder(config.inner_wall_filament,    num_extruders);
++    clamp_exturder_to_default(config.inner_wall_filament,    num_extruders);
 +    // Stamp per-nozzle width/speed into the scalars
 +    // the engine reads (0 = leave stock scalar).
 +    multiace_stamp_per_nozzle_region(config);
