@@ -29,7 +29,6 @@
 - les **filaments, les couleurs et les réglages du créateur sont gardés tels quels** ;
 - aucune synchronisation n'est imposée : vous attribuez ensuite vos bobines ACE quand vous le souhaitez, avec **MultiACE Sync**.
 
-> 🆕 **Nouveauté rev37 : la page MakerWorld intégrée a été supprimée.** Il n'y a plus aucune page MakerWorld dans le slicer ; l'Accueil est redevenu la page **Snapmaker Cloud d'origine**. Le convertisseur automatique, lui, est **gardé inchangé** : un 3MF téléchargé ailleurs puis ouvert à la main s'ouvre toujours converti sur Préparer.
 
 ### C'est quoi ?
 
@@ -106,7 +105,6 @@ Tout se passe **en local** entre le slicer et votre imprimante : aucun compte Sn
 - the **creator's filaments, colours and settings are kept as they are**;
 - no synchronisation is forced on you: assign your ACE spools afterwards, whenever you like, with **MultiACE Sync**.
 
-> 🆕 **New in rev37: the built-in MakerWorld page has been removed.** There is no MakerWorld page in the slicer anymore; Home is back to the **original Snapmaker Cloud** page. The automatic converter is **kept unchanged**: a 3MF downloaded elsewhere and opened by hand still opens converted on Prepare.
 
 ### What is it?
 
