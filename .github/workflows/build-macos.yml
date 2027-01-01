@@ -264,7 +264,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dmg-root
-          cp -R "$APP" dmg-root/SnapMultiACE.app
+          ditto "$APP" dmg-root/SnapMultiACE.app
           app=dmg-root/SnapMultiACE.app
           /usr/libexec/PlistBuddy -c 'Set :CFBundleName SnapMultiACE' "$app/Contents/Info.plist" || true
           /usr/libexec/PlistBuddy -c 'Add :CFBundleDisplayName string SnapMultiACE' "$app/Contents/Info.plist" 2>/dev/null \
