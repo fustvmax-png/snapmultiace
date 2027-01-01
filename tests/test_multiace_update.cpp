@@ -32,12 +32,13 @@ static std::string release_json(const std::string& tag, int rev,
 
 int main() {
     // Current build identity.
-    assert(kCurrentRev == 40);
-    // Rev40 running (base rev37, mixed nozzle sizes): a rev40
-    // release is up to date, rev41 offered.
-    assert(parse_latest_release(release_json("v1.0.0-rev40", 40))
+    assert(kCurrentRev == 42);
+    // Rev42 running (base rev41, tariffs elsewhere, Device
+    // Android images): a rev42 release is up to date, rev43
+    // offered.
+    assert(parse_latest_release(release_json("v1.0.0-rev42", 42))
                .status == UpdateCheck::UpToDate);
-    assert(parse_latest_release(release_json("v1.0.0-rev41", 41))
+    assert(parse_latest_release(release_json("v1.0.0-rev43", 43))
                .status == UpdateCheck::Available);
     assert(std::string(kUpdateApiUrl).find(
                "api.github.com/repos/fustvmax-png/snapmultiace/") !=

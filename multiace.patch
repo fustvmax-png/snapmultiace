@@ -165,7 +165,7 @@ diff --git a/src/libslic3r/CMakeLists.txt b/src/libslic3r/CMakeLists.txt
 index d6b6822..6b6d1e2 100644
 --- a/src/libslic3r/CMakeLists.txt
 +++ b/src/libslic3r/CMakeLists.txt
-@@ -295,6 +295,17 @@ set(lisbslic3r_sources
+@@ -295,6 +295,18 @@ set(lisbslic3r_sources
      MinimumSpanningTree.hpp
      MixedFilament.cpp
      MixedFilament.hpp
@@ -180,6 +180,7 @@ index d6b6822..6b6d1e2 100644
 +    MultiAceTab.hpp
 +    MultiAceConfigMigration.hpp
 +    MultiAceNozzles.hpp
++    MultiAceCost.hpp
      filament_mixer.cpp
      filament_mixer.h
      filament_mixer_model.h
@@ -330,7 +331,7 @@ diff --git a/src/slic3r/GUI/MainFrame.cpp b/src/slic3r/GUI/MainFrame.cpp
 index d8d4bd4..c9c2f83 100644
 --- a/src/slic3r/GUI/MainFrame.cpp
 +++ b/src/slic3r/GUI/MainFrame.cpp
-@@ -72,6 +72,48 @@
+@@ -72,6 +72,49 @@
  #include "ConfigWizard.hpp"
  #include "Widgets/WebView.hpp"
  #include "DailyTips.hpp"
@@ -338,6 +339,7 @@ index d8d4bd4..c9c2f83 100644
 +#include "libslic3r/MultiAceDevice.hpp" // MultiACE rev8 Device panel
 +#include "libslic3r/MultiAceUpdate.hpp" // SnapMultiACE rev15 auto-update
 +#include "libslic3r/MultiAceTab.hpp" // SnapMultiACE rev37 MultiACE tab recovery
++#include "libslic3r/MultiAceCost.hpp" // SnapMultiACE rev42 spool tariffs menu
 +#include <wx/weakref.h> // SnapMultiACE rev30 tab recovery lifetime
 +#include <wx/webview.h> // SnapMultiACE rev30 MultiACE tab recovery
 +#ifdef _WIN32
@@ -379,7 +381,7 @@ index d8d4bd4..c9c2f83 100644
  
  #ifdef _WIN32
  #include <dbt.h>
-@@ -91,6 +133,1470 @@
+@@ -91,6 +134,1785 @@
  namespace Slic3r {
  namespace GUI {
  
@@ -681,9 +683,11 @@ index d8d4bd4..c9c2f83 100644
 +    // drawings sit directly on the dark background. One separate
 +    // dryer row per ACE under its photo (Android dryerRow).
 +    wxBitmap scaled_image(const char* name, int width, int height,
-+                          wxBitmap& cache, int& cache_width)
++                          wxBitmap& cache, int& cache_width,
++                          int& cache_height)
 +    {
-+        if (cache.IsOk() && cache_width == width)
++        if (cache.IsOk() && cache_width == width &&
++            cache_height == height)
 +            return cache;
 +        static bool handlers = false;
 +        if (!handlers) {
@@ -700,10 +704,87 @@ index d8d4bd4..c9c2f83 100644
 +                                         std::max(height, 1),
 +                                         wxIMAGE_QUALITY_HIGH));
 +            cache_width = width;
++            cache_height = height;
 +        }
 +        return cache;
 +    }
 +
++    // Rev42 (Fabrice: "Appareil ACE comme Android memes
++    // images"): head and white-shuttle sprites cropped from
++    // multiace_live_original.jpg, the exact same file U1 Home
++    // Android ships, with the same crop rectangles and the
++    // same rounded masks as Android makeHeadSprites (head
++    // bodyBottom 70 for head 3, h-8 otherwise; white radius
++    // 22). ace_photo.jpg is already the identical Android
++    // file and u1_printer.png is pixel-identical to Android
++    // u1_photo, so the whole Device scene now uses the
++    // Android images, nothing redrawn from memory.
++    wxBitmap sprite_image(const int rect[4], bool white,
++                          int width, int height, wxBitmap& cache,
++                          int& cache_width, int& cache_height)
++    {
++        if (cache.IsOk() && cache_width == width &&
++            cache_height == height)
++            return cache;
++        if (!m_live_img.IsOk()) {
++            static bool handlers = false;
++            if (!handlers) {
++                wxInitAllImageHandlers();
++                handlers = true;
++            }
++            const boost::filesystem::path path =
++                boost::filesystem::path(Slic3r::resources_dir()) /
++                "multiace" / "multiace_live_original.jpg";
++            m_live_img.LoadFile(wxString::FromUTF8(path.string()));
++        }
++        if (!m_live_img.IsOk())
++            return wxBitmap();
++        wxImage sprite = m_live_img.GetSubImage(
++            wxRect(rect[0], rect[1], rect[2] - rect[0],
++                   rect[3] - rect[1]));
++        if (!sprite.IsOk())
++            return wxBitmap();
++        const int w = sprite.GetWidth(), h = sprite.GetHeight();
++        sprite.InitAlpha();
++        auto inside_rounded = [](double x, double y, double left,
++                                 double top, double right,
++                                 double bottom, double radius) {
++            if (x < left || x > right || y < top || y > bottom)
++                return false;
++            const double cx = std::max(left + radius,
++                                       std::min(x, right - radius));
++            const double cy = std::max(top + radius,
++                                       std::min(y, bottom - radius));
++            const double dx = x - cx, dy = y - cy;
++            return dx * dx + dy * dy <= radius * radius;
++        };
++        for (int y = 0; y < h; ++y) {
++            for (int x = 0; x < w; ++x) {
++                bool inside;
++                if (white) {
++                    inside = inside_rounded(x, y, 2, 2, w - 2,
++                                            h - 2, 22);
++                } else {
++                    const double body_bottom =
++                        rect[0] == multiace::kHeadSpriteRect[2][0]
++                            ? 70 : h - 8;
++                    inside = inside_rounded(x, y, 5, 18, w - 5,
++                                            body_bottom, 10) ||
++                             (x >= 17 && x <= 35 && y <= 25) ||
++                             inside_rounded(x, y, w / 2.0 - 13, 1,
++                                            w / 2.0 + 13, 27, 13);
++                }
++                if (!inside)
++                    sprite.SetAlpha(x, y, 0);
++            }
++        }
++        cache = wxBitmap(sprite.Scale(std::max(width, 1),
++                                      std::max(height, 1),
++                                      wxIMAGE_QUALITY_HIGH));
++        cache_width = width;
++        cache_height = height;
++        return cache;
++    }
 +    void paint()
 +    {
 +        wxAutoBufferedPaintDC dc(m_canvas);
@@ -900,7 +981,7 @@ index d8d4bd4..c9c2f83 100644
 +            const auto p = ace_placement(order);
 +            const double w = 400 * p.s, h = 258 * p.s;
 +            wxBitmap bmp = scaled_image("ace_photo.jpg", X(w), X(h),
-+                                        m_ace_bmp, m_ace_bmp_w);
++                                        m_ace_bmp, m_ace_bmp_w, m_ace_bmp_h);
 +            if (bmp.IsOk())
 +                dc.DrawBitmap(bmp, X(p.x), X(p.y), false);
 +            else {
@@ -1165,12 +1246,162 @@ index d8d4bd4..c9c2f83 100644
 +                 group.unit});
 +        }
 +
-+        // Origin spools (Head feeders / Normal), vertical, no card.
-+        if (!feeder_group.lanes.empty()) {
-+            const double panel_x = origin_panel ? 42 : 182.5;
-+            const double panel_w = origin_panel
-+                                       ? (ace_count == 1 ? 408 : 180)
-+                                       : 580;
++        // Rev42: origin spools. Head = the Android origin
++        // panel exactly (drawOriginPanel: dark green card,
++        // ORIGINE title, vertical spools at the Android
++        // geometry per ACE count, T/material pill under each,
++        // green "EN ACTION" pill only on the spool really
++        // printing, filament tube down to its head). Normal
++        // (no ACE) keeps the rev10 feeder spools, no card.
++        if (!feeder_group.lanes.empty() && origin_panel) {
++            const auto panel =
++                multiace::origin_panel_placement(ace_count);
++            if (panel) {
++                const double px = (*panel)[0], py = (*panel)[1];
++                const double pw = (*panel)[2], ph = (*panel)[3];
++                dc.SetPen(wxPen(wxColour(0, 0, 0), 1));
++                dc.SetBrush(wxBrush(wxColour(0, 0, 0)));
++                dc.DrawEllipse(X(px + 18), X(py + ph - 12),
++                               X(pw - 36), X(30));
++                dc.SetPen(wxPen(wxColour(52, 199, 123),
++                                std::max(X(2), 1)));
++                dc.SetBrush(wxBrush(wxColour(8, 35, 27)));
++                dc.DrawRoundedRectangle(X(px), X(py), X(pw), X(ph),
++                                        X(24));
++                text_center(wxString::FromUTF8("ORIGINE"),
++                            px + pw / 2, py + 32, 21, true,
++                            wxColour(52, 199, 123));
++                const int n = int(feeder_group.lanes.size());
++                for (int i = 0; i < n; ++i) {
++                    const int lane_idx = feeder_group.lanes[i];
++                    const auto& lane = m_view.parsed.lanes[lane_idx];
++                    const auto geo = multiace::origin_spool_geometry(
++                        ace_count, i, n);
++                    if (!geo)
++                        continue;
++                    const double cx = geo->cx, cy = geo->cy;
++                    const double w = geo->w, h = geo->h;
++                    const double top = cy - h / 2;
++                    const double bottom = cy + h / 2;
++                    const bool active =
++                        lane_idx == m_view.active_lane;
++                    const bool ready = lane.ready;
++                    const wxColour base = lane_colour(lane);
++                    // Tube to its head (Android drawOriginTubes:
++                    // grey under, true color over, white core,
++                    // moving dots only when really printing).
++                    if (ready && lane.head >= 0 && lane.head < 4) {
++                        const double ex = printer_x +
++                            head_centers[lane.head] * printer_scale;
++                        const double ey = printer_y +
++                            (multiace::kHeadTopY + 2) * printer_scale;
++                        draw_path(cx, bottom + 6, ex, ey, base,
++                                  active);
++                    }
++                    dc.SetPen(wxPen(wxColour(0, 0, 0), 1));
++                    dc.SetBrush(wxBrush(wxColour(0, 0, 0)));
++                    dc.DrawEllipse(X(cx - w / 2), X(bottom - 4),
++                                   X(w), X(20));
++                    if (!ready) {
++                        // Empty support, no color invented.
++                        dc.SetPen(wxPen(wxColour(35, 40, 48), 1));
++                        dc.SetBrush(wxBrush(wxColour(35, 40, 48)));
++                        dc.DrawRoundedRectangle(
++                            X(cx - 30), X(top + 16), X(60),
++                            X(h - 32), X(12));
++                        dc.SetBrush(wxBrush(wxColour(58, 65, 76)));
++                        dc.DrawEllipse(X(cx - w / 2), X(top), X(w),
++                                       X(24));
++                        dc.DrawEllipse(X(cx - w / 2),
++                                       X(bottom - 24), X(w), X(24));
++                    } else {
++                        const double body_x = cx - w / 2 + 6;
++                        const double body_w = w - 12;
++                        for (int band = 0; band < 24; ++band) {
++                            const double f = band / 23.0;
++                            const wxColour c = shade_colour(
++                                base,
++                                0.56 + 0.60 * std::sin(
++                                    3.14159265 * std::pow(f, 0.78)));
++                            dc.SetPen(wxPen(c, 1));
++                            dc.SetBrush(wxBrush(c));
++                            dc.DrawRectangle(
++                                X(body_x + band * body_w / 24),
++                                X(top + 12), X(body_w / 24) + 1,
++                                X(h - 24));
++                        }
++                        dc.SetClippingRegion(X(body_x), X(top + 12),
++                                             X(body_w), X(h - 24));
++                        const double offset =
++                            active ? std::fmod(m_angle / 3.0, 11.0)
++                                   : 0;
++                        dc.SetPen(wxPen(wxColour(255, 255, 255),
++                                        std::max(X(2), 1)));
++                        for (double lx = body_x - 11 + offset;
++                             lx < body_x + body_w; lx += 11)
++                            dc.DrawLine(X(lx), X(top + 12), X(lx),
++                                        X(bottom - 12));
++                        dc.DestroyClippingRegion();
++                        // Top/bottom flanges + hub (Android).
++                        for (double flange_top :
++                             {top, bottom - 22}) {
++                            dc.SetPen(wxPen(wxColour(17, 20, 25),
++                                            1));
++                            dc.SetBrush(
++                                wxBrush(wxColour(17, 20, 25)));
++                            dc.DrawEllipse(X(cx - w / 2),
++                                           X(flange_top), X(w),
++                                           X(22));
++                        }
++                        dc.SetPen(wxPen(shade_colour(base, 1.08),
++                                        1));
++                        dc.SetBrush(
++                            wxBrush(shade_colour(base, 1.08)));
++                        dc.DrawEllipse(X(cx - w / 2 + 14), X(top + 3),
++                                       X(w - 28), X(14));
++                        dc.SetPen(wxPen(wxColour(12, 14, 17), 1));
++                        dc.SetBrush(wxBrush(wxColour(12, 14, 17)));
++                        dc.DrawCircle(X(cx), X(cy), X(9));
++                    }
++                    if (active) {
++                        dc.SetPen(wxPen(wxColour(245, 165, 60),
++                                        std::max(X(4), 2)));
++                        dc.SetBrush(*wxTRANSPARENT_BRUSH);
++                        dc.DrawRoundedRectangle(
++                            X(cx - w / 2 - 7), X(top - 7),
++                            X(w + 14), X(h + 14), X(16));
++                        pill(cx, top + 2, 150, 34,
++                             wxColour(52, 199, 123), false);
++                        text_center(wxString::FromUTF8("EN ACTION"),
++                                    cx, top + 2, 17, true,
++                                    wxColour(4, 32, 22));
++                    }
++                    std::string label =
++                        "T" + std::to_string(lane.head + 1);
++                    label += ready
++                        ? (lane.material && !lane.material->empty()
++                               ? " · " + *lane.material
++                               : "")
++                        : " · Vide";
++                    const double label_w =
++                        std::min(158.0, std::max(104.0, w + 44));
++                    pill(geo->label_cx, geo->label_cy, label_w, 38,
++                         active ? wxColour(6, 66, 44)
++                                : wxColour(18, 24, 31),
++                         active);
++                    text_center(wxString::FromUTF8(label),
++                                geo->label_cx, geo->label_cy, 18,
++                                true, wxColour(255, 255, 255));
++                    m_hit.push_back(
++                        {wxRect(X(cx - w / 2 - 10), X(py), X(w + 20),
++                                X(ph)),
++                         lane_idx});
++                }
++            }
++        } else if (!feeder_group.lanes.empty()) {
++            // Normal, no ACE: rev10 feeder spools, no card.
++            const double panel_x = 182.5;
++            const double panel_w = 580;
 +            const double panel_y = 62;
 +            const int n = int(feeder_group.lanes.size());
 +            for (int i = 0; i < n; ++i) {
@@ -1231,7 +1462,6 @@ index d8d4bd4..c9c2f83 100644
 +                     lane_idx});
 +            }
 +        }
-+
 +        // White U1 drawing below, no frame around it.
 +        dc.SetPen(wxPen(wxColour(0, 0, 0), 1));
 +        dc.SetBrush(wxBrush(wxColour(0, 0, 0)));
@@ -1240,7 +1470,7 @@ index d8d4bd4..c9c2f83 100644
 +                       X(printer_w - 60 * printer_scale),
 +                       X(36 * printer_scale));
 +        wxBitmap u1 = scaled_image("u1_printer.png", X(printer_w),
-+                                   X(printer_h), m_u1_bmp, m_u1_bmp_w);
++                                   X(printer_h), m_u1_bmp, m_u1_bmp_w, m_u1_bmp_h);
 +        if (u1.IsOk())
 +            dc.DrawBitmap(u1, X(printer_x), X(printer_y), true);
 +        // T1-T4 badges on the printer (Android drawHeadLabels).
@@ -1252,24 +1482,102 @@ index d8d4bd4..c9c2f83 100644
 +            text_center(wxString::Format("T%d", head + 1), cx, cy, 18,
 +                        true, wxColour(255, 255, 255));
 +        }
-+        // White head card in action, as the Android capture.
-+        if (active_head >= 0) {
-+            const auto& lane = m_view.parsed.lanes[m_view.active_lane];
-+            const double cx = printer_x + printer_w / 2;
-+            const double cy = printer_y + 210 * printer_scale;
-+            dc.SetPen(wxPen(wxColour(210, 215, 220), 1));
-+            dc.SetBrush(wxBrush(wxColour(250, 250, 250)));
-+            dc.DrawRoundedRectangle(X(cx - 52), X(cy - 62), X(104),
-+                                    X(124), X(14));
-+            text_center(wxString::FromUTF8(
-+                            "T" + std::to_string(active_head + 1) +
-+                            (lane.material && !lane.material->empty()
-+                                 ? " " + *lane.material
-+                                 : "")),
-+                        cx, cy - 34, 19, true, wxColour(30, 35, 42));
-+            dc.SetPen(wxPen(lane_colour(lane), 1));
-+            dc.SetBrush(wxBrush(lane_colour(lane)));
-+            dc.DrawCircle(X(cx), X(cy + 22), X(26));
++        // Rev42: parked heads + white shuttle, Android
++        // drawHeads with the same sprite image. Idle: head 3
++        // hidden behind the white at home, label "U1".
++        // Printing: the active head is hidden, label
++        // "T<n> material" on the white. No attach slide.
++        {
++            const int hidden = active_head >= 0 ? active_head : 2;
++            for (int head = 0; head < 4; ++head) {
++                if (head == hidden)
++                    continue;
++                const double hx = printer_x +
++                    (head_centers[head] - 30) * printer_scale;
++                const double hy = printer_y +
++                    multiace::kHeadTopY * printer_scale;
++                const int sw = X(84 * printer_scale * 54.0 / 84.0);
++                const int sh = X(112 * printer_scale * 54.0 / 84.0);
++                wxBitmap sprite = sprite_image(
++                    multiace::kHeadSpriteRect[1], false, sw, sh,
++                    m_head_bmp, m_head_bmp_w, m_head_bmp_h);
++                if (sprite.IsOk())
++                    dc.DrawBitmap(sprite, X(hx), X(hy), true);
++                // Clean head module over the sprite (Android).
++                const double cx = printer_x +
++                    head_centers[head] * printer_scale;
++                dc.SetPen(wxPen(wxColour(23, 26, 32), 1));
++                dc.SetBrush(wxBrush(wxColour(23, 26, 32)));
++                dc.DrawRoundedRectangle(
++                    X(cx - 25 * printer_scale),
++                    X(printer_y + (multiace::kHeadTopY + 16) *
++                                      printer_scale),
++                    X(50 * printer_scale), X(58 * printer_scale),
++                    X(8 * printer_scale));
++                dc.SetBrush(wxBrush(wxColour(42, 47, 56)));
++                dc.DrawRoundedRectangle(
++                    X(cx - 25 * printer_scale),
++                    X(printer_y + (multiace::kHeadTopY + 16) *
++                                      printer_scale),
++                    X(50 * printer_scale), X(16 * printer_scale),
++                    X(8 * printer_scale));
++                dc.SetPen(wxPen(wxColour(245, 181, 1),
++                                std::max(X(2.5 * printer_scale), 1)));
++                for (double side : {-28.0, 28.0}) {
++                    const double lx = cx + side * printer_scale;
++                    dc.DrawLine(
++                        X(lx),
++                        X(printer_y + (multiace::kHeadTopY + 26) *
++                                          printer_scale),
++                        X(lx),
++                        X(printer_y + (multiace::kHeadTopY + 78) *
++                                          printer_scale));
++                }
++                dc.SetPen(wxPen(wxColour(198, 48, 49), 1));
++                dc.SetBrush(wxBrush(wxColour(198, 48, 49)));
++                dc.DrawRoundedRectangle(
++                    X(cx - 10 * printer_scale),
++                    X(printer_y + (multiace::kHeadTopY + 50) *
++                                      printer_scale),
++                    X(20 * printer_scale), X(8 * printer_scale),
++                    X(4 * printer_scale));
++            }
++            // Rails in front of the heads (Android drawRails).
++            for (double rail_y : {145.0, 189.0}) {
++                const double y = printer_y + rail_y * printer_scale;
++                dc.SetPen(wxPen(wxColour(178, 185, 195),
++                                std::max(X(3.4 * printer_scale), 1)));
++                dc.DrawLine(X(printer_x + 150 * printer_scale), X(y),
++                            X(printer_x + 560 * printer_scale), X(y));
++            }
++            // White shuttle at home, same sprite as Android.
++            const double white_x = printer_x +
++                multiace::kWhiteHomeX * printer_scale;
++            const double white_y = printer_y +
++                multiace::kWhiteRect[1] * printer_scale;
++            const int ww = X((multiace::kWhiteRect[2] -
++                              multiace::kWhiteRect[0]) *
++                             printer_scale * 0.82);
++            const int wh = X((multiace::kWhiteRect[3] -
++                              multiace::kWhiteRect[1]) *
++                             printer_scale * 0.82);
++            wxBitmap white = sprite_image(
++                multiace::kWhiteSpriteRect, true, ww, wh,
++                m_white_bmp, m_white_bmp_w, m_white_bmp_h);
++            if (white.IsOk())
++                dc.DrawBitmap(white, X(white_x), X(white_y), true);
++            std::string shuttle = "U1";
++            if (active_head >= 0) {
++                const auto& lane = m_view.parsed.lanes[m_view.active_lane];
++                shuttle = "T" + std::to_string(active_head + 1);
++                if (lane.material && !lane.material->empty())
++                    shuttle += " " + *lane.material;
++            }
++            text_center(wxString::FromUTF8(shuttle),
++                        white_x + ww / scale / 2,
++                        white_y + 54 * printer_scale,
++                        15 * printer_scale, true,
++                        wxColour(52, 58, 66));
 +        }
 +        // Bottom T chips with true-color dots (Android file spools).
 +        const double chip_y = printer_y + printer_h + 42;
@@ -1842,15 +2150,24 @@ index d8d4bd4..c9c2f83 100644
 +    std::vector<std::pair<wxRect, int>> m_dry_hit;
 +    wxBitmap m_ace_bmp;
 +    wxBitmap m_u1_bmp;
++    wxBitmap m_head_bmp;  // rev42 Android head sprite
++    wxBitmap m_white_bmp; // rev42 Android white sprite
++    wxImage m_live_img;   // rev42 multiace_live_original.jpg
 +    int m_ace_bmp_w{0};
++    int m_ace_bmp_h{0};
 +    int m_u1_bmp_w{0};
++    int m_u1_bmp_h{0};
++    int m_head_bmp_w{0};
++    int m_head_bmp_h{0};
++    int m_white_bmp_w{0};
++    int m_white_bmp_h{0};
 +};
 +
 +
  wxDEFINE_EVENT(EVT_SELECT_TAB, wxCommandEvent);
  wxDEFINE_EVENT(EVT_HTTP_ERROR, wxCommandEvent);
  wxDEFINE_EVENT(EVT_SHOW_IP_DIALOG, wxCommandEvent);
-@@ -461,8 +1967,57 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
+@@ -461,8 +2283,57 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
  #endif // __WINDOWS__
  
  
@@ -1908,7 +2225,7 @@ index d8d4bd4..c9c2f83 100644
      // initialize layout from config
      update_layout();
      sizer->SetSizeHints(this);
-@@ -536,6 +2091,23 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
+@@ -536,6 +2407,23 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
              event.Veto();
              return;
          }
@@ -1932,7 +2249,7 @@ index d8d4bd4..c9c2f83 100644
  
      #if 0 // BBS
          //if (m_plater != nullptr) {
-@@ -1245,6 +2817,12 @@ void MainFrame::init_tabpanel() {
+@@ -1245,6 +3133,12 @@ void MainFrame::init_tabpanel() {
              }
          }
  
@@ -1945,7 +2262,7 @@ index d8d4bd4..c9c2f83 100644
          if (panel)
              panel->SetFocus();
  
-@@ -1291,14 +2869,24 @@ void MainFrame::init_tabpanel() {
+@@ -1291,14 +3185,24 @@ void MainFrame::init_tabpanel() {
      m_monitor->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_monitor, _L("Device"), std::string("tab_monitor_active"), std::string("tab_monitor_active"), false);
  
@@ -1972,7 +2289,7 @@ index d8d4bd4..c9c2f83 100644
  
      if (wxGetApp().is_enable_multi_machine()) {
          m_multi_machine = new MultiMachinePage(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
-@@ -1311,6 +2899,126 @@ void MainFrame::init_tabpanel() {
+@@ -1311,6 +3215,134 @@ void MainFrame::init_tabpanel() {
      m_project->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_project, _L("Project"), std::string("tab_auxiliary_active"), std::string("tab_auxiliary_active"), false);
  
@@ -1995,9 +2312,14 @@ index d8d4bd4..c9c2f83 100644
 +            wxString::FromUTF8("Recharger"));
 +        auto* multiace_address = new wxButton(m_multiace_page, wxID_ANY,
 +            wxString::FromUTF8("Changer d'adresse"));
++        // Rev42: spool tariffs live here (and in the Help
++        // menu), not on the Imprimer page anymore.
++        auto* multiace_tariffs = new wxButton(m_multiace_page, wxID_ANY,
++            wxString::FromUTF8("Tarifs bobine"));
 +        multiace_bar->Add(multiace_title, 1, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(10));
 +        multiace_bar->Add(multiace_reload, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
-+        multiace_bar->Add(multiace_address, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
++        multiace_bar->Add(multiace_address, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
++        multiace_bar->Add(multiace_tariffs, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
 +        auto* multiace_status = new wxStaticText(m_multiace_page, wxID_ANY, wxEmptyString);
 +        multiace_status->SetForegroundColour(wxColour(105, 115, 128));
 +        m_multiace_status = multiace_status;
@@ -2011,6 +2333,9 @@ index d8d4bd4..c9c2f83 100644
 +        });
 +        multiace_address->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
 +            multiace_prompt_address();
++        });
++        multiace_tariffs->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
++            multiace_prompt_tariffs();
 +        });
 +        // Rev30 isolation/recovery: this tab tracks its OWN load
 +        // state (events of this page only). LOADED on the stock
@@ -2099,7 +2424,7 @@ index d8d4bd4..c9c2f83 100644
      m_calibration = new CalibrationPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
      m_calibration->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_calibration, _L("Calibration"), std::string("tab_calibration_active"), std::string("tab_calibration_active"), false);
-@@ -1329,15 +3037,226 @@ void MainFrame::init_tabpanel() {
+@@ -1329,15 +3361,303 @@ void MainFrame::init_tabpanel() {
      }
  }
  
@@ -2133,6 +2458,83 @@ index d8d4bd4..c9c2f83 100644
 +    m_multiace_needs_reload = true;
 +    m_multiace_auto_reloads = 0;
 +    multiace_tab_activated(true);
++}
++
++// Rev42 (Fabrice: tariffs menu elsewhere): spool price +
++// full spool weight are set here, from the MultiACE tab bar
++// or the Help menu, NOT on the Imprimer page anymore. Same
++// remembered config keys as rev41, so values already set
++// there are kept; the Imprimer page only shows the cost
++// line. Local settings only, no printer/multiACE setting
++// touched, electricity not included.
++void MainFrame::multiace_prompt_tariffs()
++{
++    const multiace::SpoolCostSettings current =
++        multiace::spool_cost_from_config(
++            wxGetApp().app_config->get("multiace", "spool_price_eur"),
++            wxGetApp().app_config->get("multiace", "spool_weight_g"));
++    wxDialog dlg(this, wxID_ANY,
++                 wxString::FromUTF8("Tarifs bobine"));
++    auto* sizer = new wxBoxSizer(wxVERTICAL);
++    auto* intro = new wxStaticText(&dlg, wxID_ANY, wxString::FromUTF8(
++        "Prix payé pour une bobine et poids de la bobine pleine.\n"
++        "Le coût de la pièce s'affiche sur la page Imprimer."));
++    sizer->Add(intro, 0, wxALL, FromDIP(12));
++    auto* grid = new wxFlexGridSizer(2, FromDIP(8), FromDIP(10));
++    auto* price_spin = new wxSpinCtrlDouble(
++        &dlg, wxID_ANY, wxEmptyString, wxDefaultPosition,
++        wxSize(FromDIP(110), FromDIP(32)), wxSP_ARROW_KEYS,
++        multiace::kSpoolPriceMinEur, multiace::kSpoolPriceMaxEur,
++        current.price_eur, 0.5);
++    price_spin->SetDigits(2);
++    auto* weight_spin = new wxSpinCtrl(
++        &dlg, wxID_ANY, wxEmptyString, wxDefaultPosition,
++        wxSize(FromDIP(110), FromDIP(32)), wxSP_ARROW_KEYS,
++        int(multiace::kSpoolWeightMinG),
++        int(multiace::kSpoolWeightMaxG),
++        int(current.spool_weight_g + 0.5));
++    grid->Add(new wxStaticText(&dlg, wxID_ANY,
++                               wxString::FromUTF8("Prix bobine (€)")),
++              0, wxALIGN_CENTER_VERTICAL);
++    grid->Add(price_spin, 0, wxALIGN_CENTER_VERTICAL);
++    grid->Add(new wxStaticText(&dlg, wxID_ANY, wxString::FromUTF8(
++                               "Poids bobine pleine (g)")),
++              0, wxALIGN_CENTER_VERTICAL);
++    grid->Add(weight_spin, 0, wxALIGN_CENTER_VERTICAL);
++    sizer->Add(grid, 0, wxLEFT | wxRIGHT, FromDIP(12));
++    auto* per_kg = new wxStaticText(&dlg, wxID_ANY, wxEmptyString);
++    sizer->Add(per_kg, 0, wxALL, FromDIP(12));
++    auto refresh_per_kg = [&]() {
++        const multiace::SpoolCostSettings settings =
++            multiace::clamp_spool_cost(
++                {price_spin->GetValue(),
++                 double(weight_spin->GetValue())});
++        per_kg->SetLabel(wxString::Format(
++            wxString::FromUTF8("Soit %.2f € par kg de filament."),
++            multiace::spool_price_per_kg(settings)));
++    };
++    price_spin->Bind(wxEVT_SPINCTRLDOUBLE,
++                     [&](wxSpinDoubleEvent&) { refresh_per_kg(); });
++    price_spin->Bind(wxEVT_TEXT,
++                     [&](wxCommandEvent&) { refresh_per_kg(); });
++    weight_spin->Bind(wxEVT_SPINCTRL,
++                      [&](wxSpinEvent&) { refresh_per_kg(); });
++    weight_spin->Bind(wxEVT_TEXT,
++                      [&](wxCommandEvent&) { refresh_per_kg(); });
++    refresh_per_kg();
++    sizer->Add(dlg.CreateButtonSizer(wxOK | wxCANCEL), 0,
++               wxEXPAND | wxALL, FromDIP(12));
++    dlg.SetSizerAndFit(sizer);
++    if (dlg.ShowModal() != wxID_OK)
++        return; // Annuler: nothing saved, old tariffs kept
++    const multiace::SpoolCostSettings settings =
++        multiace::clamp_spool_cost(
++            {price_spin->GetValue(),
++             double(weight_spin->GetValue())});
++    wxGetApp().app_config->set("multiace", "spool_price_eur",
++                               std::to_string(settings.price_eur));
++    wxGetApp().app_config->set("multiace", "spool_weight_g",
++                               std::to_string(settings.spool_weight_g));
 +}
 +
 +// Rev30: find the real wxWebView inside a PrinterWebView panel
@@ -2329,7 +2731,7 @@ index d8d4bd4..c9c2f83 100644
              m_tabpanel->RemovePage(idx);
          }
  
-@@ -1374,7 +3293,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1374,7 +3694,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
  #endif // _MSW_DARK_MODE
  
      } else {
@@ -2338,7 +2740,7 @@ index d8d4bd4..c9c2f83 100644
              return;
  
          if ((idx = m_tabpanel->FindPage(m_calibration)) != wxNOT_FOUND) {
-@@ -1389,16 +3308,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1389,16 +3709,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
              m_monitor->Show(false);
              m_tabpanel->RemovePage(idx);
          }
@@ -2365,7 +2767,7 @@ index d8d4bd4..c9c2f83 100644
                                 std::string("tab_monitor_active"));
      }
  }
-@@ -2397,6 +4322,444 @@ static const wxString sep = " - ";
+@@ -2397,6 +4723,444 @@ static const wxString sep = " - ";
  static const wxString sep = "\t";
  #endif
  
@@ -2810,7 +3212,7 @@ index d8d4bd4..c9c2f83 100644
  static wxMenu* generate_help_menu()
  {
      wxMenu* helpMenu = new wxMenu();
-@@ -2431,7 +4794,10 @@ static wxMenu* generate_help_menu()
+@@ -2431,10 +5195,27 @@ static wxMenu* generate_help_menu()
      append_menu_item(
          helpMenu, wxID_ANY, _L("Check for Update"), _L("Check for Update"),
          [](wxCommandEvent&) {
@@ -2822,6 +3224,23 @@ index d8d4bd4..c9c2f83 100644
          }, "", nullptr, []() {
              return true;
          });
++
++    // SnapMultiACE rev42: spool tariffs (print cost) in the
++    // menu, elsewhere than the Imprimer page.
++    append_menu_item(
++        helpMenu, wxID_ANY,
++        wxString::FromUTF8("Tarifs bobine (coût d'impression)…"),
++        wxString::FromUTF8("Prix et poids de la bobine pour le coût "
++                           "affiché sur la page Imprimer"),
++        [](wxCommandEvent&) {
++            if (wxGetApp().mainframe)
++                wxGetApp().mainframe->multiace_prompt_tariffs();
++        }, "", nullptr, []() {
++            return true;
++        });
+ 
+     append_menu_item(
+         helpMenu, wxID_ANY, _L("Check for Process Preset Updates"), _L("Check for Process Preset Updates"),
 diff --git a/src/slic3r/GUI/MainFrame.hpp b/src/slic3r/GUI/MainFrame.hpp
 index b56d19e..dbd2b07 100644
 --- a/src/slic3r/GUI/MainFrame.hpp
@@ -2834,7 +3253,7 @@ index b56d19e..dbd2b07 100644
  #include "libslic3r/PrintConfig.hpp"
  
  #include <wx/frame.h>
-@@ -389,10 +390,57 @@ public:
+@@ -389,10 +390,58 @@ public:
      //AuxiliaryPanel*       m_auxiliary{ nullptr };
      MultiMachinePage*     m_multi_machine{ nullptr };
      ProjectPanel*         m_project{ nullptr };
@@ -2859,6 +3278,7 @@ index b56d19e..dbd2b07 100644
 +    void*                 m_multiace_health_timer{ nullptr };
 +    void multiace_tab_activated(bool force_reload = false);
 +    void multiace_prompt_address();
++    void multiace_prompt_tariffs(); // rev42 spool price/weight
 +    void multiace_mark_needs_reload(const char* reason);
 +    void multiace_install_recovery_handlers();
 +    // SnapMultiACE rev15: automatic update from our GitHub Releases
@@ -2896,7 +3316,7 @@ diff --git a/src/slic3r/GUI/Plater.cpp b/src/slic3r/GUI/Plater.cpp
 index e8894df..9ab7ad4 100644
 --- a/src/slic3r/GUI/Plater.cpp
 +++ b/src/slic3r/GUI/Plater.cpp
-@@ -10,6 +10,13 @@
+@@ -10,6 +10,14 @@
  #include "libslic3r/Config.hpp"
  #include "libslic3r/MixedFilament.hpp"
  #include "libslic3r/MixedFilamentConfigRemap.hpp"
@@ -2905,12 +3325,13 @@ index e8894df..9ab7ad4 100644
 +#include "libslic3r/MultiAceDevice.hpp" // MultiACE rev8 compact plans + Device
 +#include "libslic3r/MultiAceConvert3mf.hpp" // SnapMultiACE rev25 any foreign 3MF -> U1
 +#include "libslic3r/MultiAceNozzles.hpp" // SnapMultiACE rev40 mixed nozzle sizes T1-T4
++#include "libslic3r/MultiAceCost.hpp" // SnapMultiACE rev42 print cost line, tariffs elsewhere
 +#include <climits> // SnapMultiACE rev29 INT_MIN/INT_MAX option ranges
 +#include "../Utils/Http.hpp"
  #include "libslic3r/filament_mixer.h"
  #include "common_func/common_func.hpp"
  #include "slic3r/Utils/SnapLogClient.hpp"
-@@ -69,6 +76,20 @@
+@@ -69,6 +77,20 @@
  #include <wx/gauge.h>
  #include <wx/slider.h>
  #include <wx/textctrl.h>
@@ -2931,7 +3352,7 @@ index e8894df..9ab7ad4 100644
  #include <wx/weakref.h>
  #ifdef _WIN32
  #include <wx/richtooltip.h>
-@@ -3142,6 +3163,16 @@ Sidebar::Sidebar(Plater *parent)
+@@ -3142,6 +3164,16 @@ Sidebar::Sidebar(Plater *parent)
      });
      p->m_bpButton_add_filament = add_btn;
  
@@ -2948,7 +3369,7 @@ index e8894df..9ab7ad4 100644
      h_physical_title->Add(sync_filament_btn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
      h_physical_title->Add(del_btn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(4));
      h_physical_title->Add(add_btn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
-@@ -3610,7 +3641,11 @@ void Sidebar::update_all_preset_comboboxes(bool reload_printer_view)
+@@ -3610,7 +3642,11 @@ void Sidebar::update_all_preset_comboboxes(bool reload_printer_view)
  
              p_mainframe->set_print_button_to_default(print_btn_type);
          } else {
@@ -2961,7 +3382,7 @@ index e8894df..9ab7ad4 100644
                                                               MainFrame::PrintSelectType::eSendGcode;
              p_mainframe->set_print_button_to_default(print_btn_type);
  
-@@ -9001,107 +9036,3941 @@ void Sidebar::cleanup_unused_filaments_after_batch_match(const BatchMatchResult
+@@ -9001,107 +9037,3955 @@ void Sidebar::cleanup_unused_filaments_after_batch_match(const BatchMatchResult
          }
      }
  
@@ -5797,15 +6218,29 @@ index e8894df..9ab7ad4 100644
 +            mins / 60, mins % 60), false),
 +            0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
 +    }
-+    if (total_grams > 0.0) {
-+        model_infos->Add(card_text(model_card.second, wxString::Format(
-+            wxString::FromUTF8("Matière estimée : %.1f g"),
-+            total_grams), false),
-+            0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
-+    }
++    // Rev42 print cost: the cost line stays here, the
++    // tariffs themselves moved elsewhere (MultiACE tab bar
++    // "Tarifs bobine" + Help menu, same remembered config
++    // keys as rev41). Grams are the slice estimate above
++    // (model + support + wipe tower); unknown grams = "--",
++    // never invented. Display only: assignment, options and
++    // the direct launch are unchanged, no printer or
++    // multiACE setting is touched, electricity not included.
++    const multiace::SpoolCostSettings cost_settings =
++        multiace::spool_cost_from_config(
++            wxGetApp().app_config->get("multiace", "spool_price_eur"),
++            wxGetApp().app_config->get("multiace", "spool_weight_g"));
++    const auto print_cost =
++        multiace::print_cost_eur(total_grams, cost_settings);
++    model_infos->Add(card_text(model_card.second,
++        (total_grams > 0.0 && print_cost)
++            ? wxString::Format(wxString::FromUTF8(
++                  "Matière estimée : %.1f g · Coût : %.2f €"),
++                  total_grams, *print_cost)
++            : wxString::FromUTF8("Coût estimé : -- €"), true),
++        0, wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(8));
 +    model_row->Add(model_infos, 1, wxEXPAND);
 +    model_card.first->Add(model_row, 0, wxEXPAND);
-+
 +    // Select Printer: U1 image, name, connection state, Reconnecter.
 +    // Rev12 (Fabrice 2026-12-30): the same U1 drawing as the
 +    // Android app (u1_printer.png, already bundled for the Device
@@ -6987,7 +7422,7 @@ index e8894df..9ab7ad4 100644
  {
      // Force load ams list
      auto obj = wxGetApp().getDeviceManager()->get_selected_machine();
-@@ -9259,15 +13128,41 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
+@@ -9259,15 +13143,41 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
      const bool         mixed_diameters = std::any_of(nozzle_diameters.begin() + 1,
                                                       nozzle_diameters.end(),
                                                       [&](const std::string& diameter) { return diameter != first_diameter; });
@@ -7037,7 +7472,7 @@ index e8894df..9ab7ad4 100644
          }
      } else {
          std::string diameter = first_diameter;
-@@ -9283,7 +13178,7 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
+@@ -9283,7 +13193,7 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
      if (!machine_info.nozzle_volume_types.empty())
          GUI::FlowType::set_nozzle_volume_types(machine_info.nozzle_volume_types);
      wxGetApp().plater()->sidebar().update_nozzle_settings(true);
@@ -7046,7 +7481,7 @@ index e8894df..9ab7ad4 100644
          wxTheApp->CallAfter([this]() {
              MessageDialog dlg(wxGetApp().mainframe, _L("Nozzle settings synchronized successfully"), _L("Note"), wxOK);
              dlg.ShowModal();
-@@ -9291,6 +13186,24 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
+@@ -9291,6 +13201,24 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
  }
  void Sidebar::show_sync_filament_dialog()
  {
@@ -7071,7 +7506,7 @@ index e8894df..9ab7ad4 100644
      if (!wxGetApp().plater())
          return;
  
-@@ -9544,6 +13457,25 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
+@@ -9544,6 +13472,25 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
      auto* nozzle_diameter = dynamic_cast<const ConfigOptionFloats*>(printer_config.option("nozzle_diameter"));
      size_t new_nozzle_count = nozzle_diameter ? nozzle_diameter->values.size() : 1;
  
@@ -7097,7 +7532,7 @@ index e8894df..9ab7ad4 100644
      std::string diam_str = "";
      if (const auto* pv = printer_config.option<ConfigOptionString>("printer_variant")) // absent in bare configs
          diam_str = pv->value;
-@@ -9596,14 +13528,20 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
+@@ -9596,14 +13543,20 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
                                                  nullptr, wxCB_READONLY);
          
  
@@ -7126,7 +7561,7 @@ index e8894df..9ab7ad4 100644
          }
  
          diameter_combo->Bind(wxEVT_COMBOBOX, [this, diameter_combo, i](wxCommandEvent& event) {
-@@ -9622,6 +13560,61 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
+@@ -9622,6 +13575,61 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
                  std::string printer_model   = printer_model_opt->value;
                  bool        is_snapmaker_u1 = boost::icontains(printer_model, "Snapmaker") && boost::icontains(printer_model, "U1");
  
@@ -7188,7 +7623,7 @@ index e8894df..9ab7ad4 100644
                  if (is_snapmaker_u1)
                  {
                      //check the config has flags to tips switch nozzle and all nozzle will be changed to the same type
-@@ -9666,7 +13659,12 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
+@@ -9666,7 +13674,12 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
              // Do not event.Skip(): the sidebar-level handler would treat this combo as the bed-type combo.
          });
          
@@ -7202,7 +7637,7 @@ index e8894df..9ab7ad4 100644
  
          p->m_nozzle_diameter_lists.push_back(diameter_combo);
  
-@@ -9726,7 +13724,10 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
+@@ -9726,7 +13739,10 @@ void Sidebar::update_nozzle_settings(bool switch_machine)
          }
          default:
          {
@@ -7214,7 +7649,7 @@ index e8894df..9ab7ad4 100644
          }
              
          }
-@@ -11634,6 +15635,10 @@ void read_binary_stl(const std::string& filename, std::string& model_id, std::st
+@@ -11634,6 +15650,10 @@ void read_binary_stl(const std::string& filename, std::string& model_id, std::st
  std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_files, LoadStrategy strategy, bool ask_multi)
  {
      std::vector<size_t> empty_result;
@@ -7225,7 +7660,7 @@ index e8894df..9ab7ad4 100644
      bool dlg_cont = true;
      bool is_user_cancel = false;
      bool translate_old = false;
-@@ -11783,6 +15788,30 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
+@@ -11783,6 +15803,30 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
  
                      handle_newer_3mf_schema(q, config_loaded);
  
@@ -7256,7 +7691,7 @@ index e8894df..9ab7ad4 100644
                      auto imported_string_count = [&config_loaded](const char *key) -> size_t {
                          if (const auto *opt = config_loaded.option<ConfigOptionStrings>(key))
                              return opt->values.size();
-@@ -12716,6 +16745,27 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
+@@ -12716,6 +16760,27 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
              if (msg.ShowModal() == wxID_YES) {}
          }
      }
@@ -7284,7 +7719,7 @@ index e8894df..9ab7ad4 100644
      return obj_idxs;
  }
  
-@@ -15838,6 +19888,20 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
+@@ -15838,6 +19903,20 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
      }
  
      PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
@@ -7305,7 +7740,7 @@ index e8894df..9ab7ad4 100644
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
-@@ -15963,6 +20027,26 @@ void Plater::priv::on_action_print_all(SimpleEvent&)
+@@ -15963,6 +20042,26 @@ void Plater::priv::on_action_print_all(SimpleEvent&)
      }
  
      PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
@@ -7332,7 +7767,7 @@ index e8894df..9ab7ad4 100644
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
-@@ -15988,6 +20072,27 @@ void Plater::priv::on_action_send_gcode(SimpleEvent&)
+@@ -15988,6 +20087,27 @@ void Plater::priv::on_action_send_gcode(SimpleEvent&)
  {
      if (q != nullptr) {
          BOOST_LOG_TRIVIAL(debug) << __FUNCTION__ << ":received export gcode event\n" ;
@@ -7360,7 +7795,7 @@ index e8894df..9ab7ad4 100644
          q->send_gcode_legacy();
      }
  }
-@@ -17862,7 +21967,12 @@ void Plater::load_project(wxString const& filename2,
+@@ -17862,7 +21982,12 @@ void Plater::load_project(wxString const& filename2,
      } else if (originfile != "-") {
          strategy = strategy | LoadStrategy::Restore;
      } else {
@@ -7374,7 +7809,7 @@ index e8894df..9ab7ad4 100644
              case LoadType::OpenProject: break; // Do nothing
              case LoadType::LoadGeometry:; strategy = LoadStrategy::LoadModel; break;
              default: return; // User cancelled
-@@ -20052,7 +24162,14 @@ bool Plater::open_3mf_file(const fs::path &file_path)
+@@ -20052,7 +24177,14 @@ bool Plater::open_3mf_file(const fs::path &file_path)
  
      bool not_empty_plate = !model().objects.empty();
      bool load_setting_ask_when_relevant = wxGetApp().app_config->get(SETTING_PROJECT_LOAD_BEHAVIOUR) == OPTION_PROJECT_LOAD_BEHAVIOUR_ASK_WHEN_RELEVANT;

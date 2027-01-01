@@ -28,8 +28,8 @@ def check(cond, msg):
         sys.exit(1)
 
 
-# --- Identity: rev40 on base rev37 ---
-check("kCurrentRev = 40" in update, "kCurrentRev 40")
+# --- Identity: rev40 nozzles kept in rev42 (base rev41) ---
+check("kCurrentRev = 42" in update, "kCurrentRev 42")
 
 # --- Pure logic present, size only ---
 for needle in ["kNozzleSizes", "set_head_nozzle_size",

@@ -2386,3 +2386,154 @@ slicer gère seul ACE et couleurs.
   l'imprimante avec tailles mixtes appliquées tête par tête.
   Tant que ce test n'est pas fait : préparé et testé hors
   ligne, pas « réglé ».
+
+
+## Rev41 — coût d'impression sur la page Imprimer, prix bobine + poids (2027-01-01)
+
+Base **rev40 complète** (buses mixtes T1-T4, convertisseur,
+Sync, impression directe, Appareil/séchage, onglet MultiACE,
+mise à jour auto : inchangés), **rien compilé (slicer), rien
+publié** : zip de test seulement, compilation après feu vert de
+Fabrice. `kCurrentRev = 41`. Demande : coût d'impression sur la
+page Imprimer, à partir du prix de la bobine et de son poids.
+
+- **Où** : carte **Model Information** de la page Imprimer,
+  rien d'autre ne bouge. La ligne matière devient
+  « **Matière estimée : X g · Coût : Y €** » (en gras), et
+  juste en dessous, sous la miniature et les infos, une ligne
+  **Prix bobine [20.00] €   Poids bobine [1000] g**. Le poids
+  est celui de la bobine **pleine** (1000 pour 1 kg, 500, 250,
+  3000…), pas le poids restant lu sur l'ACE.
+- **Calcul** : coût = grammes découpés × prix ÷ poids bobine.
+  Les grammes sont l'estimation déjà affichée par la page
+  (volumes du résultat de découpage × densités des filaments,
+  pièce + supports + tour de purge). Exemples : 100 g avec
+  20 € / 1000 g = 2,00 € ; 100 g avec 12 € / 500 g = 2,40 €.
+  Grammes inconnus (pas d'estimation) = « Coût estimé : -- € »,
+  aucun nombre inventé. Prix 0 € = coût 0,00 € affiché tel quel.
+- **Mémorisé** : prix et poids sont gardés dans la config
+  locale (`multiace/spool_price_eur`, `multiace/spool_weight_g`),
+  retrouvés à la prochaine ouverture de la page, même après
+  Annuler. Défaut 20 € / 1000 g (comme le coût de l'application
+  écran U1). Virgule française acceptée dans la valeur gardée ;
+  valeur absente/illisible/hors bornes = défaut ou borne
+  (prix 0-500 €, poids 50-10000 g), jamais de division par zéro.
+  Le coût se recalcule **en direct** à chaque changement d'un
+  des deux nombres (flèches ou frappe), et les deux champs sont
+  désactivés pendant l'envoi, comme le reste de la page.
+- **Limites dites plainement** : **un seul** prix/poids pour
+  toutes les bobines de la pièce (pas un prix par bobine ACE) ;
+  **électricité non comprise** (pas demandée ici ; l'écran U1 a
+  ses propres réglages de coût) ; coût **estimé** sur les
+  grammes du découpage, pas pesé après impression. Affichage et
+  réglage local seulement : attribution des couleurs, options
+  Nivellement/Dynamic flow/Timelapse, lancement direct sans
+  Preflight et secours inchangés, aucun réglage
+  imprimante/multiACE lu ni touché.
+- **Mise en page** : la ligne de coût est comptée dans le plan
+  d'ajustement de la fenêtre (`print_compact_plan`, infos 96 +
+  ligne 38) : 8 couleurs tiennent toujours sans défilement sur
+  886×461 (miniature ≥ 100), 16 couleurs sur 1069×558, comme en
+  rev40 ; défilement seulement en secours petit écran, comme
+  avant.
+- **Tests** : `test_multiace_cost.cpp` (défauts, exemples
+  20 €/1000 g, 12 €/500 g, 250 g, 3 kg, plus d'une bobine,
+  prix 0, grammes inconnus, bornes, config virgule/espace/
+  illisible, ajustements fenêtre 8/16 couleurs) +
+  `test_cost_integration.py` (ligne matière/coût, champs prix/
+  poids mémorisés, recalcul en direct, désactivation pendant
+  l'envoi, base rev40 gardée entière, pas de MakerWorld) +
+  mise à jour rev41. Suite hors ligne : 16 C++ verts, 7 Python
+  verts, `git apply --check` OK sur source propre v2.4.3.
+  Patch : écart avec le patch rev40 limité à cette fonction
+  (en-tête `MultiAceCost.hpp`, carte Modèle de la page
+  Imprimer, désactivation des champs pendant l'envoi).
+- **À prouver en vrai, après feu vert de compilation** :
+  découper une pièce, ouvrir Imprimer : ligne matière + coût
+  visibles sans défilement (8 couleurs sur le portable),
+  changer Prix bobine puis Poids bobine = coût recalculé tout
+  de suite et juste (vérifier un exemple à la main), fermer
+  par Annuler puis rouvrir = prix/poids retrouvés, lancer une
+  impression comme avant (attribution, direct sans Preflight,
+  buses rev40 inchangées). Tant que ce test n'est pas fait :
+  préparé et testé hors ligne, pas « réglé ».
+
+## Rev42 — tarifs bobine ailleurs (menu), Appareil ACE comme Android mêmes images (2027-01-01)
+
+Base **rev41 complète** (coût, buses mixtes T1-T4, convertisseur,
+Sync, impression directe, Appareil/séchage, onglet MultiACE,
+mise à jour auto), **rien compilé (slicer), rien publié** : zip
+de test seulement, compilation après feu vert de Fabrice.
+`kCurrentRev = 42`. Deux demandes : les tarifs du coût dans un
+menu ailleurs que la page Imprimer, et l'onglet Appareil ACE
+comme l'application Android avec les mêmes images.
+
+- **Tarifs ailleurs** : la page Imprimer garde **seulement la
+  ligne** « **Matière estimée : X g · Coût : Y €** » (ou
+  « Coût estimé : -- € » si grammes inconnus), les champs
+  Prix/Poids de la rev41 ont quitté la carte Modèle (fenêtre
+  revenue à la hauteur rev40, 8 couleurs sans défilement sur
+  886×461, 16 sur 1069×558). Les tarifs se règlent dans une
+  fenêtre **Tarifs bobine** ouverte par le bouton **Tarifs
+  bobine** de la barre de l'onglet MultiACE **et** par le menu
+  **Aide → Tarifs bobine (coût d'impression)…** : Prix bobine
+  (€), Poids bobine pleine (g), « Soit … € par kg » recalculé
+  en direct, OK enregistre, Annuler ne touche à rien. **Mêmes
+  clés mémorisées qu'en rev41** (`multiace/spool_price_eur`,
+  `multiace/spool_weight_g`, défaut 20 € / 1000 g) : les
+  valeurs déjà réglées en rev41 sont retrouvées telles
+  quelles. Calcul, limites et garde-fous inchangés : un seul
+  prix/poids pour toutes les bobines, électricité non
+  comprise, affichage et réglage local seulement, attribution,
+  options et lancement direct inchangés, aucun réglage
+  imprimante/multiACE touché.
+- **Appareil ACE comme Android, mêmes images** : les trois
+  images de la scène sont celles d'U1 Home Android.
+  `ace_photo.jpg` était déjà le fichier Android identique
+  octet pour octet ; `u1_printer.png` est le jumeau PNG de
+  `u1_photo` Android (856×701, pixels identiques vérifiés) ;
+  **nouveau** : `multiace_live_original.jpg` (945×1215), le
+  fichier Android exact, embarqué tel quel. Les têtes garées
+  et la navette blanche sont **découpées dedans** avec les
+  mêmes rectangles et masques arrondis qu'Android
+  (`makeHeadSprites`) : tête 3 cachée derrière la blanche au
+  repos avec étiquette « U1 », tête active cachée pendant
+  l'impression avec étiquette « T<n> matière », rails devant
+  les têtes. L'ancienne carte blanche dessinée (rev10-rev41)
+  a disparu. **Panneau Origine Head comme Android** : carte
+  vert foncé « ORIGINE » à gauche, bobines d'origine
+  verticales aux vraies couleurs à la géométrie Android selon
+  le nombre d'ACE (1/2/3), pastille « T<n> · matière » (ou
+  « Vide », aucune couleur inventée), pastille verte
+  « EN ACTION » et cadre orange seulement sur la bobine qui
+  imprime vraiment, tube jusqu'à sa tête. Mode Normal sans
+  ACE inchangé (bobines feeders rev10, pas de carte). Page
+  Appareil d'origine à côté, séchage par ACE, clic bobine
+  (modifier/charger/décharger) inchangés. Correction au
+  passage : le cache d'images est maintenant indexé par
+  largeur **et** hauteur (rev41 : largeur seule, une deuxième
+  taille d'ACE pouvait réutiliser une image à la mauvaise
+  hauteur). Limite dite : la navette blanche reste à sa place
+  de repos, le glissement d'attache Android n'est pas rejoué.
+- **Tests** : `test_cost_integration.py` réécrit rev42 (ligne
+  coût seule sur Imprimer, champs rev41 absents, fenêtre
+  Tarifs + bouton onglet MultiACE + menu Aide, mêmes clés,
+  Annuler sans effet, budget fenêtre rev40) +
+  `test_device_android_images.py` nouveau (md5 des trois
+  images = fichiers Android, sprites/rectangles/masques,
+  panneau Origine, cache largeur+hauteur, base gardée) +
+  géométrie Android dans `test_multiace_device.cpp` +
+  mise à jour rev42. Suite hors ligne : 16 C++ verts,
+  8 Python verts, `git apply --check` OK sur source propre
+  v2.4.3.
+- **À prouver en vrai, après feu vert de compilation** :
+  onglet MultiACE → Tarifs bobine, changer prix/poids, OK,
+  découper puis Imprimer = coût juste avec les nouveaux
+  tarifs et aucun champ prix/poids sur la page ; menu Aide →
+  Tarifs bobine = mêmes valeurs ; Annuler = rien ne change.
+  Onglet Appareil en Multi 2 ACE : ACE, têtes garées, blanche
+  « U1 » comme sur le téléphone, puis impression réelle =
+  seule la bobine utilisée tourne, étiquette T/matière sur la
+  blanche ; en Head (Bruno) : panneau ORIGINE à gauche comme
+  Android. Tant que ce test n'est pas fait : préparé et testé
+  hors ligne, pas « réglé ».

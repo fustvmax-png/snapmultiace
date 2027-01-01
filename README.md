@@ -35,6 +35,38 @@ séparée, **artefact seulement, aucune Release, rien publié**.
   Comptes : Normal 4 ; Multi 1/2/3/4 ACE = 4/8/12/16 ;
   Head 1/2/3/4 ACE = 7/10/13/16 feeders inclus ; tête sur ACE
   déconnecté = aucune voie ; voie vide sans couleur inventée.
+- Rev42 (**préparée, rien compilé, rien publié**) : base rev41
+  complète, **tarifs bobine ailleurs + Appareil ACE comme
+  Android mêmes images**. La page Imprimer garde seulement la
+  ligne « Matière estimée : X g · Coût : Y € » ; Prix bobine /
+  Poids bobine se règlent dans la fenêtre **Tarifs bobine**
+  (bouton de l'onglet MultiACE et menu **Aide → Tarifs bobine
+  (coût d'impression)…**), mêmes valeurs mémorisées qu'en
+  rev41, « € par kg » affiché, Annuler sans effet. Onglet
+  Appareil : mêmes images qu'U1 Home Android (photo ACE,
+  U1 blanche, et `multiace_live_original.jpg` exact pour les
+  têtes garées et la navette blanche découpées comme sur le
+  téléphone, étiquette « U1 » au repos / « T<n> matière » en
+  impression), panneau **ORIGINE** Head comme Android
+  (bobines verticales vraies couleurs, pastilles T/matière,
+  « EN ACTION » seulement si impression réelle), Normal
+  inchangé, page d'origine et séchage inchangés. Détail dans
+  README-MULTIACE.md.
+- Rev41 (**préparée, rien compilé, rien publié**) : base rev40
+  complète (buses T1-T4 comprises), **coût d'impression sur la
+  page Imprimer**. Dans la carte Model Information, la ligne
+  matière devient « Matière estimée : X g · Coût : Y € », avec
+  juste en dessous **Prix bobine** (€) et **Poids bobine** (g,
+  bobine pleine, exemple 1000 pour 1 kg), mémorisés d'une fois
+  sur l'autre (défaut 20 € / 1000 g). Coût = grammes découpés
+  (pièce + supports + tour de purge, estimation du découpage)
+  × prix ÷ poids, recalculé en direct quand on change un des
+  deux nombres ; grammes inconnus = « -- € », rien d'inventé.
+  Un seul prix/poids pour toutes les bobines, électricité non
+  comprise. Affichage et réglage local seulement : attribution
+  des bobines, options et lancement direct inchangés, aucun
+  réglage imprimante/multiACE touché. Détail dans
+  README-MULTIACE.md.
 - Rev40 (**préparée, rien compilé, rien publié**) : base rev37
   complète, **plusieurs tailles de buses dans le même projet,
   simple, taille seulement**. Onglets buses renommés **T1 T2 T3

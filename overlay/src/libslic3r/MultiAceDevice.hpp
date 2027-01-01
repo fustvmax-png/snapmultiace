@@ -12,6 +12,7 @@
 #include "MultiAceState.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <initializer_list>
@@ -140,7 +141,14 @@ inline CompactPlan print_compact_plan(int avail_w, int avail_h, int colors) {
         for (int columns : {4, 3, 2, 1}) {
             if (columns > colors) continue;
             const int rows = detail::ceil_div(colors, columns);
-            const int model_h = 26 + t.thumb + 12;
+            // Rev42: tariffs moved elsewhere (MultiACE tab
+            // bar + Help menu), so the Model card is back to
+            // thumbnail + infos only, cost on the existing
+            // matiere line (no extra line, no extra row):
+            // infos (name + time + matiere/cout) 96, and
+            // 8 colors fit the 886x461 laptop, 16 colors the
+            // 1069x558 one, no scroll, as in rev40.
+            const int model_h = 26 + std::max(t.thumb, 96) + 12;
             // Printer card + options card (no note line in rev9:
             // the direct/Preflight wording lives on the buttons).
             // Rev12: Select Printer also carries the connection
@@ -235,6 +243,68 @@ inline bool spool_in_action(int head_fed, bool print_active,
 // Android dryerRow button: separate per ACE, stop when active.
 inline const char* dryer_button_label(bool known, bool active) {
     return known && active ? "Arrêter" : "Sécher";
+}
+
+// Rev42 (Fabrice: "Appareil ACE comme Android memes images"):
+// exact Android MultiAceProLiveView sprite crops in
+// multiace_live_original.jpg (945x1215, the same file the
+// Android app ships, bundled as-is), head/white geometry in
+// the 725x594 printer space, and the Android origin panel
+// geometry (MultiAceProLayoutLogic.originPanelPlacement +
+// originSpoolGeometry, extraVirtual = 0 on the desktop).
+// The GUI must use these, not approximations.
+inline constexpr int kHeadSpriteRect[4][4] = {
+    {232, 788, 338, 928}, {330, 788, 436, 928},
+    {408, 788, 518, 928}, {520, 788, 626, 928}};
+inline constexpr int kWhiteSpriteRect[4] = {408, 852, 518, 1018};
+inline constexpr double kWhiteRect[4] = {316, 95, 408, 233};
+inline constexpr double kWhiteHomeX = 375.0 - (408.0 - 316.0) / 2.0;
+inline constexpr double kHeadTopY = 16.0;
+inline constexpr double kHeadCenters[4] = {251, 316, 381, 452};
+
+// Origin panel {x, y, width, height} in the 945 virtual
+// space, or nullopt when Android shows none (0 or 4 ACE).
+inline std::optional<std::array<double, 4>> origin_panel_placement(
+    int ace_count) {
+    switch (ace_count) {
+    case 1: return std::array<double, 4>{42, 62, 408, 378};
+    case 2: return std::array<double, 4>{42, 62, 180, 378};
+    case 3: return std::array<double, 4>{42, 54, 180, 537};
+    default: return std::nullopt;
+    }
+}
+
+struct OriginSpoolGeometry {
+    double cx, cy, w, h, label_cx, label_cy;
+};
+
+// One origin spool, Android originSpoolGeometry exactly:
+// 1 ACE = vertical spools side by side in the wide panel,
+// 2 ACE = narrower, 3 ACE = one big vertical spool.
+inline std::optional<OriginSpoolGeometry> origin_spool_geometry(
+    int ace_count, int index, int count) {
+    const auto panel = origin_panel_placement(ace_count);
+    if (!panel || index < 0 || count < 1 || index >= count)
+        return std::nullopt;
+    const double px = (*panel)[0], py = (*panel)[1];
+    const double pw = (*panel)[2];
+    if (ace_count == 1) {
+        const double cell_w = pw / count;
+        const double cx = px + cell_w * (index + 0.5);
+        return OriginSpoolGeometry{cx, py + 188,
+                                   std::min(104.0, cell_w - 24),
+                                   216, cx, py + 332};
+    }
+    if (ace_count == 2) {
+        const double cell_w = pw / count;
+        const double cx = px + cell_w * (index + 0.5);
+        return OriginSpoolGeometry{cx, py + 188,
+                                   std::min(76.0, cell_w - 14),
+                                   216, cx, py + 332};
+    }
+    const double cx = px + pw / 2;
+    return OriginSpoolGeometry{cx, py + 262, 104, 360, cx,
+                               py + 486};
 }
 
 inline DeviceView parse_device_view(const Json& state,

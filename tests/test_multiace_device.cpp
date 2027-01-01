@@ -245,6 +245,30 @@ int main() {
                             std::string(300, 'd'))
                .size() == 48 + 1 + 160);
 
-    std::cout << "rev8+rev10+rev16+rev18 device/compact tests OK\n";
+    // --- Rev42: Android origin panel + sprite geometry ---
+    // Same numbers as MultiAceProLayoutLogic /
+    // MultiAceProLiveView in U1 Home Android.
+    assert(origin_panel_placement(1) &&
+           (*origin_panel_placement(1))[2] == 408);
+    assert(origin_panel_placement(2) &&
+           (*origin_panel_placement(2))[2] == 180);
+    assert(origin_panel_placement(3) &&
+           (*origin_panel_placement(3))[3] == 537);
+    assert(!origin_panel_placement(0));
+    assert(!origin_panel_placement(4));
+    const auto geo1 = origin_spool_geometry(1, 0, 3);
+    assert(geo1 && geo1->h == 216 && geo1->w <= 104);
+    const auto geo2 = origin_spool_geometry(2, 1, 2);
+    assert(geo2 && geo2->w <= 76 && geo2->label_cy == 62 + 332);
+    const auto geo3 = origin_spool_geometry(3, 0, 1);
+    assert(geo3 && geo3->w == 104 && geo3->h == 360);
+    assert(!origin_spool_geometry(2, 2, 2));
+    assert(kHeadSpriteRect[1][0] == 330 &&
+           kHeadSpriteRect[1][2] == 436);
+    assert(kWhiteSpriteRect[0] == 408 && kWhiteSpriteRect[3] == 1018);
+    assert(kWhiteHomeX == 329 && kHeadTopY == 16);
+    assert(kHeadCenters[0] == 251 && kHeadCenters[3] == 452);
+
+    std::cout << "rev8+rev10+rev16+rev18+rev42 device/compact tests OK\n";
     return 0;
 }
