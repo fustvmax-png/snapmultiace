@@ -151,7 +151,35 @@ inline Mode detect_mode(const Json& state) {
 // disconnected behaviour then, an ACE install is never silently
 // switched to Normal.
 inline bool multiace_service_absent(unsigned http_status) {
-    return http_status == 404;
+    // Rev50: field return -- rev49 still dead-ended in Normal
+    // while the Device tab (which never gates on the state
+    // answer) detected the 4 heads fine. A stock web server
+    // answers an unknown multiACE path with a redirect to its
+    // own page, a refusal, or an empty 200 (callers only ask
+    // when no body came back): all absent. 502/503/0 stay
+    // "service down": an ACE install is never silently
+    // switched to Normal.
+    switch (http_status) {
+    case 200: case 204: // empty answer, no state body
+    case 301: case 302: case 303: case 307: case 308:
+    case 403: case 404: case 405: case 410:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// Rev50: a palette whose lane ids are all EXTERNAL is a Normal
+// palette (Sync Normal button): print/sync then read the 4
+// original heads directly and never call the multiACE state
+// endpoint. Any ACE lane id (or none) keeps the ACE path exact.
+inline bool multiace_palette_is_normal(
+        const std::vector<std::string>& lane_ids) {
+    if (lane_ids.empty()) return false;
+    for (const std::string& id : lane_ids)
+        if (id.find("|EXTERNAL:") == std::string::npos)
+            return false;
+    return true;
 }
 
 // Rev49: a stock U1 (no ACE, no paxx12) does not 404 the state

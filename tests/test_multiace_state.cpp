@@ -12,6 +12,7 @@ using multiace::LaneKind;
 using multiace::Mode;
 using multiace::multiace_service_absent;
 using multiace::multiace_state_body_unusable;
+using multiace::multiace_palette_is_normal;
 using multiace::parse_normal_print_task_config;
 using multiace::parse_state;
 
@@ -105,8 +106,30 @@ int main() {
     // or timeout is a service down, never a Normal fallback).
     assert(multiace_service_absent(404));
     assert(!multiace_service_absent(502));
+    assert(!multiace_service_absent(503));
     assert(!multiace_service_absent(0));
-    assert(!multiace_service_absent(200));
+    // Rev50 stock answers with no state body: redirect to the
+    // stock page, refusal, empty 200 -- all absent. (Callers
+    // only ask when no body came back.)
+    assert(multiace_service_absent(200));
+    assert(multiace_service_absent(204));
+    assert(multiace_service_absent(301));
+    assert(multiace_service_absent(302));
+    assert(multiace_service_absent(403));
+    assert(multiace_service_absent(405));
+    assert(multiace_service_absent(410));
+    assert(!multiace_service_absent(500));
+    // Rev50 Sync Normal palette detection: all EXTERNAL ids =
+    // Normal (print/sync bypass the state endpoint); any ACE
+    // id, an empty id or no ids keep the ACE path exact.
+    assert(multiace_palette_is_normal(
+        {"h|EXTERNAL:0", "h|EXTERNAL:1", "h|EXTERNAL:2",
+         "h|EXTERNAL:3"}));
+    assert(!multiace_palette_is_normal(
+        {"h|EXTERNAL:0", "h|ACE:0:1"}));
+    assert(!multiace_palette_is_normal({"h|ACE:0:0"}));
+    assert(!multiace_palette_is_normal({""}));
+    assert(!multiace_palette_is_normal({}));
     // Rev49 stock sans ACE/paxx12: 200 unreadable page (photo
     // 2027-01-01) or JSON without aces = service absent, Sync
     // falls back to the 4 heads; a real state is usable.

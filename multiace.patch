@@ -2866,7 +2866,7 @@ index e8894df..27023b4 100644
  #include <wx/weakref.h>
  #ifdef _WIN32
  #include <wx/richtooltip.h>
-@@ -3142,6 +3162,16 @@ Sidebar::Sidebar(Plater *parent)
+@@ -3142,6 +3162,26 @@ Sidebar::Sidebar(Plater *parent)
      });
      p->m_bpButton_add_filament = add_btn;
  
@@ -2880,10 +2880,20 @@ index e8894df..27023b4 100644
 +        multiace_sync_dialog();
 +    });
 +    h_physical_title->Add(multiace_sync_btn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
++    // SnapMultiACE rev50: separate Normal refresh, no ACE. Reads
++    // the 4 original heads directly (print_task_config), never
++    // the multiACE service, for a stock U1 without ACE/paxx12.
++    wxButton* normal_sync_btn = new wxButton(p->m_panel_physical_filaments_title, wxID_ANY, "Sync Normal");
++    normal_sync_btn->SetToolTip(wxString::FromUTF8("Actualiser les 4 têtes d'origine sans ACE (mode Normal, lecture seule sur la U1)"));
++    normal_sync_btn->SetMinSize(wxSize(-1, FromDIP(24)));
++    normal_sync_btn->Bind(wxEVT_BUTTON, [this](wxCommandEvent& e) {
++        sync_multiace_filaments(true);
++    });
++    h_physical_title->Add(normal_sync_btn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
      h_physical_title->Add(sync_filament_btn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
      h_physical_title->Add(del_btn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(4));
      h_physical_title->Add(add_btn, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(8));
-@@ -3610,7 +3640,11 @@ void Sidebar::update_all_preset_comboboxes(bool reload_printer_view)
+@@ -3610,7 +3650,11 @@ void Sidebar::update_all_preset_comboboxes(bool reload_printer_view)
  
              p_mainframe->set_print_button_to_default(print_btn_type);
          } else {
@@ -2896,7 +2906,7 @@ index e8894df..27023b4 100644
                                                               MainFrame::PrintSelectType::eSendGcode;
              p_mainframe->set_print_button_to_default(print_btn_type);
  
-@@ -9101,7 +9135,3934 @@ void Sidebar::load_ams_list(std::string const &device, MachineObject* obj)
+@@ -9101,7 +9145,3996 @@ void Sidebar::load_ams_list(std::string const &device, MachineObject* obj)
          c->update();
  }
  
@@ -2957,11 +2967,12 @@ index e8894df..27023b4 100644
 +{
 +    const auto query_body =
 +        fetch("/printer/objects/query?print_task_config");
-+    if (!query_body)
-+        return std::nullopt;
++    // Rev50: a failed ptc query no longer dead-ends here; the
++    // /printer/info check below still proves the U1 answers.
 +    try {
-+        const multiace::Json query =
-+            multiace::Json::parse(*query_body);
++        const multiace::Json query = query_body
++            ? multiace::Json::parse(*query_body)
++            : multiace::Json::object();
 +        const multiace::Json status =
 +            query.value("result", multiace::Json::object())
 +                .value("status", multiace::Json::object());
@@ -3979,7 +3990,7 @@ index e8894df..27023b4 100644
 +
 +} // namespace
 +
-+void Sidebar::sync_multiace_filaments()
++void Sidebar::sync_multiace_filaments(bool normal_only)
 +{
 +    PresetBundle* pb = wxGetApp().preset_bundle;
 +    if (pb == nullptr)
@@ -4010,7 +4021,7 @@ index e8894df..27023b4 100644
 +
 +    const std::string before = multiace_palette_fingerprint(pb);
 +    wxWeakRef<Sidebar> weak_this(this);
-+    std::thread([weak_this, host, before]() {
++    std::thread([weak_this, host, before, normal_only]() {
 +        auto fetch = [&host](const std::string& path,
 +                             unsigned* status_out = nullptr)
 +            -> std::optional<std::string> {
@@ -4039,10 +4050,28 @@ index e8894df..27023b4 100644
 +        bool ok = false;
 +        std::string error;
 +        multiace::ParsedState parsed;
++        if (normal_only) {
++            // Rev50 Sync Normal: explicit user choice, 4 original
++            // heads straight from print_task_config. The multiACE
++            // state endpoint is never called, so a stock U1
++            // answer there cannot block the refresh. ACE paths
++            // below are untouched.
++            if (auto normal = multiace_normal_fallback(
++                    [&fetch](const std::string& path) {
++                        return fetch(path);
++                    }, host)) {
++                parsed = *normal;
++                ok = !parsed.lanes.empty();
++            }
++            if (!ok)
++                error = "Mode Normal : U1 injoignable à l'adresse "
++                        "configurée, palette gardée telle quelle.";
++        }
 +        unsigned state_status = 0;
-+        const auto state_body =
-+            fetch(multiace::kStatePath, &state_status);
-+        if (!state_body &&
++        const auto state_body = normal_only
++            ? std::optional<std::string>()
++            : fetch(multiace::kStatePath, &state_status);
++        if (!normal_only && !state_body &&
 +            multiace::multiace_service_absent(state_status)) {
 +            // Rev48 standard sans ACE : 4 têtes d'origine.
 +            if (auto normal = multiace_normal_fallback(
@@ -4053,7 +4082,7 @@ index e8894df..27023b4 100644
 +                ok = !parsed.lanes.empty();
 +            }
 +        }
-+        if (!state_body && !ok) {
++        if (!normal_only && !state_body && !ok) {
 +            error = "U1 injoignable ou multiACE absent : palette gardée telle quelle.";
 +        } else if (state_body) {
 +            try {
@@ -4095,7 +4124,7 @@ index e8894df..27023b4 100644
 +            }
 +        }
 +
-+        wxTheApp->CallAfter([weak_this, before, ok, error, parsed]() {
++        wxTheApp->CallAfter([weak_this, before, ok, error, parsed, normal_only]() {
 +            Sidebar* self = weak_this.get();
 +            if (self == nullptr)
 +                return;
@@ -4176,7 +4205,7 @@ index e8894df..27023b4 100644
 +                        static_cast<int>(old_count),
 +                        static_cast<int>(plan.rows.size()),
 +                        plan.dropped_count, plan.remapped_used_count),
-+                    wxString::FromUTF8("MultiACE Sync"),
++                    wxString::FromUTF8(normal_only ? "Sync Normal" : "MultiACE Sync"),
 +                    wxOK | wxCANCEL);
 +                if (dlg.ShowModal() != wxID_OK)
 +                    return; // cancelled: palette and objects intact
@@ -4306,8 +4335,9 @@ index e8894df..27023b4 100644
 +                parsed.mode == multiace::Mode::Head ? "Head"
 +                : parsed.mode == multiace::Mode::Multi ? "Multi" : "Normal";
 +            show_info(self, wxString::Format(wxString::FromUTF8(
-+                "MultiACE Sync : %d filaments dans Préparer "
++                "%s : %d filaments dans Préparer "
 +                "(mode %s, %d voies synchronisées)."),
++                normal_only ? "Sync Normal" : "MultiACE Sync",
 +                static_cast<int>(plan.rows.size()), mode_text, plan.lane_count));
 +        });
 +    }).detach();
@@ -4425,10 +4455,30 @@ index e8894df..27023b4 100644
 +    };
 +
 +    multiace::ParsedState parsed;
++    // Rev50: palette already Normal (Sync Normal button) reads
++    // the 4 heads directly, state endpoint never called.
++    std::vector<std::string> palette_lane_ids;
++    if (const auto* ids = pb->project_config
++            .option<ConfigOptionStrings>("multiace_lane_id"))
++        palette_lane_ids = ids->values;
++    const bool normal_palette =
++        multiace::multiace_palette_is_normal(palette_lane_ids);
 +    // Rev7: one fresh-read path, used at opening and by "Actualiser".
 +    // Reads into a temporary: a failed refresh keeps the shown state.
 +    auto fetch_parsed = [&](std::string& error) -> bool {
 +        multiace::ParsedState fresh;
++        if (normal_palette) {
++            if (auto normal = multiace_normal_fallback(
++                    [&fetch](const std::string& path) {
++                        return fetch(path);
++                    }, host)) {
++                parsed = *normal;
++                return !parsed.lanes.empty();
++            }
++            error = "Mode Normal : U1 injoignable, "
++                    "palette gardée telle quelle.";
++            return false;
++        }
 +        unsigned state_status = 0;
 +        const auto state_body =
 +            fetch(multiace::kStatePath, &state_status);
@@ -5339,12 +5389,34 @@ index e8894df..27023b4 100644
 +        return std::nullopt;
 +    };
 +
++    // Rev50: palette already Normal (Sync Normal button) reads
++    // the 4 heads directly, state endpoint never called, window
++    // connected. ACE palettes keep the exact path below.
++    std::vector<std::string> palette_lane_ids;
++    if (const auto* ids = pb->project_config
++            .option<ConfigOptionStrings>("multiace_lane_id"))
++        palette_lane_ids = ids->values;
++    const bool normal_palette =
++        multiace::multiace_palette_is_normal(palette_lane_ids);
 +    // One read-only state path, used at opening and by
 +    // Reconnecter. Reads into a temporary: a failed reconnect keeps
 +    // the lanes/menus already shown, untouched.
 +    auto fetch_parsed = [&](const std::string& from_host,
 +                            multiace::ParsedState& out,
 +                            std::string& error) {
++        if (normal_palette) {
++            if (auto normal = multiace_normal_fallback(
++                    [&fetch_from, &from_host](
++                        const std::string& path) {
++                        return fetch_from(from_host, path);
++                    }, from_host)) {
++                out = *normal;
++                return !out.lanes.empty();
++            }
++            error = "Mode Normal : U1 injoignable à l'adresse "
++                    "configurée.";
++            return false;
++        }
 +        unsigned state_status = 0;
 +        const auto state_body = fetch_from(
 +            from_host, multiace::kStatePath, &state_status);
@@ -7041,7 +7113,7 @@ index 68d72ec..2cd4a45 100644
      std::map<int, DynamicPrintConfig> build_filament_ams_list(MachineObject* obj);
      void sync_ams_list();
 +    // MultiACE durable step 2: read-only multiACE state -> Prepare palette.
-+    void sync_multiace_filaments();
++    void sync_multiace_filaments(bool normal_only = false);
 +    // MultiACE durable rev4: Sync window replacing stock dialog on U1.
 +    void multiace_sync_dialog();
 +    // MultiACE durable step 2 test: print attribution + options.

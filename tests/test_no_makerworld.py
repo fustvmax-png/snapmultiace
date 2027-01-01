@@ -27,7 +27,7 @@ def check(cond, msg):
 
 
 # --- Identity ---
-check("kCurrentRev = 49" in update, "kCurrentRev 49")
+check("kCurrentRev = 50" in update, "kCurrentRev 50")
 
 # --- MakerWorld integration is gone ---
 check(not (ROOT / "overlay/src/libslic3r/MultiAceMakerWorld.hpp").exists(),
@@ -65,7 +65,10 @@ for needle in ["MultiAceConvert3mf.hpp", "multiace_convert_foreign_3mf",
     check(needle in patch, f"converter missing from patch: {needle}")
 
 # --- Rest kept: Sync, direct, Device drying, tab, update ---
-for needle in ["MultiACE Sync", "multiace_tab_activated",
+for needle in ["MultiACE Sync", "Sync Normal",
+               "sync_multiace_filaments(true)",
+               "multiace_palette_is_normal",
+               "multiace_tab_activated",
                "multiace_prompt_address", "MultiAceTab.hpp",
                "multiace_install_recovery_handlers",
                "multiace_mark_needs_reload",

@@ -2306,6 +2306,42 @@ zip de test seulement, compilation après feu vert de Fabrice.
   en rev36. Tant que ce test n'est pas fait : préparé et testé
   hors ligne, pas « réglé ».
 
+## Rev50 — touche Sync Normal séparée (préparée, rien compilé, rien publié)
+
+Base rev49. Retour réel du 2027-01-01 au soir : actualisation
+des filaments en mode Normal toujours en échec, fenêtre Imprimer
+aussi, alors que l'onglet Appareil détecte bien « Normal · 4
+bobines » avec les vraies couleurs. Cause : Appareil ne dépend
+jamais de la réponse du service MultiACE, alors que Sync et
+Imprimer ne retombaient en Normal que sur un 404 ou une page
+illisible en 200 ; toute autre réponse d'une U1 d'origine
+(redirection vers sa page, refus, réponse vide) bloquait encore.
+
+Correction, chemins ACE inchangés :
+
+- Nouvelle touche **« Sync Normal »** dans Préparer, à côté de
+  « MultiACE Sync », séparée du mode ACE : choix explicite de
+  l'utilisateur, elle lit directement les 4 têtes d'origine
+  T1-T4 depuis `print_task_config` (vraies couleurs/matières) et
+  n'appelle jamais le service MultiACE. Même écriture exacte de
+  palette que Sync, confirmation si des lignes en trop partent,
+  rien touché sur l'imprimante.
+- Palette Normal reconnue ensuite : fenêtre Imprimer et fenêtre
+  Sync lisent les 4 têtes directement, sans le service
+  MultiACE, fenêtre connectée, impression directe possible.
+- Repli élargi : redirection, refus ou réponse vide du chemin
+  MultiACE valent service absent, comme le 404 et la page
+  illisible. Service ACE en panne (502/503/timeout) : toujours
+  déconnecté, jamais basculé en Normal tout seul.
+- Le repli Normal essaie aussi `/printer/info` même si la
+  lecture `print_task_config` échoue.
+
+À prouver en vrai : U1 sans ACE ni paxx12 — « Sync Normal »
+donne 4 filaments T1-T4 vraies couleurs, découper, Imprimer
+connecté avec les 4 têtes, options comprises ; et Multi 2 ACE
+inchangé (« MultiACE Sync » comme avant). Pas « réglé » avant
+ce test.
+
 ## Rev49 — réponse illisible sans ACE ni paxx12 (préparée, rien compilé, rien publié)
 
 Base rev48. Retour réel du 2027-01-01 (photo) : sur une U1

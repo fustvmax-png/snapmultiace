@@ -35,6 +35,19 @@ séparée, **artefact seulement, aucune Release, rien publié**.
   Comptes : Normal 4 ; Multi 1/2/3/4 ACE = 4/8/12/16 ;
   Head 1/2/3/4 ACE = 7/10/13/16 feeders inclus ; tête sur ACE
   déconnecté = aucune voie ; voie vide sans couleur inventée.
+- Rev50 (**préparée, rien compilé, rien publié**) : base rev49,
+  retour réel du 2027-01-01 au soir : actualisation filaments en
+  mode Normal et fenêtre Imprimer toujours en échec, alors que
+  l'onglet Appareil détecte Normal 4 bobines. Nouvelle touche
+  **« Sync Normal » séparée de « MultiACE Sync »** dans Préparer :
+  elle lit directement les 4 têtes d'origine
+  (`print_task_config`) sans jamais appeler le service MultiACE.
+  Palette Normal ensuite reconnue par la fenêtre Imprimer et la
+  fenêtre Sync (lecture directe, connectée). Repli aussi élargi
+  aux réponses d'une U1 d'origine (redirection, refus, réponse
+  vide) ; service ACE en panne (502/timeout) toujours déconnecté,
+  jamais basculé en Normal. Chemins ACE inchangés, aucun système
+  de buses. Détail README-MULTIACE.md.
 - Rev49 (**préparée, rien compilé, rien publié**) : base rev48,
   correction photo du 2027-01-01 « Réponse illisible de la U1 :
   palette gardée telle quelle » : une U1 d'origine **sans ACE et
