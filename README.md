@@ -70,7 +70,7 @@ Ce sont les commandes de séchage d'origine de MultiACE qui sont utilisées ; au
 2. Version sans installation : [`SnapMultiACE-U1-Slicer-rev37_Windows-x64-portable.zip`](https://github.com/fustvmax-png/snapmultiace/releases/latest/download/SnapMultiACE-U1-Slicer-rev37_Windows-x64-portable.zip) — décompressez et lancez `SnapMultiACE.exe`.
 3. Vérifiez l'intégrité avec [`SHA256SUMS.txt`](https://github.com/fustvmax-png/snapmultiace/releases/latest/download/SHA256SUMS.txt) si vous le souhaitez. L'installeur n'étant pas signé, Windows SmartScreen peut demander une confirmation (*Informations complémentaires → Exécuter quand même*).
 
-### ✅ Prérequis
+### 🍎 Version Mac (test, non testée)  **[Télécharger la version Mac rev37 (DMG arm64 / x86_64)](https://github.com/fustvmax-png/snapmultiace/releases/tag/v1.2.0-rev37-mac)** — version de **test, NON testée sur un vrai Mac** : je n'ai pas de Mac disponible pour la tester. Elle a été compilée et empaquetée en DMG sur les runners macOS de GitHub Actions, mais personne ne l'a encore ouverte sur un Mac réel. **Merci de me faire un retour de test** (modèle de Mac, version de macOS, Apple Silicon ou Intel, ouverture de l'app, avec ou sans ACE) — en issue GitHub ou en commentaire de la release. App non signée et non notarisée : ouvrez le DMG, glissez l'app dans Applications, puis clic droit sur l'app → Ouvrir.  ### ✅ Prérequis
 
 - Windows x64.
 - Une **Snapmaker U1** avec **MultiACE** installé côté imprimante, joignable sur votre réseau local.
@@ -146,7 +146,7 @@ These are MultiACE's original drying commands; no internal printer setting is mo
 2. No-install version: [`SnapMultiACE-U1-Slicer-rev37_Windows-x64-portable.zip`](https://github.com/fustvmax-png/snapmultiace/releases/latest/download/SnapMultiACE-U1-Slicer-rev37_Windows-x64-portable.zip) — unzip and run `SnapMultiACE.exe`.
 3. Verify integrity with [`SHA256SUMS.txt`](https://github.com/fustvmax-png/snapmultiace/releases/latest/download/SHA256SUMS.txt) if you like. The installer is unsigned, so Windows SmartScreen may ask for confirmation (*More info → Run anyway*).
 
-### ✅ Requirements
+### 🍎 Mac version (test, untested)  **[Download the Mac rev37 build (arm64 / x86_64 DMG)](https://github.com/fustvmax-png/snapmultiace/releases/tag/v1.2.0-rev37-mac)** — a **TEST build, NOT tested on a real Mac**: I have no Mac available to test it. It was built and packaged as DMGs on GitHub Actions macOS runners, but nobody has opened it on a real Mac yet. **Please report your test result** (Mac model, macOS version, Apple Silicon or Intel, app launch, with or without ACE) — as a GitHub issue or a comment on the release. Unsigned / not notarized app: open the DMG, drag the app to Applications, then right-click the app → Open.  ### ✅ Requirements
 
 - Windows x64.
 - A **Snapmaker U1** with **MultiACE** installed on the printer side, reachable on your local network.
