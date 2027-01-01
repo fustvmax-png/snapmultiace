@@ -294,10 +294,10 @@ index 369c9b8..88d8ca7 100644
                      unsigned int       wall_ext        = resolve_mixed(configured_wall, layerCount, float(layer->print_z), float(layer->height), &object);
                      const unsigned int grouped_id =
 diff --git a/src/libslic3r/PerimeterGenerator.cpp b/src/libslic3r/PerimeterGenerator.cpp
-index 9097fc0..1879e40 100644
+index 9097fc0..84a52ce 100644
 --- a/src/libslic3r/PerimeterGenerator.cpp
 +++ b/src/libslic3r/PerimeterGenerator.cpp
-@@ -1285,7 +1285,22 @@ void PerimeterGenerator::process_classic()
+@@ -1285,7 +1285,23 @@ void PerimeterGenerator::process_classic()
                  } else {
                      //FIXME Is this offset correct if the line width of the inner perimeters differs
                      // from the line width of the infill?
@@ -314,6 +314,7 @@ index 9097fc0..1879e40 100644
 +                        this->print_config->has_mixed_nozzle_sizes.value &&
 +                        this->config->wall_filament.value !=
 +                            this->config->inner_wall_filament.value;
++                    coord_t distance;
 +                    if (ow_iw_split && i == 1)
 +                        distance = coord_t(0.5f * (float(ext_perimeter_spacing) + float(perimeter_spacing)));
 +                    else
@@ -763,7 +764,7 @@ index 57dbb45..0bf8d9f 100644
      ((ConfigOptionBool,               ooze_prevention))
      ((ConfigOptionString,             filename_format))
 diff --git a/src/libslic3r/PrintObject.cpp b/src/libslic3r/PrintObject.cpp
-index 82fa071..3e626c6 100644
+index 82fa071..688c20b 100644
 --- a/src/libslic3r/PrintObject.cpp
 +++ b/src/libslic3r/PrintObject.cpp
 @@ -3246,7 +3246,11 @@ PrintObjectConfig PrintObject::object_config_from_model_object(const PrintObject
@@ -794,16 +795,16 @@ index 82fa071..3e626c6 100644
 +        const int i = filament - 1;
 +        if (i >= 0 && i < int(arr.values.size()) &&
 +            arr.values[size_t(i)] > 0) {
-+            dst.value = arr.values[size_t(i)];
++            dst.values[size_t(i < int(dst.values.size()) ? i : 0)] = arr.values[size_t(i)];
 +            dst.percent = false;
 +        }
 +    };
 +    auto S = [](const ConfigOptionFloats& arr,
-+                ConfigOptionFloat& dst, int filament) {
++                ConfigOptionFloats& dst, int filament) {
 +        const int i = filament - 1;
 +        if (i >= 0 && i < int(arr.values.size()) &&
 +            arr.values[size_t(i)] > 0)
-+            dst.value = arr.values[size_t(i)];
++            dst.values[size_t(i < int(dst.values.size()) ? i : 0)] = arr.values[size_t(i)];
 +    };
 +    const int wall = c.wall_filament.value;
 +    const int inner = c.inner_wall_filament.value;
