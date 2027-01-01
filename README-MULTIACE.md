@@ -2306,6 +2306,34 @@ zip de test seulement, compilation après feu vert de Fabrice.
   en rev36. Tant que ce test n'est pas fait : préparé et testé
   hors ligne, pas « réglé ».
 
+## Rev49 — réponse illisible sans ACE ni paxx12 (préparée, rien compilé, rien publié)
+
+Base rev48. Retour réel du 2027-01-01 (photo) : sur une U1
+d'origine sans ACE et sans paxx12, MultiACE Sync refusait avec
+« Réponse illisible de la U1 : palette gardée telle quelle ».
+Cause : rev48 attendait un 404 du service multiACE absent ; le
+firmware d'origine répond 200 avec une page illisible sur ce
+chemin, donc la lecture échouait avant le repli Normal.
+
+Correction : un corps de réponse qui n'est pas un état multiACE
+(page illisible, JSON sans `aces`) vaut service absent, comme le
+404. Sync (Préparer), fenêtre Sync, fenêtre Imprimer et onglet
+Appareil retombent alors sur les 4 têtes d'origine T1-T4 depuis
+`print_task_config` (vraies couleurs/matières quand l'imprimante
+les donne) ; si `print_task_config` est illisible aussi mais que
+Moonraker répond (`/printer/info`), les 4 têtes sont données sans
+couleur inventée. Imprimante injoignable ou service ACE en panne
+(502/timeout) : comportement inchangé, jamais de bascule
+silencieuse en Normal sur une installation ACE. Impression
+directe Normal : une réponse illisible aux options/file vaut
+aussi service absent (ligne d'options dans la copie, fichier en
+attente dans les fichiers imprimante), comme le 404 rev48.
+
+À prouver en vrai : U1 sans ACE ni paxx12 — Sync donne 4
+filaments T1-T4 sans l'erreur, découper, Imprimer connecté,
+options comprises ; et Multi 2 ACE inchangé. Pas « réglé »
+avant ce test.
+
 ## Rev48 — standard sans ACE, base Release rev37 (2027-01-01)
 
 Base **Release rev37 seulement** (`kCurrentRev = 48`), **rien

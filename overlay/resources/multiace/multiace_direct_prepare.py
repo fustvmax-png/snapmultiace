@@ -161,11 +161,13 @@ class DirectError(Exception):
 
 
 def service_absent(error):
-    """Rev48: 404 = multiACE service not installed (standard U1
-    without ACE), not a service that is down (502/timeout keep the
-    old refusal)."""
+    """Rev48/49: 404, or a 200 unreadable page (stock U1 without
+    ACE/paxx12, field photo 2027-01-01) = multiACE service not
+    installed, not a service that is down (502/timeout keep the
+    old refusal). Only Normal-mode callers use this fallback."""
     return getattr(error, "http_status", None) == 404 or \
-        "a répondu 404" in str(error)
+        "a répondu 404" in str(error) or \
+        "illisible" in str(error)
 
 
 def log(stage, message=""):
@@ -284,7 +286,12 @@ class Printer:
             try:
                 _status, raw = self._open("GET", self.base + path,
                                           timeout=timeout)
-                return json.loads(raw.decode("utf-8"))
+                try:
+                    return json.loads(raw.decode("utf-8"))
+                except ValueError:
+                    raise DirectError(
+                        "réponse illisible de la U1 sur %s" % path,
+                        stage="network", http_status=_status)
             except DirectError as e:
                 last = e
                 if "a répondu" in str(e):
@@ -300,7 +307,13 @@ class Printer:
         try:
             return json.loads(raw.decode("utf-8"))
         except ValueError:
-            return {"ok": True}
+            # Rev49: a stock U1 answers prefs/queue with an
+            # unreadable 200 page; that is not an ok. Normal
+            # callers fall back (options line / printer files),
+            # ACE callers keep refusing.
+            raise DirectError(
+                "réponse illisible de la U1 sur %s" % path,
+                stage="network", http_status=_status)
 
     def state(self):
         return self.get_json("/state", timeout=8)

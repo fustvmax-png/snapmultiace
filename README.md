@@ -35,6 +35,16 @@ séparée, **artefact seulement, aucune Release, rien publié**.
   Comptes : Normal 4 ; Multi 1/2/3/4 ACE = 4/8/12/16 ;
   Head 1/2/3/4 ACE = 7/10/13/16 feeders inclus ; tête sur ACE
   déconnecté = aucune voie ; voie vide sans couleur inventée.
+- Rev49 (**préparée, rien compilé, rien publié**) : base rev48,
+  correction photo du 2027-01-01 « Réponse illisible de la U1 :
+  palette gardée telle quelle » : une U1 d'origine **sans ACE et
+  sans paxx12** répond une page illisible (200) au lieu du 404
+  attendu, donc Sync, fenêtre Imprimer et Appareil retombent
+  aussi dans ce cas sur les **4 têtes d'origine T1-T4**
+  (couleurs/matières réelles si `print_task_config` répond,
+  rien inventé sinon). Service ACE en panne (502/timeout) :
+  toujours déconnecté, jamais basculé en Normal. Reste rev48
+  inchangé, aucun système de buses. Détail README-MULTIACE.md.
 - Rev48 (**préparée, rien compilé, rien publié**) : base
   **Release rev37 seulement**, aucun système de buses (rev40-rev47
   oubliées), **compatible standard sans ACE** : une U1 sans ACE et

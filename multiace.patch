@@ -311,7 +311,7 @@ index d8d4bd4..cf6d3de 100644
  
  #ifdef _WIN32
  #include <dbt.h>
-@@ -91,6 +133,1470 @@
+@@ -91,6 +133,1474 @@
  namespace Slic3r {
  namespace GUI {
  
@@ -450,8 +450,12 @@ index d8d4bd4..cf6d3de 100644
 +                multiace::Json state = multiace::Json::object();
 +                bool have_state = false;
 +                if (auto body = fetch(multiace::kStatePath)) {
-+                    state = multiace::Json::parse(*body);
-+                    have_state = state.contains("aces");
++                    // Rev49 stock sans ACE/paxx12: unreadable
++                    // 200 page, not a state; Normal below.
++                    if (!multiace::multiace_state_body_unusable(*body)) {
++                        state = multiace::Json::parse(*body);
++                        have_state = state.contains("aces");
++                    }
 +                }
 +                if (have_state) {
 +                    if (auto live = fetch(multiace::kLiveDataPath)) {
@@ -1782,7 +1786,7 @@ index d8d4bd4..cf6d3de 100644
  wxDEFINE_EVENT(EVT_SELECT_TAB, wxCommandEvent);
  wxDEFINE_EVENT(EVT_HTTP_ERROR, wxCommandEvent);
  wxDEFINE_EVENT(EVT_SHOW_IP_DIALOG, wxCommandEvent);
-@@ -461,8 +1967,57 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
+@@ -461,8 +1971,57 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
  #endif // __WINDOWS__
  
  
@@ -1840,7 +1844,7 @@ index d8d4bd4..cf6d3de 100644
      // initialize layout from config
      update_layout();
      sizer->SetSizeHints(this);
-@@ -536,6 +2091,23 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
+@@ -536,6 +2095,23 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
              event.Veto();
              return;
          }
@@ -1864,7 +1868,7 @@ index d8d4bd4..cf6d3de 100644
  
      #if 0 // BBS
          //if (m_plater != nullptr) {
-@@ -1245,6 +2817,12 @@ void MainFrame::init_tabpanel() {
+@@ -1245,6 +2821,12 @@ void MainFrame::init_tabpanel() {
              }
          }
  
@@ -1877,7 +1881,7 @@ index d8d4bd4..cf6d3de 100644
          if (panel)
              panel->SetFocus();
  
-@@ -1291,14 +2869,24 @@ void MainFrame::init_tabpanel() {
+@@ -1291,14 +2873,24 @@ void MainFrame::init_tabpanel() {
      m_monitor->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_monitor, _L("Device"), std::string("tab_monitor_active"), std::string("tab_monitor_active"), false);
  
@@ -1904,7 +1908,7 @@ index d8d4bd4..cf6d3de 100644
  
      if (wxGetApp().is_enable_multi_machine()) {
          m_multi_machine = new MultiMachinePage(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
-@@ -1311,6 +2899,126 @@ void MainFrame::init_tabpanel() {
+@@ -1311,6 +2903,126 @@ void MainFrame::init_tabpanel() {
      m_project->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_project, _L("Project"), std::string("tab_auxiliary_active"), std::string("tab_auxiliary_active"), false);
  
@@ -2031,7 +2035,7 @@ index d8d4bd4..cf6d3de 100644
      m_calibration = new CalibrationPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
      m_calibration->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_calibration, _L("Calibration"), std::string("tab_calibration_active"), std::string("tab_calibration_active"), false);
-@@ -1329,15 +3037,226 @@ void MainFrame::init_tabpanel() {
+@@ -1329,15 +3041,226 @@ void MainFrame::init_tabpanel() {
      }
  }
  
@@ -2261,7 +2265,7 @@ index d8d4bd4..cf6d3de 100644
              m_tabpanel->RemovePage(idx);
          }
  
-@@ -1374,7 +3293,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1374,7 +3297,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
  #endif // _MSW_DARK_MODE
  
      } else {
@@ -2270,7 +2274,7 @@ index d8d4bd4..cf6d3de 100644
              return;
  
          if ((idx = m_tabpanel->FindPage(m_calibration)) != wxNOT_FOUND) {
-@@ -1389,16 +3308,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1389,16 +3312,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
              m_monitor->Show(false);
              m_tabpanel->RemovePage(idx);
          }
@@ -2297,7 +2301,7 @@ index d8d4bd4..cf6d3de 100644
                                 std::string("tab_monitor_active"));
      }
  }
-@@ -2397,6 +4322,444 @@ static const wxString sep = " - ";
+@@ -2397,6 +4326,444 @@ static const wxString sep = " - ";
  static const wxString sep = "\t";
  #endif
  
@@ -2742,7 +2746,7 @@ index d8d4bd4..cf6d3de 100644
  static wxMenu* generate_help_menu()
  {
      wxMenu* helpMenu = new wxMenu();
-@@ -2431,7 +4794,10 @@ static wxMenu* generate_help_menu()
+@@ -2431,7 +4798,10 @@ static wxMenu* generate_help_menu()
      append_menu_item(
          helpMenu, wxID_ANY, _L("Check for Update"), _L("Check for Update"),
          [](wxCommandEvent&) {
@@ -2892,7 +2896,7 @@ index e8894df..27023b4 100644
                                                               MainFrame::PrintSelectType::eSendGcode;
              p_mainframe->set_print_button_to_default(print_btn_type);
  
-@@ -9101,7 +9135,3888 @@ void Sidebar::load_ams_list(std::string const &device, MachineObject* obj)
+@@ -9101,7 +9135,3934 @@ void Sidebar::load_ams_list(std::string const &device, MachineObject* obj)
          c->update();
  }
  
@@ -2966,6 +2970,20 @@ index e8894df..27023b4 100644
 +            return multiace::parse_normal_print_task_config(
 +                status["print_task_config"], host);
 +    } catch (const std::exception&) {
++    }
++    // Rev49: print_task_config unreadable too, but Moonraker
++    // itself answers: still the 4 original heads, no color or
++    // material invented. Unreachable printer = no fallback.
++    if (const auto info_body = fetch("/printer/info")) {
++        try {
++            const multiace::Json info =
++                multiace::Json::parse(*info_body);
++            if (info.contains("result") &&
++                info["result"].is_object())
++                return multiace::parse_normal_print_task_config(
++                    multiace::Json::object(), host);
++        } catch (const std::exception&) {
++        }
 +    }
 +    return std::nullopt;
 +}
@@ -4062,7 +4080,18 @@ index e8894df..27023b4 100644
 +                if (!ok)
 +                    error = "Aucune voie ACE lisible : palette gardée telle quelle.";
 +            } catch (const std::exception&) {
-+                error = "Réponse illisible de la U1 : palette gardée telle quelle.";
++                // Rev49 stock sans ACE/paxx12: unreadable 200
++                // page instead of 404; 4 original heads.
++                if (multiace::multiace_state_body_unusable(*state_body))
++                    if (auto normal = multiace_normal_fallback(
++                            [&fetch](const std::string& path) {
++                                return fetch(path);
++                            }, host)) {
++                        parsed = *normal;
++                        ok = !parsed.lanes.empty();
++                    }
++                if (!ok)
++                    error = "Réponse illisible de la U1 : palette gardée telle quelle.";
 +            }
 +        }
 +
@@ -4442,6 +4471,16 @@ index e8894df..27023b4 100644
 +            }
 +            fresh = multiace::parse_state(state, host);
 +        } catch (const std::exception&) {
++            // Rev49 stock sans ACE/paxx12: unreadable 200 page
++            // instead of 404; 4 original heads.
++            if (multiace::multiace_state_body_unusable(*state_body))
++                if (auto normal = multiace_normal_fallback(
++                        [&fetch](const std::string& path) {
++                            return fetch(path);
++                        }, host)) {
++                    parsed = *normal;
++                    return !parsed.lanes.empty();
++                }
 +            error = "Réponse illisible de la U1 : "
 +                    "palette gardée telle quelle.";
 +            return false;
@@ -5354,6 +5393,17 @@ index e8894df..27023b4 100644
 +            }
 +            fresh = multiace::parse_state(state, from_host);
 +        } catch (const std::exception&) {
++            // Rev49 stock sans ACE/paxx12: unreadable 200 page
++            // instead of 404; 4 heads, window connected.
++            if (multiace::multiace_state_body_unusable(*state_body))
++                if (auto normal = multiace_normal_fallback(
++                        [&fetch_from, &from_host](
++                            const std::string& path) {
++                            return fetch_from(from_host, path);
++                        }, from_host)) {
++                    out = *normal;
++                    return !out.lanes.empty();
++                }
 +            error = "Réponse illisible de la U1.";
 +            return false;
 +        }
@@ -6781,7 +6831,7 @@ index e8894df..27023b4 100644
  {
      // Force load ams list
      auto obj = wxGetApp().getDeviceManager()->get_selected_machine();
-@@ -9291,6 +13129,24 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
+@@ -9291,6 +13252,24 @@ void Sidebar::apply_nozzle_sync_result(bool got_machine_info, std::string machin
  }
  void Sidebar::show_sync_filament_dialog()
  {
@@ -6806,7 +6856,7 @@ index e8894df..27023b4 100644
      if (!wxGetApp().plater())
          return;
  
-@@ -11634,6 +15490,10 @@ void read_binary_stl(const std::string& filename, std::string& model_id, std::st
+@@ -11634,6 +15613,10 @@ void read_binary_stl(const std::string& filename, std::string& model_id, std::st
  std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_files, LoadStrategy strategy, bool ask_multi)
  {
      std::vector<size_t> empty_result;
@@ -6817,7 +6867,7 @@ index e8894df..27023b4 100644
      bool dlg_cont = true;
      bool is_user_cancel = false;
      bool translate_old = false;
-@@ -11783,6 +15643,30 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
+@@ -11783,6 +15766,30 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
  
                      handle_newer_3mf_schema(q, config_loaded);
  
@@ -6848,7 +6898,7 @@ index e8894df..27023b4 100644
                      auto imported_string_count = [&config_loaded](const char *key) -> size_t {
                          if (const auto *opt = config_loaded.option<ConfigOptionStrings>(key))
                              return opt->values.size();
-@@ -12716,6 +16600,27 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
+@@ -12716,6 +16723,27 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
              if (msg.ShowModal() == wxID_YES) {}
          }
      }
@@ -6876,7 +6926,7 @@ index e8894df..27023b4 100644
      return obj_idxs;
  }
  
-@@ -15838,6 +19743,20 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
+@@ -15838,6 +19866,20 @@ void Plater::priv::on_action_print_plate(SimpleEvent&)
      }
  
      PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
@@ -6897,7 +6947,7 @@ index e8894df..27023b4 100644
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
-@@ -15963,6 +19882,26 @@ void Plater::priv::on_action_print_all(SimpleEvent&)
+@@ -15963,6 +20005,26 @@ void Plater::priv::on_action_print_all(SimpleEvent&)
      }
  
      PresetBundle& preset_bundle = *wxGetApp().preset_bundle;
@@ -6924,7 +6974,7 @@ index e8894df..27023b4 100644
      if (preset_bundle.use_bbl_network()) {
          // BBS
          if (!m_select_machine_dlg)
-@@ -15988,6 +19927,27 @@ void Plater::priv::on_action_send_gcode(SimpleEvent&)
+@@ -15988,6 +20050,27 @@ void Plater::priv::on_action_send_gcode(SimpleEvent&)
  {
      if (q != nullptr) {
          BOOST_LOG_TRIVIAL(debug) << __FUNCTION__ << ":received export gcode event\n" ;
@@ -6952,7 +7002,7 @@ index e8894df..27023b4 100644
          q->send_gcode_legacy();
      }
  }
-@@ -17862,7 +21822,12 @@ void Plater::load_project(wxString const& filename2,
+@@ -17862,7 +21945,12 @@ void Plater::load_project(wxString const& filename2,
      } else if (originfile != "-") {
          strategy = strategy | LoadStrategy::Restore;
      } else {
@@ -6966,7 +7016,7 @@ index e8894df..27023b4 100644
              case LoadType::OpenProject: break; // Do nothing
              case LoadType::LoadGeometry:; strategy = LoadStrategy::LoadModel; break;
              default: return; // User cancelled
-@@ -20052,7 +24017,14 @@ bool Plater::open_3mf_file(const fs::path &file_path)
+@@ -20052,7 +24140,14 @@ bool Plater::open_3mf_file(const fs::path &file_path)
  
      bool not_empty_plate = !model().objects.empty();
      bool load_setting_ask_when_relevant = wxGetApp().app_config->get(SETTING_PROJECT_LOAD_BEHAVIOUR) == OPTION_PROJECT_LOAD_BEHAVIOUR_ASK_WHEN_RELEVANT;

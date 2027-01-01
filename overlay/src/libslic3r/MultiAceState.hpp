@@ -154,6 +154,22 @@ inline bool multiace_service_absent(unsigned http_status) {
     return http_status == 404;
 }
 
+// Rev49: a stock U1 (no ACE, no paxx12) does not 404 the state
+// path: it answers 200 with an unreadable page (field photo
+// 2027-01-01, Sync refused with "Réponse illisible de la U1").
+// A body that is not a multiACE state object is therefore also
+// "service absent" and callers fall back to the 4 original
+// heads. No body at all (502/timeout, service down) never
+// reaches this check and keeps the disconnected behaviour.
+inline bool multiace_state_body_unusable(const std::string& body) {
+    try {
+        const Json state = Json::parse(body);
+        return !state.is_object() || !state.contains("aces");
+    } catch (const std::exception&) {
+        return true;
+    }
+}
+
 // Rev48: Normal state from the stock print_task_config object
 // (Moonraker query), for a U1 with no ACE and no multiACE service.
 // Exactly the 4 original heads T1-T4; real color/material when the

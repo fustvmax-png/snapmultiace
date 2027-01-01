@@ -32,12 +32,12 @@ static std::string release_json(const std::string& tag, int rev,
 
 int main() {
     // Current build identity.
-    assert(kCurrentRev == 48);
-    // Rev48 running: a rev48 release is up to date, rev49 offered,
+    assert(kCurrentRev == 49);
+    // Rev49 running: a rev49 release is up to date, rev50 offered,
     // the rev37 Release is older (never a downgrade offer).
-    assert(parse_latest_release(release_json("v1.0.0-rev48", 48))
-               .status == UpdateCheck::UpToDate);
     assert(parse_latest_release(release_json("v1.0.0-rev49", 49))
+               .status == UpdateCheck::UpToDate);
+    assert(parse_latest_release(release_json("v1.0.0-rev50", 50))
                .status == UpdateCheck::Available);
     assert(parse_latest_release(release_json("v1.2.0-rev37", 37))
                .status == UpdateCheck::UpToDate);

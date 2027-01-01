@@ -11,6 +11,7 @@ using multiace::Json;
 using multiace::LaneKind;
 using multiace::Mode;
 using multiace::multiace_service_absent;
+using multiace::multiace_state_body_unusable;
 using multiace::parse_normal_print_task_config;
 using multiace::parse_state;
 
@@ -106,6 +107,14 @@ int main() {
     assert(!multiace_service_absent(502));
     assert(!multiace_service_absent(0));
     assert(!multiace_service_absent(200));
+    // Rev49 stock sans ACE/paxx12: 200 unreadable page (photo
+    // 2027-01-01) or JSON without aces = service absent, Sync
+    // falls back to the 4 heads; a real state is usable.
+    assert(multiace_state_body_unusable("<html>stock</html>"));
+    assert(multiace_state_body_unusable("{\"error\":\"no\"}"));
+    assert(multiace_state_body_unusable("[1,2]"));
+    assert(multiace_state_body_unusable(""));
+    assert(!multiace_state_body_unusable("{\"aces\":[]}"));
     // Rev48: Normal from stock print_task_config, 4 heads, real
     // colors/materials, empty head invents nothing.
     {

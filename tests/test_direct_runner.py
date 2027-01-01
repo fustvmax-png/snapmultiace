@@ -1087,6 +1087,11 @@ def main():
         assert R.service_absent(R.DirectError("x", http_status=404))
         assert not R.service_absent(R.DirectError("x", http_status=502))
         assert not R.service_absent(R.DirectError("U1 injoignable"))
+        # Rev49 stock sans ACE/paxx12: unreadable 200 page counts
+        # as service absent for Normal fallbacks only.
+        assert R.service_absent(R.DirectError(
+            "réponse illisible de la U1 sur /preflight/prefs",
+            http_status=200))
         # Busy check Normal reads Moonraker print_stats only.
         real = RealPrinter("192.168.1.50")
         seen_urls = []
