@@ -187,6 +187,70 @@ int main()
         assert(match.rows[3].head == 3); // unshown row untouched
     }
 
+
+    // Rev44 Buses tab: size per head + visible colour assignment.
+    assert(normalize_filament_color("#ff0000") == "#FF0000");
+    assert(normalize_filament_color("#00FF00FF") == "#00FF00");
+    assert(normalize_filament_color("red").empty());
+    assert(normalize_filament_color("#GG0000").empty());
+    assert(normalize_filament_color("").empty());
+    assert(nozzle_tab_head_label(0, 0.2) == "T1 - 0.2 mm");
+    assert(nozzle_tab_head_label(3, 0.8) == "T4 - 0.8 mm");
+
+    // Multi 2 ACE: 8 colours grouped 2 per head, sizes on cards.
+    {
+        const std::vector<int> lane_heads{0, 1, 2, 3, 0, 1, 2, 3};
+        const std::vector<std::string> colors{
+            "#FF0000", "#00FF00", "#0000FF", "#FFFF00",
+            "#FF00FF", "#00FFFF", "#111111", "#EEEEEE"};
+        const auto view = nozzle_tab_view(mixed, lane_heads, 8, colors);
+        assert(view.mixed && view.unknown.empty());
+        for (int head = 0; head < 4; ++head) {
+            assert(view.heads[size_t(head)].head == head);
+            assert(view.heads[size_t(head)].size == mixed[size_t(head)]);
+            assert(view.heads[size_t(head)].filaments.size() == 2);
+            assert(view.heads[size_t(head)].filaments[0].index == head);
+            assert(view.heads[size_t(head)].filaments[1].index == head + 4);
+        }
+        assert(view.heads[0].filaments[1].color == "#FF00FF");
+    }
+
+    // Head 1 ACE on T3: its 4 colours under T3, feeders own heads.
+    {
+        const std::vector<int> lane_heads{2, 2, 2, 2, 0, 1, 3};
+        const auto view = nozzle_tab_view(
+            mixed, lane_heads, 7,
+            {"#100000", "#200000", "#300000", "#400000",
+             "#500000", "#600000", "#700000"});
+        assert(view.heads[2].filaments.size() == 4);
+        assert(view.heads[0].filaments.size() == 1);
+        assert(view.heads[0].filaments[0].index == 4);
+        assert(view.unknown.empty());
+    }
+
+    // Unknown lane head past T4: visible as unknown, not guessed;
+    // missing/unreadable colour stays empty, filament still shown.
+    {
+        const auto view = nozzle_tab_view(
+            mixed, std::vector<int>{0, 1, 2, 3, -1}, 5,
+            {"#FF0000", "", "#0000FF", "#FFFF00", "not-a-color"});
+        assert(view.unknown.size() == 1);
+        assert(view.unknown[0].index == 4);
+        assert(view.unknown[0].color.empty());
+        assert(view.heads[1].filaments[0].color.empty());
+    }
+
+    // Normal, no sync: filaments 1..4 under T1..T4, uniform flag.
+    {
+        const std::array<double, 4> uniform{{0.4, 0.4, 0.4, 0.4}};
+        const auto view = nozzle_tab_view(uniform, {}, 4, {});
+        assert(!view.mixed && view.unknown.empty());
+        for (int head = 0; head < 4; ++head) {
+            assert(view.heads[size_t(head)].filaments.size() == 1);
+            assert(view.heads[size_t(head)].filaments[0].index == head);
+        }
+    }
+
     std::printf("test_multiace_nozzles: OK\n");
     return 0;
 }

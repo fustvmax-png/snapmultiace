@@ -30,7 +30,7 @@ def check(cond, msg):
 
 
 # --- Identity: rev43 on base rev42 ---
-check("kCurrentRev = 43" in update, "kCurrentRev 43")
+check("kCurrentRev = 44" in update, "kCurrentRev 44")
 
 # --- Pure logic present, price/weight only ---
 for needle in ["SpoolCostSettings", "print_cost_eur",

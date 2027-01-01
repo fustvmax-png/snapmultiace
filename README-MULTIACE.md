@@ -2625,3 +2625,77 @@ bougent imprimante dessous même page, page actuelle gardée ».
   Head (Bruno) bobine Origine qui tourne, Normal idem.
   Tant que ce test n'est pas fait : préparé et testé hors
   ligne, pas « réglé ».
+
+## Rev44 — onglet Buses comme FOrca, taille par tête, affectation couleurs visible (2027-01-01)
+
+Base **rev43 complète** (coût total seulement, animation
+Android exacte Appareil, tarifs ailleurs, buses mixtes T1-T4
+rev40, convertisseur, Sync, impression directe, séchage,
+onglet MultiACE, mise à jour auto), **rien compilé (slicer),
+rien publié** : zip de test seulement, compilation après feu
+vert de Fabrice. `kCurrentRev = 44`. Demande : « onglet Buses
+comme FOrca AGPL, taille par tête, affectation couleurs
+visible ».
+
+- **Onglet Buses** : nouvel onglet en haut, juste après
+  MultiACE et avant Calibration, titre « Buses — taille par
+  tête ». Idée des onglets par buse de **FOrcaSlicer**
+  (jiyang1018/FOrcaSlicer, **AGPL-3.0**, crédit dans
+  NOTICE-MULTIACE.md), adaptée à SnapMultiACE **sans copier
+  de code FOrca**. Page sombre comme Appareil, reconstruite à
+  chaque ouverture de l'onglet : jamais de taille ou couleur
+  périmée affichée. Imprimante autre que Snapmaker U1 =
+  message clair, aucun réglage proposé.
+- **Taille par tête** : 4 cartes **T1 / T2 / T3 / T4**, titre
+  « T<n> - X mm » et choix **0.2 / 0.4 / 0.6 / 0.8 mm** par
+  carte, avant de découper. C'est **la même donnée** que les
+  onglets T1-T4 de Préparer (rev40, `nozzle_diameter[4]`) :
+  changer une taille dans Buses met Préparer à jour tout de
+  suite, changer dans Préparer se voit à la prochaine
+  ouverture de Buses. Le découpage reste celui de la rev40 :
+  chaque filament découpé à la taille de sa tête, bobines ACE
+  comprises ; tailles toutes égales = comportement d'origine.
+- **Affectation couleurs visible** : sous la taille de chaque
+  carte, « Couleurs sur cette tête : » puis chaque filament
+  affecté à cette tête en **pastille vraie couleur** +
+  « Filament n · #RRGGBB » (Multi : 2 couleurs par tête avec
+  2 ACE ; Head : les 4 couleurs de l'ACE sous sa tête câblée,
+  feeders sous les leurs ; Normal : filament 1-4 sous T1-T4).
+  Tête sans couleur = « Aucune couleur affectée ». Couleur
+  illisible/absente = pastille grise sans code inventé,
+  filament quand même affiché. Filament au-delà de T4 dont la
+  tête n'est pas enregistrée (projet synchronisé avant la
+  rev40) = ligne orange « Filaments sans tête connue :
+  … Relance MultiACE Sync avant de découper », jamais affecté
+  au hasard.
+- **Limites dites plainement** : **taille seulement**, comme
+  la rev40 — pas de largeur de ligne ni vitesse par buse, pas
+  de paroi extérieure/intérieure sur des têtes différentes
+  (fonctions FOrca non reprises ici) ; **une seule hauteur de
+  couche** pour tout le projet, limitée par la plus petite
+  buse utilisée ; tour de purge mixte expérimentale comme en
+  rev40 ; redécouper après un changement de taille. Aucun
+  autre réglage touché : ni hauteur de couche, ni profil
+  process/filament, ni température, ni réglage imprimante /
+  multiACE. L'affectation affichée est celle de la palette
+  synchronisée (tête de voie enregistrée à la synchro) ; la
+  fenêtre Imprimer garde son attribution parmi toutes les
+  bobines, inchangée.
+- **Tests** : `test_multiace_nozzles.cpp` étendu rev44
+  (normalisation couleur, titres T1-T4, regroupement Multi
+  2 ACE 8 couleurs, Head ACE sur T3, inconnu visible, Normal
+  uniforme) + `test_nozzles_integration.py` rev44 (onglet
+  Buses après MultiACE avant Calibration, rafraîchi à
+  l'ouverture, couleurs visibles, crédit FOrca AGPL,
+  taille seulement, base gardée) + mise à jour rev44.
+  Suite hors ligne et `git apply --check` : voir le rapport
+  de préparation rev44.
+- **À prouver en vrai, après feu vert de compilation** :
+  ouvrir Buses en Multi 2 ACE = 4 cartes T1-T4 avec les
+  8 couleurs sous leurs têtes ; changer T3 en 0.6 = Préparer
+  T3 passe en 0.6, les autres têtes ne bougent pas ;
+  redécouper un projet T1 0.4 / T3 0.6 et imprimer une
+  petite pièce surveillée ; retour 4×0.4 = comme avant ;
+  Head (Bruno) : couleurs ACE sous la tête câblée.
+  Tant que ce test n'est pas fait : préparé et testé hors
+  ligne, pas « réglé ».

@@ -35,6 +35,24 @@ séparée, **artefact seulement, aucune Release, rien publié**.
   Comptes : Normal 4 ; Multi 1/2/3/4 ACE = 4/8/12/16 ;
   Head 1/2/3/4 ACE = 7/10/13/16 feeders inclus ; tête sur ACE
   déconnecté = aucune voie ; voie vide sans couleur inventée.
+- Rev44 (**préparée, rien compilé, rien publié**) : base rev43
+  complète, **onglet Buses comme FOrca, taille par tête,
+  affectation couleurs visible**. Nouvel onglet **Buses** en
+  haut, à côté de MultiACE (idée des onglets par buse de
+  FOrcaSlicer, AGPL-3.0, adaptée sans copier son code) :
+  4 cartes **T1 T2 T3 T4**, chacune avec sa taille
+  (0.2 / 0.4 / 0.6 / 0.8 mm) modifiable avant de découper et,
+  dessous, les **couleurs affectées à cette tête** en
+  pastilles vraie couleur + numéro de filament (bobines ACE
+  comprises, selon la tête enregistrée à la synchro
+  MultiACE). Filament sans tête connue = affiché tel quel
+  avec « relance MultiACE Sync », jamais deviné. Même donnée
+  que les onglets T1-T4 de Préparer (rev40) : changer une
+  taille dans Buses met Préparer à jour, et l'onglet se
+  reconstruit à chaque ouverture. **Taille seulement** :
+  ni largeur/vitesse par buse ni paroi extérieure/intérieure
+  séparées comme FOrca, aucun autre réglage touché, une seule
+  hauteur de couche. Détail dans README-MULTIACE.md.
 - Rev43 (**préparée, rien compilé, rien publié**) : base rev42
   complète, **coût total seulement + animation Android exacte
   dans Appareil, page actuelle gardée**. La page Imprimer

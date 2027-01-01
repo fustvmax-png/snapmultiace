@@ -331,7 +331,7 @@ diff --git a/src/slic3r/GUI/MainFrame.cpp b/src/slic3r/GUI/MainFrame.cpp
 index d8d4bd4..c9c2f83 100644
 --- a/src/slic3r/GUI/MainFrame.cpp
 +++ b/src/slic3r/GUI/MainFrame.cpp
-@@ -72,6 +72,49 @@
+@@ -72,6 +72,50 @@
  #include "ConfigWizard.hpp"
  #include "Widgets/WebView.hpp"
  #include "DailyTips.hpp"
@@ -340,6 +340,7 @@ index d8d4bd4..c9c2f83 100644
 +#include "libslic3r/MultiAceUpdate.hpp" // SnapMultiACE rev15 auto-update
 +#include "libslic3r/MultiAceTab.hpp" // SnapMultiACE rev37 MultiACE tab recovery
 +#include "libslic3r/MultiAceCost.hpp" // SnapMultiACE rev42 spool tariffs menu
++#include "libslic3r/MultiAceNozzles.hpp" // SnapMultiACE rev44 Buses tab
 +#include <wx/weakref.h> // SnapMultiACE rev30 tab recovery lifetime
 +#include <wx/webview.h> // SnapMultiACE rev30 MultiACE tab recovery
 +#ifdef _WIN32
@@ -381,7 +382,7 @@ index d8d4bd4..c9c2f83 100644
  
  #ifdef _WIN32
  #include <dbt.h>
-@@ -91,6 +134,1947 @@
+@@ -91,6 +135,1947 @@
  namespace Slic3r {
  namespace GUI {
  
@@ -2329,7 +2330,7 @@ index d8d4bd4..c9c2f83 100644
  wxDEFINE_EVENT(EVT_SELECT_TAB, wxCommandEvent);
  wxDEFINE_EVENT(EVT_HTTP_ERROR, wxCommandEvent);
  wxDEFINE_EVENT(EVT_SHOW_IP_DIALOG, wxCommandEvent);
-@@ -461,8 +2445,57 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
+@@ -461,8 +2446,57 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
  #endif // __WINDOWS__
  
  
@@ -2387,7 +2388,7 @@ index d8d4bd4..c9c2f83 100644
      // initialize layout from config
      update_layout();
      sizer->SetSizeHints(this);
-@@ -536,6 +2569,23 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
+@@ -536,6 +2570,23 @@ DPIFrame(NULL, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, BORDERLESS_FRAME_
              event.Veto();
              return;
          }
@@ -2411,12 +2412,14 @@ index d8d4bd4..c9c2f83 100644
  
      #if 0 // BBS
          //if (m_plater != nullptr) {
-@@ -1245,6 +3295,12 @@ void MainFrame::init_tabpanel() {
+@@ -1245,6 +3296,14 @@ void MainFrame::init_tabpanel() {
              }
          }
  
 +        if (panel == m_multiace_page)
 +            multiace_tab_activated();
++        if (panel == m_nozzles_page)
++            multiace_refresh_nozzles_tab();
 +        if (sel == tpMonitor && m_multiace_device_panel)
 +            static_cast<MultiAceDevicePanel*>(m_multiace_device_panel)
 +                ->refresh_now();
@@ -2424,7 +2427,7 @@ index d8d4bd4..c9c2f83 100644
          if (panel)
              panel->SetFocus();
  
-@@ -1291,14 +3347,24 @@ void MainFrame::init_tabpanel() {
+@@ -1291,14 +3350,24 @@ void MainFrame::init_tabpanel() {
      m_monitor->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_monitor, _L("Device"), std::string("tab_monitor_active"), std::string("tab_monitor_active"), false);
  
@@ -2451,7 +2454,7 @@ index d8d4bd4..c9c2f83 100644
  
      if (wxGetApp().is_enable_multi_machine()) {
          m_multi_machine = new MultiMachinePage(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
-@@ -1311,6 +3377,134 @@ void MainFrame::init_tabpanel() {
+@@ -1311,6 +3380,179 @@ void MainFrame::init_tabpanel() {
      m_project->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_project, _L("Project"), std::string("tab_auxiliary_active"), std::string("tab_auxiliary_active"), false);
  
@@ -2583,10 +2586,55 @@ index d8d4bd4..c9c2f83 100644
 +        m_tabpanel->AddPage(m_multiace_page, "MultiACE", std::string("tab_auxiliary_active"), std::string("tab_auxiliary_active"), false);
 +    }
 +
++    // SnapMultiACE rev44: "Buses" tab, like FOrcaSlicer
++    // (jiyang1018/FOrcaSlicer, AGPL-3.0: one tab per nozzle on
++    // the U1; idea adapted, no FOrca code copied). Size per
++    // head T1..T4 only (rev40 rule: no per-nozzle line width /
++    // speed, no outer/inner wall split), with the colours /
++    // filaments affected to each head visible on its card.
++    // Same nozzle_diameter data as the Prepare T1..T4 tabs:
++    // changing a size here updates them, and this page is
++    // rebuilt on every activation so it never shows stale
++    // sizes or colours. Nothing else is touched.
++    {
++        m_nozzles_page = new wxPanel(m_tabpanel, wxID_ANY,
++                                     wxDefaultPosition, wxDefaultSize);
++        m_nozzles_page->SetBackgroundColour(wxColour(24, 26, 29));
++        auto* nozzles_sizer = new wxBoxSizer(wxVERTICAL);
++        auto* nozzles_title = new wxStaticText(
++            m_nozzles_page, wxID_ANY,
++            wxString::FromUTF8("Buses — taille par tête"));
++        nozzles_title->SetForegroundColour(wxColour(255, 255, 255));
++        wxFont nozzles_font = nozzles_title->GetFont();
++        nozzles_font.SetWeight(wxFONTWEIGHT_BOLD);
++        nozzles_font.SetPointSize(nozzles_font.GetPointSize() + 3);
++        nozzles_title->SetFont(nozzles_font);
++        auto* nozzles_sub = new wxStaticText(
++            m_nozzles_page, wxID_ANY,
++            wxString::FromUTF8(
++                "Choisis la taille de chaque tête T1 à T4 avant de "
++                "découper. Les couleurs affectées à chaque tête "
++                "sont affichées sous sa taille."));
++        nozzles_sub->SetForegroundColour(wxColour(180, 190, 200));
++        m_nozzles_body = new wxPanel(m_nozzles_page, wxID_ANY);
++        m_nozzles_body->SetBackgroundColour(wxColour(24, 26, 29));
++        nozzles_sizer->Add(nozzles_title, 0,
++                           wxLEFT | wxRIGHT | wxTOP, FromDIP(14));
++        nozzles_sizer->Add(nozzles_sub, 0,
++                           wxLEFT | wxRIGHT | wxTOP | wxBOTTOM,
++                           FromDIP(14));
++        nozzles_sizer->Add(m_nozzles_body, 1, wxEXPAND);
++        m_nozzles_page->SetSizer(nozzles_sizer);
++        m_tabpanel->AddPage(m_nozzles_page,
++                            wxString::FromUTF8("Buses"),
++                            std::string("tab_auxiliary_active"),
++                            std::string("tab_auxiliary_active"), false);
++    }
++
      m_calibration = new CalibrationPanel(m_tabpanel, wxID_ANY, wxDefaultPosition, wxDefaultSize);
      m_calibration->SetBackgroundColour(*wxWHITE);
      m_tabpanel->AddPage(m_calibration, _L("Calibration"), std::string("tab_calibration_active"), std::string("tab_calibration_active"), false);
-@@ -1329,15 +3523,303 @@ void MainFrame::init_tabpanel() {
+@@ -1329,15 +3571,507 @@ void MainFrame::init_tabpanel() {
      }
  }
  
@@ -2594,6 +2642,210 @@ index d8d4bd4..c9c2f83 100644
 +// Address resolution mirrors MultiACE Sync / direct print exactly:
 +// stored multiace/printer_host first, else the printer preset
 +// print_host, LAN/Tailscale guard, prompt when missing or refused.
++// SnapMultiACE rev44: rebuild the Buses tab from the current
++// project: one card per head T1..T4 with its size choice
++// (0.2/0.4/0.6/0.8, size only) and the colours/filaments
++// affected to that head (true-colour swatch + filament number).
++// Filaments past T4 whose lane head is not recorded (project
++// synced before rev40) are shown as unknown with the plain
++// instruction to re-run MultiACE Sync, never guessed. Changing
++// a size writes the same nozzle_diameter[4] as the Prepare
++// T1..T4 tabs (rev40) and refreshes them; no other setting,
++// printer or multiACE value is touched.
++void MainFrame::multiace_refresh_nozzles_tab()
++{
++    if (!m_nozzles_body)
++        return;
++    m_nozzles_body->DestroyChildren();
++    auto* body = new wxBoxSizer(wxVERTICAL);
++    m_nozzles_body->SetSizer(body, true);
++    auto note = [this, body](const wxString& text,
++                             const wxColour& colour) {
++        auto* label = new wxStaticText(m_nozzles_body, wxID_ANY, text);
++        label->SetForegroundColour(colour);
++        label->Wrap(FromDIP(900));
++        body->Add(label, 0, wxLEFT | wxRIGHT | wxTOP, FromDIP(14));
++        return label;
++    };
++    PresetBundle* bundle = wxGetApp().preset_bundle;
++    if (!bundle) {
++        note(wxString::FromUTF8("Aucun projet ouvert."),
++             wxColour(180, 190, 200));
++        m_nozzles_body->Layout();
++        return;
++    }
++    const auto& printer_config =
++        bundle->printers.get_edited_preset().config;
++    const std::string model = printer_config.has("printer_model")
++        ? printer_config.opt_string("printer_model") : std::string();
++    const bool is_u1 = boost::icontains(model, "Snapmaker") &&
++                       boost::icontains(model, "U1");
++    if (!is_u1) {
++        note(wxString::FromUTF8(
++                 "Onglet Buses : Snapmaker U1 seulement "
++                 "(4 têtes T1 à T4)."),
++             wxColour(180, 190, 200));
++        m_nozzles_body->Layout();
++        return;
++    }
++    const auto* diameters_opt =
++        printer_config.option<ConfigOptionFloats>("nozzle_diameter");
++    const auto head_sizes = multiace::head_nozzle_sizes(
++        diameters_opt ? diameters_opt->values
++                      : std::vector<double>{});
++    std::vector<std::string> colors, lane_ids;
++    std::vector<int> lane_heads;
++    if (const auto* opt = bundle->project_config
++            .option<ConfigOptionStrings>("filament_colour"))
++        colors = opt->values;
++    if (const auto* opt = bundle->project_config
++            .option<ConfigOptionStrings>("multiace_lane_id"))
++        lane_ids = opt->values;
++    if (const auto* opt = bundle->project_config
++            .option<ConfigOptionInts>("multiace_lane_head"))
++        lane_heads = opt->values;
++    const size_t filament_count = bundle->filament_presets.size();
++    const auto view = multiace::nozzle_tab_view(
++        head_sizes,
++        multiace::effective_lane_heads(lane_ids, lane_heads,
++                                       filament_count),
++        filament_count, colors);
++
++    auto* cards = new wxBoxSizer(wxHORIZONTAL);
++    for (int head = 0; head < multiace::kHeads; ++head) {
++        const auto& card_data = view.heads[size_t(head)];
++        auto* card = new wxPanel(m_nozzles_body, wxID_ANY);
++        card->SetBackgroundColour(wxColour(38, 41, 47));
++        auto* card_sizer = new wxBoxSizer(wxVERTICAL);
++        auto* title = new wxStaticText(
++            card, wxID_ANY,
++            wxString::FromUTF8(
++                multiace::nozzle_tab_head_label(head, card_data.size)));
++        title->SetForegroundColour(wxColour(255, 255, 255));
++        wxFont title_font = title->GetFont();
++        title_font.SetWeight(wxFONTWEIGHT_BOLD);
++        title_font.SetPointSize(title_font.GetPointSize() + 2);
++        title->SetFont(title_font);
++        card_sizer->Add(title, 0, wxALL, FromDIP(10));
++        auto* choice = new wxChoice(card, wxID_ANY);
++        int selected = 1; // 0.4
++        for (int i = 0; i < int(multiace::kNozzleSizes.size()); ++i) {
++            choice->Append(wxString(
++                multiace::format_nozzle_size(
++                    multiace::kNozzleSizes[size_t(i)])) + " mm");
++            if (multiace::kNozzleSizes[size_t(i)] == card_data.size)
++                selected = i;
++        }
++        choice->SetSelection(selected);
++        choice->Bind(wxEVT_CHOICE, [this, head, choice](
++                                       wxCommandEvent&) {
++            const auto chosen = multiace::parse_nozzle_size(
++                choice->GetStringSelection().ToStdString());
++            PresetBundle* bundle = wxGetApp().preset_bundle;
++            if (!chosen || !bundle)
++                return;
++            auto* diameters = bundle->printers.get_edited_preset()
++                .config.option<ConfigOptionFloats>(
++                    "nozzle_diameter", true);
++            const auto sizes = multiace::set_head_nozzle_size(
++                multiace::head_nozzle_sizes(diameters->values),
++                head, *chosen);
++            diameters->values.assign(sizes.begin(), sizes.end());
++            bundle->export_selections(*wxGetApp().app_config);
++            if (wxGetApp().plater()) {
++                wxGetApp().plater()->update_project_dirty_from_presets();
++                wxGetApp().plater()->on_config_change(
++                    bundle->full_config());
++                wxGetApp().plater()->sidebar()
++                    .update_nozzle_settings(true);
++            }
++            // Rebuild after this event: the choice widget is a
++            // child of the body being rebuilt.
++            wxTheApp->CallAfter([this]() {
++                multiace_refresh_nozzles_tab();
++            });
++        });
++        card_sizer->Add(choice, 0,
++                        wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM,
++                        FromDIP(10));
++        auto* colours_title = new wxStaticText(
++            card, wxID_ANY,
++            wxString::FromUTF8("Couleurs sur cette tête :"));
++        colours_title->SetForegroundColour(wxColour(180, 190, 200));
++        card_sizer->Add(colours_title, 0,
++                        wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(10));
++        if (card_data.filaments.empty()) {
++            auto* none = new wxStaticText(
++                card, wxID_ANY,
++                wxString::FromUTF8("Aucune couleur affectée"));
++            none->SetForegroundColour(wxColour(140, 150, 160));
++            card_sizer->Add(none, 0,
++                            wxLEFT | wxRIGHT | wxBOTTOM, FromDIP(10));
++        }
++        for (const auto& filament : card_data.filaments) {
++            auto* row = new wxBoxSizer(wxHORIZONTAL);
++            auto* swatch = new wxPanel(card, wxID_ANY);
++            swatch->SetMinSize(wxSize(FromDIP(22), FromDIP(22)));
++            swatch->SetBackgroundColour(
++                filament.color.empty()
++                    ? wxColour(120, 120, 120)
++                    : wxColour(wxString(filament.color)));
++            wxString text = wxString::Format(
++                wxString::FromUTF8("Filament %d"),
++                filament.index + 1);
++            if (!filament.color.empty())
++                text += "  " + wxString(filament.color);
++            auto* label = new wxStaticText(card, wxID_ANY, text);
++            label->SetForegroundColour(wxColour(255, 255, 255));
++            row->Add(swatch, 0,
++                     wxALIGN_CENTER_VERTICAL | wxLEFT | wxBOTTOM,
++                     FromDIP(10));
++            row->Add(label, 1,
++                     wxALIGN_CENTER_VERTICAL | wxLEFT | wxRIGHT |
++                         wxBOTTOM,
++                     FromDIP(8));
++            card_sizer->Add(row, 0, wxEXPAND);
++        }
++        card->SetSizer(card_sizer);
++        cards->Add(card, 1, wxEXPAND | wxALL, FromDIP(6));
++    }
++    body->Add(cards, 0, wxEXPAND | wxLEFT | wxRIGHT, FromDIP(8));
++
++    if (!view.unknown.empty()) {
++        wxString text = wxString::FromUTF8(
++            "Filaments sans tête connue : ");
++        for (size_t i = 0; i < view.unknown.size(); ++i) {
++            if (i)
++                text += ", ";
++            text += wxString::Format(
++                wxString::FromUTF8("Filament %d"),
++                view.unknown[i].index + 1);
++            if (!view.unknown[i].color.empty())
++                text += " " + wxString(view.unknown[i].color);
++        }
++        text += wxString::FromUTF8(
++            ". Relance MultiACE Sync avant de découper, pour que "
++            "chaque bobine ACE soit affectée à sa vraie tête.");
++        note(text, wxColour(245, 180, 90));
++    }
++    note(wxString::FromUTF8(
++             view.mixed
++                 ? "Tailles différentes : chaque couleur est "
++                   "découpée à la taille de sa tête. Une seule "
++                   "hauteur de couche pour tout le projet (la "
++                   "plus petite buse utilisée la limite). "
++                   "Redécoupe après un changement de taille."
++                 : "Toutes les buses ont la même taille : "
++                   "comportement d'origine. Change une tête "
++                   "seulement si tu as monté une autre buse."),
++         wxColour(180, 190, 200));
++    note(wxString::FromUTF8(
++             "Taille seulement : aucun autre réglage n'est "
++             "touché (ni hauteur de couche, ni profil, ni "
++             "température, ni réglage imprimante / multiACE)."),
++         wxColour(140, 150, 160));
++    m_nozzles_body->Layout();
++}
 +void MainFrame::multiace_prompt_address()
 +{
 +    std::string host = wxGetApp().app_config->get("multiace", "printer_host");
@@ -2893,7 +3145,7 @@ index d8d4bd4..c9c2f83 100644
              m_tabpanel->RemovePage(idx);
          }
  
-@@ -1374,7 +3856,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1374,7 +4108,7 @@ void MainFrame::show_device(bool bBBLPrinter) {
  #endif // _MSW_DARK_MODE
  
      } else {
@@ -2902,7 +3154,7 @@ index d8d4bd4..c9c2f83 100644
              return;
  
          if ((idx = m_tabpanel->FindPage(m_calibration)) != wxNOT_FOUND) {
-@@ -1389,16 +3871,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
+@@ -1389,16 +4123,22 @@ void MainFrame::show_device(bool bBBLPrinter) {
              m_monitor->Show(false);
              m_tabpanel->RemovePage(idx);
          }
@@ -2929,7 +3181,7 @@ index d8d4bd4..c9c2f83 100644
                                 std::string("tab_monitor_active"));
      }
  }
-@@ -2397,6 +4885,444 @@ static const wxString sep = " - ";
+@@ -2397,6 +5137,444 @@ static const wxString sep = " - ";
  static const wxString sep = "\t";
  #endif
  
@@ -3374,7 +3626,7 @@ index d8d4bd4..c9c2f83 100644
  static wxMenu* generate_help_menu()
  {
      wxMenu* helpMenu = new wxMenu();
-@@ -2431,10 +5357,27 @@ static wxMenu* generate_help_menu()
+@@ -2431,10 +5609,27 @@ static wxMenu* generate_help_menu()
      append_menu_item(
          helpMenu, wxID_ANY, _L("Check for Update"), _L("Check for Update"),
          [](wxCommandEvent&) {
@@ -3415,7 +3667,7 @@ index b56d19e..dbd2b07 100644
  #include "libslic3r/PrintConfig.hpp"
  
  #include <wx/frame.h>
-@@ -389,10 +390,58 @@ public:
+@@ -389,10 +390,63 @@ public:
      //AuxiliaryPanel*       m_auxiliary{ nullptr };
      MultiMachinePage*     m_multi_machine{ nullptr };
      ProjectPanel*         m_project{ nullptr };
@@ -3441,6 +3693,11 @@ index b56d19e..dbd2b07 100644
 +    void multiace_tab_activated(bool force_reload = false);
 +    void multiace_prompt_address();
 +    void multiace_prompt_tariffs(); // rev42 spool price/weight
++    // SnapMultiACE rev44: Buses tab (size per head T1..T4,
++    // colour assignment visible), rebuilt on activation.
++    wxPanel* m_nozzles_page{ nullptr };
++    wxPanel* m_nozzles_body{ nullptr };
++    void multiace_refresh_nozzles_tab();
 +    void multiace_mark_needs_reload(const char* reason);
 +    void multiace_install_recovery_handlers();
 +    // SnapMultiACE rev15: automatic update from our GitHub Releases

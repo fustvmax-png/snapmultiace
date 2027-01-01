@@ -1,5 +1,5 @@
 #pragma once
-// SnapMultiACE rev40: mixed nozzle sizes on the Snapmaker U1,
+// SnapMultiACE rev40+rev44: mixed nozzle sizes on the Snapmaker U1,
 // size only. Pure logic, no GUI, no network, no printer setting
 // touched. The stock slicer forces one diameter for the four
 // toolheads (changing one nozzle tab syncs the other three and
@@ -195,6 +195,108 @@ inline std::optional<std::vector<double>> filament_nozzle_diameters(
         diameters.push_back(head_sizes[size_t(head)]);
     }
     return diameters;
+}
+
+// ------------------------------------------------------------------
+// Rev44: "Buses" tab view model, like FOrcaSlicer
+// (jiyang1018/FOrcaSlicer, AGPL-3.0: per-nozzle tabs on the U1).
+// Idea adapted, no FOrca code copied, and size only here: no
+// per-nozzle line width/speed, no outer/inner wall split (rev40
+// rule kept). The tab shows, per head T1..T4, its size AND the
+// colours/filaments affected to that head, so the assignment is
+// visible before slicing instead of hidden in the palette order.
+// A filament past T4 whose lane head is unknown is listed as
+// unknown, never silently affected to a head.
+// ------------------------------------------------------------------
+
+struct NozzleTabFilament {
+    int index = -1;        // 0-based palette row
+    std::string color;     // "#RRGGBB" uppercase, empty = unknown
+};
+
+struct NozzleTabHead {
+    int head = -1;         // 0..3 (T1..T4)
+    double size = kDefaultNozzleSize;
+    std::vector<NozzleTabFilament> filaments;
+};
+
+struct NozzleTabView {
+    std::array<NozzleTabHead, 4> heads;
+    std::vector<NozzleTabFilament> unknown; // head not recorded
+    bool mixed = false;
+};
+
+// "#rrggbb" / "#RRGGBBAA" -> "#RRGGBB" uppercase. Anything else
+// is unknown (empty), never invented.
+inline std::string normalize_filament_color(const std::string& text)
+{
+    if ((text.size() != 7 && text.size() != 9) || text[0] != '#')
+        return std::string();
+    std::string out = "#";
+    for (size_t i = 1; i < 7; ++i) {
+        const char c = text[i];
+        if (c >= '0' && c <= '9')
+            out += c;
+        else if (c >= 'a' && c <= 'f')
+            out += char(c - 'a' + 'A');
+        else if (c >= 'A' && c <= 'F')
+            out += c;
+        else
+            return std::string();
+    }
+    if (text.size() == 9) { // alpha must still be hex
+        for (size_t i = 7; i < 9; ++i) {
+            const char c = text[i];
+            const bool hex = (c >= '0' && c <= '9') ||
+                             (c >= 'a' && c <= 'f') ||
+                             (c >= 'A' && c <= 'F');
+            if (!hex)
+                return std::string();
+        }
+    }
+    return out;
+}
+
+// "T1 - 0.4 mm" card title (ASCII dash: GUI adds its own text).
+inline std::string nozzle_tab_head_label(int head, double size)
+{
+    if (head < 0 || head >= 4)
+        throw std::invalid_argument("head out of range");
+    return "T" + std::to_string(head + 1) + " - " +
+           format_nozzle_size(size) + " mm";
+}
+
+// Group every palette filament under the head that will print
+// it. lane_heads is the effective head per row (recorded at
+// Sync / feeder identity, -1 unknown); rows 1..4 without a
+// recorded head are T1..T4 themselves (Normal / no sync yet),
+// exactly like filament_nozzle_diameters. Past T4, unknown
+// stays unknown and visible as such.
+inline NozzleTabView nozzle_tab_view(
+    const std::array<double, 4>& head_sizes,
+    const std::vector<int>& lane_heads, size_t filament_count,
+    const std::vector<std::string>& filament_colors)
+{
+    NozzleTabView view;
+    view.mixed = mixed_nozzle_sizes(head_sizes);
+    for (int head = 0; head < 4; ++head) {
+        view.heads[size_t(head)].head = head;
+        view.heads[size_t(head)].size = head_sizes[size_t(head)];
+    }
+    for (size_t i = 0; i < filament_count; ++i) {
+        NozzleTabFilament filament;
+        filament.index = int(i);
+        if (i < filament_colors.size())
+            filament.color = normalize_filament_color(filament_colors[i]);
+        int head = i < lane_heads.size() ? lane_heads[i] : -1;
+        if (head < 0 && i < head_sizes.size())
+            head = int(i);
+        if (head >= 0 && head < 4)
+            view.heads[size_t(head)].filaments.push_back(filament);
+        else
+            view.unknown.push_back(filament);
+    }
+    return view;
 }
 
 } // namespace multiace

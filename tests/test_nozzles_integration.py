@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rev40: mixed nozzle sizes T1..T4 on the U1, size only.
+"""Rev40+rev44: mixed nozzle sizes T1..T4, Buses tab, size only.
 
 Static integration checks only (nothing compiles or publishes
 the slicer here): each nozzle tab changes only its head's size
@@ -28,8 +28,8 @@ def check(cond, msg):
         sys.exit(1)
 
 
-# --- Identity: rev40 nozzles kept in rev43 (base rev42) ---
-check("kCurrentRev = 43" in update, "kCurrentRev 43")
+# --- Identity: rev44 Buses tab on base rev43 ---
+check("kCurrentRev = 44" in update, "kCurrentRev 44")
 
 # --- Pure logic present, size only ---
 for needle in ["kNozzleSizes", "set_head_nozzle_size",
@@ -73,6 +73,36 @@ check("filament_nozzle_diameters(" in patch,
       "print config expansion present")
 check("mixed_nozzle_sizes(head_sizes)" in patch,
       "expansion only when sizes are mixed (uniform = stock)")
+
+
+# --- Rev44 Buses tab like FOrca (AGPL), assignment visible ---
+for needle in ["nozzle_tab_view", "normalize_filament_color",
+               "nozzle_tab_head_label", "NozzleTabView"]:
+    check(needle in nozzles, f"Buses tab logic missing: {needle}")
+check("FOrcaSlicer" in nozzles and "AGPL-3.0" in nozzles,
+      "FOrca AGPL credit in nozzle header")
+for needle in ['"Buses"', "m_nozzles_page", "m_nozzles_body",
+               "multiace_refresh_nozzles_tab",
+               "Couleurs sur cette tête",
+               "Filaments sans tête connue",
+               "Aucune couleur affectée",
+               "nozzle_tab_view(", "effective_lane_heads(",
+               "filament_colour", "update_nozzle_settings(true)"]:
+    check(needle in patch, f"Buses tab UI missing: {needle}")
+# Buses tab sits after MultiACE, before Calibration; refresh on
+# activation; size change writes rev40 nozzle_diameter[4] only.
+check(patch.index('AddPage(m_multiace_page') <
+      patch.index('AddPage(m_nozzles_page') <
+      patch.index('m_calibration = new CalibrationPanel'),
+      "Buses tab order MultiACE -> Buses -> Calibration")
+check("panel == m_nozzles_page" in patch,
+      "Buses tab refreshed on activation")
+# Size only: no FOrca per-nozzle width/speed or OW/IW split.
+for needle in ["outer_wall_filament", "inner_wall_filament",
+               "per-nozzle line width and speed"]:
+    check(needle not in patch.split("multiace_refresh_nozzles_tab")[1][:6000]
+          if "multiace_refresh_nozzles_tab" in patch else True,
+          f"size-only rule broken: {needle}")
 
 # --- Nothing else moved: rev37 kept whole ---
 check(not (ROOT / "overlay/src/libslic3r/MultiAceMakerWorld.hpp").exists(),
