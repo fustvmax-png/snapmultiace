@@ -85,3 +85,9 @@ du -sh "$app" dmg-root
 # notarization): Gatekeeper warns, right-click > Open.
 codesign --force --deep --sign - "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
+ln -s /Applications dmg-root/Applications
+hdiutil create -volname "SnapMultiACE rev37" -srcfolder dmg-root -ov -format UDZO "SnapMultiACE-rev37_Mac_${ARCH}.dmg"
+ls -lh "SnapMultiACE-rev37_Mac_${ARCH}.dmg"
+
+
+
