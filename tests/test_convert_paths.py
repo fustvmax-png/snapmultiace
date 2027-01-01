@@ -19,8 +19,10 @@ rev17, generalized:
 - File > Import (geometry only): stock escape hatch.
 - Several 3MF dropped together: first converted, rest geometry
   (stock limit, stated).
-- MakerWorld download: load_project, same conversion, summary
-  only, no Sync button.
+- A 3MF downloaded elsewhere (e.g. from MakerWorld in a
+  browser, rev37 removed the in-slicer MakerWorld page) and
+  opened by hand: same conversion, summary only, no Sync
+  button.
 
 The peek mirror follows MultiAceConvert3mf.hpp
 (convert_is_foreign_project + Prusa mapper); pure decisions are

@@ -2249,160 +2249,59 @@ gardés tels quels.
   toujours affiché après. Tant que ce test n'est pas
   fait : préparé et testé hors ligne, pas « réglé ».
 
-## Rev38 — MakerWorld : liens « Ouvrir dans Bambu Studio » récupérés (2027-01-01)
+## Rev37 — MakerWorld supprimé du slicer, reste gardé (2027-01-01)
 
-Base **rev36 complète + correctif liens du zip fourni par
-Fabrice** (`SnapMultiACE-rev36-correctif-liens`), renommée
-**rev38** : la rev37 n'est pas incluse, MakerWorld reste
-dans le slicer. **Rien compilé (slicer), rien publié** :
-zip de test seulement, compilation après feu vert de
-Fabrice. `kCurrentRev = 38`. Convertisseur rev32,
-bouton vert rev35, connexion rev36 et tout le reste
-strictement inchangés.
+Base **rev36 complète**, **rien compilé (slicer), rien publié** :
+zip de test seulement, compilation après feu vert de Fabrice.
+`kCurrentRev = 37`. Décision : la page MakerWorld intégrée
+(rev21-rev36) sort du slicer ; tout le reste est gardé tel quel.
 
-- **Problème** : quand le site répond au bouton vert par
-  un lien `bambustudio://open?file=<adresse https du
-  fichier>` (« Ouvrir dans Bambu Studio »), ce schéma
-  inconnu était refusé par sécurité : « Lien refusé »,
-  rien récupéré, Bambu Studio jamais ouvert (voulu), mais
-  le modèle non plus.
-- **Correctif** : ce lien est déballé avant chaque
-  décision de navigation (page principale, nouvelle
-  fenêtre, fenêtre de connexion et sa popup imbriquée).
-  L'adresse du fichier contenue dedans — en clair avec
-  ses paramètres signés, ou encodée une fois, formes
-  `bambustudio://open?file=…` et `bambustudioopen://…` —
-  part dans le chemin de téléchargement normal seulement
-  si elle passe déjà les règles de téléchargement
-  existantes (https, fichier .3mf/.stl ou endpoint du
-  site, sans identifiants dans l'adresse) : modèle
-  récupéré, **ouvert converti pour la U1 sur le plateau
-  Préparer**, réglages du créateur gardés. Tout le reste
-  (fichier local, http, page ordinaire, identifiants,
-  javascript…) reste refusé comme avant, Bambu Studio
-  n'est jamais ouvert.
-- **Lien refusé dit lequel** : le message devient
-  « Lien refusé (schéma:hôte) : rien n'a été ouvert. » —
-  schéma et hôte seulement, jamais le chemin ni un jeton.
-- **Tests** : `test_multiace_makerworld.cpp` rev38
-  (déballage clair/encodé/signé, autres orthographes,
-  refus fichier local/http/page/identifiants/javascript/
-  vide, adresses ordinaires jamais réécrites, étiquette
-  refusée sans chemin ni jeton) + `test_makerworld_home.py`
-  rev38 (déballage branché sur les 3 handlers, étiquette
-  dans les 2 messages, sites extérieurs toujours au
-  navigateur par défaut) + mise à jour rev38. Suite hors
-  ligne : voir rapport. Patch : aucun compteur de hunk
-  touché (remplacements à nombre de lignes égal).
+- **Supprimé** : barre Snapmaker Cloud / MakerWorld et page
+  MakerWorld de l'Accueil (l'Accueil redevient la page
+  Snapmaker Cloud d'origine exacte, le patch ne la touche plus
+  du tout), bouton « Récupérer ce modèle sur le plateau »,
+  garde du bouton vert, téléchargement intercepté/natif
+  WebView2, fenêtre de connexion, barre de progression et
+  annulation de téléchargement, historique de navigation,
+  `MultiAceMakerWorld.hpp` (2295 lignes) et ses tests, options
+  Http `suppress_extra_headers`/`ssl_verify` qui ne servaient
+  qu'à ce téléchargement (constructeur Http d'origine restauré ;
+  le correctif séchage rev20 `post_body_set` est gardé).
+  Patch : 9552 → 7056 lignes. Seule mention MakerWorld restante
+  dans le patch : un commentaire historique du convertisseur.
+- **Gardé, inchangé** : convertisseur tout 3MF étranger → U1
+  (`MultiAceConvert3mf.hpp` identique à la rev36, filaments /
+  couleurs / réglages tels quels, aucune synchronisation
+  proposée) — un `.3mf` téléchargé ailleurs, par exemple depuis
+  MakerWorld dans un navigateur, puis ouvert/glissé à la main,
+  s'ouvre toujours converti sur Préparer. Aussi inchangés :
+  MultiACE Sync, impression directe sans Preflight, Appareil et
+  séchage, attente Print Hub + fichiers imprimante, renommage
+  SnapMultiACE/logo, mise à jour automatique, workflow Windows.
+- **Onglet MultiACE** : sa récupération automatique rev30
+  (page blanche → rechargement borné) vivait dans l'en-tête
+  MakerWorld ; elle est déplacée telle quelle dans
+  `MultiAceTab.hpp` (seul le drapeau `makerworld_downloading`,
+  devenu sans objet, est retiré). Le minuteur de santé de
+  l'onglet installe toujours la récupération WebView2
+  ProcessFailed, qui ne concerne plus que cet onglet.
+- **Tests** : `test_multiace_makerworld.cpp` et
+  `test_makerworld_home.py` remplacés par `test_multiace_tab.cpp`
+  (récupération onglet) et `test_no_makerworld.py` (absence
+  MakerWorld + Accueil d'origine + fonctions gardées) ;
+  `test_convert_paths.py` adapté (fichier ouvert à la main) ;
+  mise à jour rev37. Suite hors ligne : 5 Python verts,
+  14 C++ verts, `git apply --check` OK sur source propre
+  v2.4.3, patch appliqué et contrôlé dans une copie temporaire
+  (Accueil d'origine au caractère près, aucun symbole
+  MakerWorld). Compteurs/offsets de hunks recalculés par script
+  validé à 0 changement sur la rev36.
 - **À prouver en vrai, après feu vert de compilation** :
-  modèle MakerWorld → bouton vert (connecté et
-  déconnecté) → si le site répond par le lien Bambu
-  Studio, le modèle est récupéré et ouvert converti sur
-  Préparer sans message « Lien refusé » et sans ouvrir
-  Bambu Studio ; un lien vraiment refusé affiche
-  « Lien refusé (schéma:hôte) ». Touche secours toujours
-  fonctionnelle ; onglet MultiACE toujours affiché après.
-  Tant que ce test n'est pas fait : préparé et testé hors
-  ligne, pas « réglé ».
-
-## Rev39 — MakerWorld : connexion, le site ne répond pas (2027-01-01)
-
-Base **rev38 complète**, **rien compilé (slicer), rien publié** :
-zip de test seulement, compilation après feu vert de
-Fabrice. `kCurrentRev = 39`. Retour réel rev38 :
-téléchargement MakerWorld, connexion, le site ne répond
-pas. Convertisseur rev32, bouton vert rev35, connexion
-rev36, liens Bambu Studio rev38 et tout le reste
-strictement inchangés (audit diff rev38 → rev39 : seuls
-MakerWorld, l'identité de rev et les tests diffèrent ;
-`MultiAceConvert3mf.hpp` identique). Chaque étape muette
-de la chaîne connexion → bouton vert → fichier se
-récupère toute seule ou est dite, plus d'attente blanche :
-
-- **Fenêtre de connexion blanche surveillée** : si la
-  fenêtre de connexion reste sur `about:blank` plus de
-  8 s (transfert natif refusé, ou le site ne navigue
-  jamais sa fenêtre `window.open`), la page demandée —
-  ou l'accueil MakerWorld pour une fenêtre vide — est
-  chargée **dans cette même fenêtre**, même session :
-  « Se connecter » touchable dedans, message dit dans le
-  statut. Toujours blanche après ce repli : fenêtre
-  fermée avec message clair, page du modèle et demande
-  du bouton vert gardées pour réessayer. Une fenêtre qui
-  affiche une vraie page n'est jamais touchée, quel que
-  soit le temps de connexion ; un transfert natif en
-  cours est laissé finir. Même repli pour une fenêtre
-  vide imbriquée dans la page de connexion (connexion
-  Google/Apple), et un lien refusé dans la fenêtre de
-  connexion est dit (« Lien refusé (schéma:hôte) »),
-  plus de veto muet.
-- **Reprise après connexion qui ne se perd plus** :
-  fermer la fenêtre de connexion avec une demande du
-  bouton vert en attente charge **cette page modèle
-  exacte** connectée, au lieu d'un rechargement aveugle
-  que le site peut rediriger vers l'accueil après
-  connexion. Et un chargement intermédiaire
-  (redirection, accueil, page de connexion d'abord) ne
-  consomme plus la demande : elle reste armée jusqu'à la
-  page du modèle, statut dit (« retour au modèle en
-  cours… »), puis récupération relancée toute seule,
-  une seule fois, même modèle, demande fraîche seulement
-  (décision pure `makerworld_resume_decision` :
-  Resume / Wait / GiveUp). Connexion en simple navigation
-  = rien récupéré tout seul, comme avant.
-- **Bouton vert / menu : le site répond au clic** : le
-  script de récupération **attend les contrôles de la
-  page** (scrutés ~15 s) au lieu d'échouer tout de suite
-  — après le rechargement connecté, le document est
-  chargé bien avant que le site affiche le bouton vert
-  et son menu — et il appuie sur la petite flèche et sur
-  « Télécharger en 3MF » avec une **vraie séquence
-  d'appui** (`pointerdown/mousedown/pointerup/mouseup/
-  click`, comme le doigt de l'utilisateur) : les menus
-  React/Radix s'ouvrent au `pointerdown`, un simple clic
-  synthétique `.click()` est exactement « le site ne
-  répond pas ». Menu scruté ~9 s avec un second appui de
-  la flèche si le menu ne s'est jamais ouvert. Le bouton
-  « Ouvrir dans Bambu Studio » lui-même et
-  « Télécharger en STL » ne sont toujours jamais
-  appuyés. Délai « pas démarré » porté à 35 s pour
-  couvrir attente + menu sans fausse alerte.
-- **Téléchargement démarré dans la fenêtre de
-  connexion** : même gestionnaire natif WebView2 que la
-  page principale (blob / Content-Disposition, aucun
-  événement de navigation) : fichier récupéré, **ouvert
-  converti pour la U1 sur le plateau Préparer**,
-  réglages du créateur gardés. Les autres vues
-  (MultiACE, Appareil, Cloud) restent ignorées.
-- **Tests** : `test_multiace_makerworld.cpp` rev39
-  (fenêtre blanche jeune/vieille/repli/ vraie page jamais
-  touchée, messages ; reprise Resume/Wait/GiveUp :
-  modèle exact, intermédiaires, périmée, déjà reprise ;
-  script : appui réel, attente contrôles, bouton Bambu
-  jamais appuyé) + `test_makerworld_home.py` rev39
-  (chien de garde branché sur le poll, Wait garde la
-  demande, modèle exact chargé à la fermeture, natif
-  page + fenêtre connexion, converti Préparer gardé,
-  aucun cookie) + mise à jour rev39. Harnais JS sur
-  fausse page MakerWorld (node) : menu qui s'ouvre au
-  `pointerdown` seulement → flèche puis 3MF, bouton
-  Bambu et STL non appuyés ; contrôles affichés après
-  2 s → trouvés, 3MF appuyé ; 3MF direct ; rien sur la
-  page → refus dit ; menu STL seul → STL jamais appuyé,
-  refus dit. Suite hors ligne : voir rapport. Patch :
-  compteurs/offsets de hunks recalculés par script
-  validé à 0 changement sur la rev38, `git apply --check`
-  OK sur source propre v2.4.3.
-- **À prouver en vrai, après feu vert de compilation** :
-  MakerWorld déconnecté → modèle → bouton vert →
-  fenêtre de connexion (formulaire visible, ou page
-  rechargée dedans avec message si le site ne répond
-  pas) → connexion → fermer la fenêtre → retour au
-  modèle connecté → récupération toute seule sans
-  retoucher le bouton vert → modèle converti sur le
-  plateau Préparer, hauteur/réglages du créateur
-  identiques, Bambu Studio ne s'ouvre pas. Aussi :
-  connecté d'avance, bouton vert direct ; touche
-  secours toujours fonctionnelle ; onglet MultiACE
-  toujours affiché après. Tant que ce test n'est pas
-  fait : préparé et testé hors ligne, pas « réglé ».
+  Accueil = Snapmaker Cloud d'origine seule, sans barre ni
+  bouton MakerWorld ; ouvrir/glisser un 3MF étranger (dont un
+  fichier MakerWorld téléchargé dans le navigateur) → converti
+  sur Préparer, réglages du créateur gardés ; onglet MultiACE
+  affiché et récupéré tout seul après page blanche ; séchage
+  Appareil sans fermeture ; Sync et impression directe comme
+  en rev36. Tant que ce test n'est pas fait : préparé et testé
+  hors ligne, pas « réglé ».
