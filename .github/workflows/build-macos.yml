@@ -204,7 +204,7 @@ jobs:
         if: steps.deps-cache.outputs.cache-hit != 'true'
         shell: bash
         working-directory: snap-src
-        run: ./build_release_macos.sh -dx -j 3 -a ${{ matrix.arch }} -t 10.15
+        run: ./build_release_macos.sh -dx -a ${{ matrix.arch }} -t 10.15
       - name: Save deps cache
         if: steps.deps-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
@@ -220,18 +220,16 @@ jobs:
       - name: Build slicer
         shell: bash
         working-directory: snap-src
-        run: ./build_release_macos.sh -sx -j 3 -a ${{ matrix.arch }} -t 10.15
+        run: ./build_release_macos.sh -sx -a ${{ matrix.arch }} -t 10.15
       - name: Audit bundle
         shell: bash
         run: |
           set -euo pipefail
-          # App bundle name is upstream's (Snapmaker_Orca.app or
-          # similar): discover it, expect exactly one, fail loud.
-          apps=$(find "snap-src/build/${{ matrix.arch }}" -maxdepth 3 -name '*.app' -type d)
-          echo "app bundles found:"; echo "$apps"
-          count=$(printf '%s\n' "$apps" | grep -c . || true)
-          if [ "$count" != 1 ]; then echo "ERROR: expected exactly 1 .app, got $count"; exit 1; fi
-          app=$(printf '%s\n' "$apps" | head -n 1)
+        # Upstream leaves several .app bundles (Debug/RelWithDebInfo/
+        # Release plus profile validator). Ship only the Release app.
+        find "snap-src/build/${{ matrix.arch }}" -maxdepth 3 -name '*.app' -type d || true
+        app="snap-src/build/${{ matrix.arch }}/src/Release/Snapmaker_Orca.app"
+        if [ ! -d "$app" ]; then echo "ERROR: Release .app missing: $app"; exit 1; fi
           echo "APP=$app" >> "$GITHUB_ENV"
           res="$app/Contents/Resources"
           test -f "$res/multiace/multiace_direct_prepare.py"
@@ -244,7 +242,9 @@ jobs:
           exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
           echo "CFBundleExecutable=$exe"
           test -x "$app/Contents/MacOS/$exe"
-          lipo -info "$app/Contents/MacOS/$exe" || true
+        archs=$(lipo -archs "$app/Contents/MacOS/$exe")
+        echo "executable archs: $archs (expected ${{ matrix.arch }})"
+        if [ "$archs" != "${{ matrix.arch }}" ]; then echo "ERROR: wrong executable architecture"; exit 1; fi
           # Only a generic example IP may appear in our bundled files.
           if grep -rEo '192\.168\.[0-9]+\.[0-9]+' "$res/multiace" | grep -v '192\.168\.1\.50' | grep -q .; then
             echo 'ERROR: non-generic IP in bundled MultiACE files'; exit 1
