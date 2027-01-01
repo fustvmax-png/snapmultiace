@@ -31,8 +31,33 @@ iconutil -c icns "$iconset" -o "$app/Contents/Resources/SnapMultiACE.icns"
 # Python): replace absolute/escaping links by copies (files AND
 # directories), drop broken ones. Internal relative links stay.
 python3 - "$app" <<'PY'
-import os, shutil, sys
+import os, shutil, stat, sys
 app = os.path.abspath(sys.argv[1])
+# copy2/copystat also copies BSD file flags: copying a symlink target
+# that lives in a SIP-protected system dir (e.g. /usr/bin/true) then
+# dies with 'PermissionError: [Errno 1] Operation not permitted' in
+# chflags. Copy data + permission bits only, never flags/xattrs.
+def copy_file(src, dst):
+    shutil.copyfile(src, dst)
+    try:
+        os.chmod(dst, stat.S_IMODE(os.stat(src).st_mode))
+    except OSError:
+        pass
+def copy_tree(src, dst):
+    os.makedirs(dst)
+    for entry in os.scandir(src):
+        target = os.path.join(dst, entry.name)
+        try:
+            if entry.is_dir(follow_symlinks=True):
+                copy_tree(entry.path, target)
+            elif entry.is_file(follow_symlinks=True):
+                copy_file(entry.path, target)
+        except OSError as exc:
+            print('skipping unreadable entry', entry.path, exc)
+    try:
+        os.chmod(dst, stat.S_IMODE(os.stat(src).st_mode))
+    except OSError:
+        pass
 for root, dirs, files in os.walk(app):
     for name in list(dirs) + files:
         path = os.path.join(root, name)
@@ -46,9 +71,9 @@ for root, dirs, files in os.walk(app):
             if name in dirs:
                 dirs.remove(name)
             if os.path.isdir(resolved):
-                shutil.copytree(resolved, path, symlinks=False)
+                copy_tree(resolved, path)
             elif os.path.isfile(resolved):
-                shutil.copy2(resolved, path)
+                copy_file(resolved, path)
             else:
                 print('dropping broken symlink', path)
 PY
@@ -60,37 +85,3 @@ du -sh "$app" dmg-root
 # notarization): Gatekeeper warns, right-click > Open.
 codesign --force --deep --sign - "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
-ln -sfn /Applications dmg-root/Applications
-cp "$ROOT/README-MULTIACE.md" "$ROOT/NOTICE-MULTIACE.md" dmg-root/
-cat > dmg-root/LISEZ-MOI-MAC.txt <<'EOF'
-SnapMultiACE rev37 - version Mac de TEST, non officielle,
-pas encore testee sur un vrai Mac. Base Snapmaker Orca 2.4.3,
-memes modifications que Windows rev37, compatible avec ou
-sans ACE, aucun systeme de buses ajoute.
-Glissez SnapMultiACE.app dans Applications.
-Premier lancement : clic droit sur l'application > Ouvrir
-(pas de signature Apple payante, macOS avertit, c'est normal).
-Configurez votre propre imprimante Snapmaker U1.
-Mise a jour automatique : Windows seulement pour l'instant.
-
-SnapMultiACE rev37 - Mac TEST build, unofficial, not yet
-tested on a real Mac. Same changes as Windows rev37, works
-with or without ACE, no nozzle system added. Drag
-SnapMultiACE.app into Applications. First launch:
-right-click the app > Open (no paid Apple signature,
-macOS warns, this is expected). Configure your own
-Snapmaker U1 printer. Automatic update: Windows only.
-EOF
-dmg="SnapMultiACE-rev37_Mac_${ARCH}.dmg"
-for i in 1 2 3; do
-  if hdiutil create -volname 'SnapMultiACE rev37' -srcfolder dmg-root -ov -format UDZO "$dmg"; then
-    break
-  fi
-  echo "hdiutil retry $i"
-  sleep 10
-done
-test -s "$dmg"
-hdiutil verify "$dmg"
-shasum -a 256 "$dmg" > "SHA256SUMS-${ARCH}.txt"
-cat "SHA256SUMS-${ARCH}.txt"
-ls -lh "$dmg"
