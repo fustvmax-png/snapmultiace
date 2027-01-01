@@ -60,3 +60,5 @@ jobs:
           hdiutil detach /tmp/dmgtest
       - uses: actions/upload-artifact@v4
         with:
+          name: dmg-test
+          path: '*.dmg'
