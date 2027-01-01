@@ -1,5 +1,19 @@
 #pragma once
-// SnapMultiACE rev40+rev44+rev45: mixed nozzle sizes on the U1,
+// SnapMultiACE rev46 (separate version, base rev37 Release):
+// mixed nozzle sizes on the U1, size only. Feature copied /
+// adapted from FOrcaSlicer (jiyang1018/FOrcaSlicer,
+// https://github.com/jiyang1018/FOrcaSlicer, AGPL-3.0: one
+// nozzle size per head, per-nozzle tabs, stored per-head
+// choice) and Snorca MultiAce (Mnemonic3D/Snorca-MultiAce,
+// https://github.com/Mnemonic3D/Snorca-MultiAce, AGPL-3.0:
+// filament-to-nozzle map and per-nozzle slot grid, itself
+// built on FOrcaSlicer). Credits kept here and in
+// NOTICE-MULTIACE.md; this file is AGPL-3.0 like the rest of
+// SnapMultiACE, source in the test zip. No Snorca Companion
+// SSH printer patch is used or needed. ACE colours/lanes
+// stay exactly as MultiACE Sync recorded them (rev37).
+// Logic first prepared as rev40+rev44+rev45, regrouped here
+// alone on the rev37 base (no cost/device changes).
 // size only. Pure logic, no GUI, no network, no printer setting
 // touched. The stock slicer forces one diameter for the four
 // toolheads (changing one nozzle tab syncs the other three and

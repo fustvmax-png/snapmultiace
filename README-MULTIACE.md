@@ -2388,397 +2388,49 @@ slicer gère seul ACE et couleurs.
   ligne, pas « réglé ».
 
 
-## Rev41 — coût d'impression sur la page Imprimer, prix bobine + poids (2027-01-01)
+## Rev46 — version à part multi-diamètre, base Release rev37 (2027-01-01)
 
-Base **rev40 complète** (buses mixtes T1-T4, convertisseur,
-Sync, impression directe, Appareil/séchage, onglet MultiACE,
-mise à jour auto : inchangés), **rien compilé (slicer), rien
-publié** : zip de test seulement, compilation après feu vert de
-Fabrice. `kCurrentRev = 41`. Demande : coût d'impression sur la
-page Imprimer, à partir du prix de la bobine et de son poids.
+Base **Release rev37 complète** (v1.2.0-rev37 Latest, inchangée,
+rien republié) + **un seul changement de fonction : le
+multi-diamètre**, regroupé depuis les préparations rev40
+(taille par tête T1-T4 dans Préparer), rev44 (onglet Buses,
+couleurs affectées visibles) et rev45 (tailles persistantes),
+**sans** rev41-45 coût/Appareil/animation. **Rien compilé
+(slicer), rien publié** : zip de test seulement, Fabrice teste
+avant toute publication. `kCurrentRev = 46`.
 
-- **Où** : carte **Model Information** de la page Imprimer,
-  rien d'autre ne bouge. La ligne matière devient
-  « **Matière estimée : X g · Coût : Y €** » (en gras), et
-  juste en dessous, sous la miniature et les infos, une ligne
-  **Prix bobine [20.00] €   Poids bobine [1000] g**. Le poids
-  est celui de la bobine **pleine** (1000 pour 1 kg, 500, 250,
-  3000…), pas le poids restant lu sur l'ACE.
-- **Calcul** : coût = grammes découpés × prix ÷ poids bobine.
-  Les grammes sont l'estimation déjà affichée par la page
-  (volumes du résultat de découpage × densités des filaments,
-  pièce + supports + tour de purge). Exemples : 100 g avec
-  20 € / 1000 g = 2,00 € ; 100 g avec 12 € / 500 g = 2,40 €.
-  Grammes inconnus (pas d'estimation) = « Coût estimé : -- € »,
-  aucun nombre inventé. Prix 0 € = coût 0,00 € affiché tel quel.
-- **Mémorisé** : prix et poids sont gardés dans la config
-  locale (`multiace/spool_price_eur`, `multiace/spool_weight_g`),
-  retrouvés à la prochaine ouverture de la page, même après
-  Annuler. Défaut 20 € / 1000 g (comme le coût de l'application
-  écran U1). Virgule française acceptée dans la valeur gardée ;
-  valeur absente/illisible/hors bornes = défaut ou borne
-  (prix 0-500 €, poids 50-10000 g), jamais de division par zéro.
-  Le coût se recalcule **en direct** à chaque changement d'un
-  des deux nombres (flèches ou frappe), et les deux champs sont
-  désactivés pendant l'envoi, comme le reste de la page.
-- **Limites dites plainement** : **un seul** prix/poids pour
-  toutes les bobines de la pièce (pas un prix par bobine ACE) ;
-  **électricité non comprise** (pas demandée ici ; l'écran U1 a
-  ses propres réglages de coût) ; coût **estimé** sur les
-  grammes du découpage, pas pesé après impression. Affichage et
-  réglage local seulement : attribution des couleurs, options
-  Nivellement/Dynamic flow/Timelapse, lancement direct sans
-  Preflight et secours inchangés, aucun réglage
-  imprimante/multiACE lu ni touché.
-- **Mise en page** : la ligne de coût est comptée dans le plan
-  d'ajustement de la fenêtre (`print_compact_plan`, infos 96 +
-  ligne 38) : 8 couleurs tiennent toujours sans défilement sur
-  886×461 (miniature ≥ 100), 16 couleurs sur 1069×558, comme en
-  rev40 ; défilement seulement en secours petit écran, comme
-  avant.
-- **Tests** : `test_multiace_cost.cpp` (défauts, exemples
-  20 €/1000 g, 12 €/500 g, 250 g, 3 kg, plus d'une bobine,
-  prix 0, grammes inconnus, bornes, config virgule/espace/
-  illisible, ajustements fenêtre 8/16 couleurs) +
-  `test_cost_integration.py` (ligne matière/coût, champs prix/
-  poids mémorisés, recalcul en direct, désactivation pendant
-  l'envoi, base rev40 gardée entière, pas de MakerWorld) +
-  mise à jour rev41. Suite hors ligne : 16 C++ verts, 7 Python
-  verts, `git apply --check` OK sur source propre v2.4.3.
-  Patch : écart avec le patch rev40 limité à cette fonction
-  (en-tête `MultiAceCost.hpp`, carte Modèle de la page
-  Imprimer, désactivation des champs pendant l'envoi).
-- **À prouver en vrai, après feu vert de compilation** :
-  découper une pièce, ouvrir Imprimer : ligne matière + coût
-  visibles sans défilement (8 couleurs sur le portable),
-  changer Prix bobine puis Poids bobine = coût recalculé tout
-  de suite et juste (vérifier un exemple à la main), fermer
-  par Annuler puis rouvrir = prix/poids retrouvés, lancer une
-  impression comme avant (attribution, direct sans Preflight,
-  buses rev40 inchangées). Tant que ce test n'est pas fait :
-  préparé et testé hors ligne, pas « réglé ».
-
-## Rev42 — tarifs bobine ailleurs (menu), Appareil ACE comme Android mêmes images (2027-01-01)
-
-Base **rev41 complète** (coût, buses mixtes T1-T4, convertisseur,
-Sync, impression directe, Appareil/séchage, onglet MultiACE,
-mise à jour auto), **rien compilé (slicer), rien publié** : zip
-de test seulement, compilation après feu vert de Fabrice.
-`kCurrentRev = 42`. Deux demandes : les tarifs du coût dans un
-menu ailleurs que la page Imprimer, et l'onglet Appareil ACE
-comme l'application Android avec les mêmes images.
-
-- **Tarifs ailleurs** : la page Imprimer garde **seulement la
-  ligne** « **Matière estimée : X g · Coût : Y €** » (ou
-  « Coût estimé : -- € » si grammes inconnus), les champs
-  Prix/Poids de la rev41 ont quitté la carte Modèle (fenêtre
-  revenue à la hauteur rev40, 8 couleurs sans défilement sur
-  886×461, 16 sur 1069×558). Les tarifs se règlent dans une
-  fenêtre **Tarifs bobine** ouverte par le bouton **Tarifs
-  bobine** de la barre de l'onglet MultiACE **et** par le menu
-  **Aide → Tarifs bobine (coût d'impression)…** : Prix bobine
-  (€), Poids bobine pleine (g), « Soit … € par kg » recalculé
-  en direct, OK enregistre, Annuler ne touche à rien. **Mêmes
-  clés mémorisées qu'en rev41** (`multiace/spool_price_eur`,
-  `multiace/spool_weight_g`, défaut 20 € / 1000 g) : les
-  valeurs déjà réglées en rev41 sont retrouvées telles
-  quelles. Calcul, limites et garde-fous inchangés : un seul
-  prix/poids pour toutes les bobines, électricité non
-  comprise, affichage et réglage local seulement, attribution,
-  options et lancement direct inchangés, aucun réglage
-  imprimante/multiACE touché.
-- **Appareil ACE comme Android, mêmes images** : les trois
-  images de la scène sont celles d'U1 Home Android.
-  `ace_photo.jpg` était déjà le fichier Android identique
-  octet pour octet ; `u1_printer.png` est le jumeau PNG de
-  `u1_photo` Android (856×701, pixels identiques vérifiés) ;
-  **nouveau** : `multiace_live_original.jpg` (945×1215), le
-  fichier Android exact, embarqué tel quel. Les têtes garées
-  et la navette blanche sont **découpées dedans** avec les
-  mêmes rectangles et masques arrondis qu'Android
-  (`makeHeadSprites`) : tête 3 cachée derrière la blanche au
-  repos avec étiquette « U1 », tête active cachée pendant
-  l'impression avec étiquette « T<n> matière », rails devant
-  les têtes. L'ancienne carte blanche dessinée (rev10-rev41)
-  a disparu. **Panneau Origine Head comme Android** : carte
-  vert foncé « ORIGINE » à gauche, bobines d'origine
-  verticales aux vraies couleurs à la géométrie Android selon
-  le nombre d'ACE (1/2/3), pastille « T<n> · matière » (ou
-  « Vide », aucune couleur inventée), pastille verte
-  « EN ACTION » et cadre orange seulement sur la bobine qui
-  imprime vraiment, tube jusqu'à sa tête. Mode Normal sans
-  ACE inchangé (bobines feeders rev10, pas de carte). Page
-  Appareil d'origine à côté, séchage par ACE, clic bobine
-  (modifier/charger/décharger) inchangés. Correction au
-  passage : le cache d'images est maintenant indexé par
-  largeur **et** hauteur (rev41 : largeur seule, une deuxième
-  taille d'ACE pouvait réutiliser une image à la mauvaise
-  hauteur). Limite dite : la navette blanche reste à sa place
-  de repos, le glissement d'attache Android n'est pas rejoué.
-- **Tests** : `test_cost_integration.py` réécrit rev42 (ligne
-  coût seule sur Imprimer, champs rev41 absents, fenêtre
-  Tarifs + bouton onglet MultiACE + menu Aide, mêmes clés,
-  Annuler sans effet, budget fenêtre rev40) +
-  `test_device_android_images.py` nouveau (md5 des trois
-  images = fichiers Android, sprites/rectangles/masques,
-  panneau Origine, cache largeur+hauteur, base gardée) +
-  géométrie Android dans `test_multiace_device.cpp` +
-  mise à jour rev42. Suite hors ligne : 16 C++ verts,
-  8 Python verts, `git apply --check` OK sur source propre
-  v2.4.3.
-- **À prouver en vrai, après feu vert de compilation** :
-  onglet MultiACE → Tarifs bobine, changer prix/poids, OK,
-  découper puis Imprimer = coût juste avec les nouveaux
-  tarifs et aucun champ prix/poids sur la page ; menu Aide →
-  Tarifs bobine = mêmes valeurs ; Annuler = rien ne change.
-  Onglet Appareil en Multi 2 ACE : ACE, têtes garées, blanche
-  « U1 » comme sur le téléphone, puis impression réelle =
-  seule la bobine utilisée tourne, étiquette T/matière sur la
-  blanche ; en Head (Bruno) : panneau ORIGINE à gauche comme
-  Android. Tant que ce test n'est pas fait : préparé et testé
-  hors ligne, pas « réglé ».
-
-## Rev43 — coût total seulement, animation Android exacte Appareil (2027-01-01)
-
-Base **rev42 complète** (tarifs ailleurs, Appareil mêmes images
-Android, buses mixtes T1-T4, convertisseur, Sync, impression
-directe, séchage, onglet MultiACE, mise à jour auto), **rien
-compilé (slicer), rien publié** : zip de test seulement,
-compilation après feu vert de Fabrice. `kCurrentRev = 43`.
-Deux demandes : « coût total seulement tarifs ailleurs » et
-« animation Android exacte Appareil bobine bon sens têtes
-bougent imprimante dessous même page, page actuelle gardée ».
-
-- **Coût total seulement** : la page Imprimer affiche
-  seulement « **Coût total : Y €** » en gras dans la carte
-  Model Information (ou « Coût total : -- € » si les grammes
-  du découpage sont inconnus, aucun nombre inventé). Les
-  grammes ne sont plus sur cette ligne ; ils servent toujours
-  au calcul (pièce + supports + tour de purge). **Tarifs
-  ailleurs, inchangés** : fenêtre **Tarifs bobine** par le
-  bouton de l'onglet MultiACE et par **Aide → Tarifs bobine
-  (coût d'impression)…**, mêmes clés mémorisées
-  (`multiace/spool_price_eur`, `multiace/spool_weight_g`,
-  défaut 20 € / 1000 g), Annuler sans effet. Un seul
-  prix/poids pour toutes les bobines, électricité non
-  comprise, affichage et réglage local seulement :
-  attribution, options et lancement direct inchangés, aucun
-  réglage imprimante/multiACE touché.
-- **Animation Android exacte, page actuelle gardée** : même
-  page Appareil qu'en rev42 (page d'origine à côté intacte,
-  ACE en haut, séchage par ACE, clic bobine, imprimante
-  dessous sur le même panneau, mêmes images Android) ; seule
-  la motion devient celle d'U1 Home Android
-  (`MultiAceProLiveView.headPositions` / `drawSpool`,
-  logique pure testée dans `MultiAceDevice.hpp`) : image
-  toutes les **16 ms** seulement pendant une impression
-  réelle ; la **navette blanche glisse** vers la tête active
-  en **1,45 s** (adoucissement Android, léger soulèvement),
-  la prend — la tête active reste **cachée derrière la
-  blanche**, étiquette « T<n> matière » dessus — revient au
-  centre en **1,2 s**, puis **oscille gauche/droite**
-  (±52, ±54 en changement de bobine, pauses aux extrémités,
-  léger haut/bas) sur l'imprimante dessous. Au repos :
-  blanche à sa place, tête 3 cachée derrière, étiquette
-  « U1 », rien ne bouge. Nouvelle tête ou retour après plus
-  de 2 s d'arrêt : le glissement d'attache repart, comme sur
-  le téléphone. **Pause** : blanche attachée au centre,
-  immobile, rien ne tourne (état `paused` lu tel quel, tête
-  attachée gardée).
-- **Bobine dans le bon sens** : seule la bobine qui imprime
-  vraiment tourne. Bobine ACE : stries qui défilent **de
-  gauche à droite** et **moyeu à 4 branches dans le sens des
-  aiguilles d'une montre**, vitesses Android (plus vite en
-  changement de bobine), cadre orange qui pulse. Bobines
-  Origine (Head) et Normal : stries gauche→droite aux
-  périodes Android (11 verticale / 13 horizontale), cadre
-  qui pulse ; fixes au repos et en pause. Les **tubes**
-  suivent la blanche en mouvement (les autres finissent sur
-  leur tête garée), points de filament animés de la bobine
-  vers la tête au rythme Android.
-- **Limites dites plainement** : le slicer ne connaît pas
-  l'état « commande en cours » d'Android (chargement manuel
-  depuis le panneau = pas d'oscillation dédiée, l'impression
-  et le changement de bobine sont couverts) ; en pause le
-  cadre/« En action » restent affichés (page gardée), seule
-  la motion s'arrête ; animation dessinée par le panneau
-  natif, la page d'origine à côté n'est pas touchée.
-- **Tests** : géométrie/temps Android dans
-  `test_multiace_device.cpp` (attache 1,45 s, retour 1,2 s,
-  oscillation ±52/±54, pause immobile, sens des stries et du
-  moyeu, état paused lu) + `test_device_animation.py`
-  nouveau (câblage 16 ms, blanche mobile, ancien tick
-  120 ms absent, page rev42 gardée) + `test_cost_integration.py`
-  rev43 (coût total seul, grammes retirés de la ligne,
-  tarifs ailleurs inchangés) + mise à jour rev43. Suite hors
-  ligne : 16 C++ verts, 9 Python verts, `git apply --check`
-  OK sur source propre v2.4.3. Patch : écart avec le patch
-  rev42 limité à ces deux demandes.
-- **À prouver en vrai, après feu vert de compilation** :
-  découper puis Imprimer = « Coût total : Y € » seul, juste
-  avec les tarifs réglés ailleurs ; onglet Appareil pendant
-  une impression réelle Multi 2 ACE = blanche qui va chercher
-  la tête, revient et oscille sur l'imprimante dessous,
-  seule la bobine utilisée tourne dans le bon sens, tube qui
-  suit ; changement de tête = nouveau glissement ; pause =
-  tout immobile attaché au centre ; reprise = ça repart ;
-  Head (Bruno) bobine Origine qui tourne, Normal idem.
-  Tant que ce test n'est pas fait : préparé et testé hors
-  ligne, pas « réglé ».
-
-## Rev44 — onglet Buses comme FOrca, taille par tête, affectation couleurs visible (2027-01-01)
-
-Base **rev43 complète** (coût total seulement, animation
-Android exacte Appareil, tarifs ailleurs, buses mixtes T1-T4
-rev40, convertisseur, Sync, impression directe, séchage,
-onglet MultiACE, mise à jour auto), **rien compilé (slicer),
-rien publié** : zip de test seulement, compilation après feu
-vert de Fabrice. `kCurrentRev = 44`. Demande : « onglet Buses
-comme FOrca AGPL, taille par tête, affectation couleurs
-visible ».
-
-- **Onglet Buses** : nouvel onglet en haut, juste après
-  MultiACE et avant Calibration, titre « Buses — taille par
-  tête ». Idée des onglets par buse de **FOrcaSlicer**
-  (jiyang1018/FOrcaSlicer, **AGPL-3.0**, crédit dans
-  NOTICE-MULTIACE.md), adaptée à SnapMultiACE **sans copier
-  de code FOrca**. Page sombre comme Appareil, reconstruite à
-  chaque ouverture de l'onglet : jamais de taille ou couleur
-  périmée affichée. Imprimante autre que Snapmaker U1 =
-  message clair, aucun réglage proposé.
-- **Taille par tête** : 4 cartes **T1 / T2 / T3 / T4**, titre
-  « T<n> - X mm » et choix **0.2 / 0.4 / 0.6 / 0.8 mm** par
-  carte, avant de découper. C'est **la même donnée** que les
-  onglets T1-T4 de Préparer (rev40, `nozzle_diameter[4]`) :
-  changer une taille dans Buses met Préparer à jour tout de
-  suite, changer dans Préparer se voit à la prochaine
-  ouverture de Buses. Le découpage reste celui de la rev40 :
-  chaque filament découpé à la taille de sa tête, bobines ACE
-  comprises ; tailles toutes égales = comportement d'origine.
-- **Affectation couleurs visible** : sous la taille de chaque
-  carte, « Couleurs sur cette tête : » puis chaque filament
-  affecté à cette tête en **pastille vraie couleur** +
-  « Filament n · #RRGGBB » (Multi : 2 couleurs par tête avec
-  2 ACE ; Head : les 4 couleurs de l'ACE sous sa tête câblée,
-  feeders sous les leurs ; Normal : filament 1-4 sous T1-T4).
-  Tête sans couleur = « Aucune couleur affectée ». Couleur
-  illisible/absente = pastille grise sans code inventé,
-  filament quand même affiché. Filament au-delà de T4 dont la
-  tête n'est pas enregistrée (projet synchronisé avant la
-  rev40) = ligne orange « Filaments sans tête connue :
-  … Relance MultiACE Sync avant de découper », jamais affecté
-  au hasard.
-- **Limites dites plainement** : **taille seulement**, comme
-  la rev40 — pas de largeur de ligne ni vitesse par buse, pas
-  de paroi extérieure/intérieure sur des têtes différentes
-  (fonctions FOrca non reprises ici) ; **une seule hauteur de
-  couche** pour tout le projet, limitée par la plus petite
-  buse utilisée ; tour de purge mixte expérimentale comme en
-  rev40 ; redécouper après un changement de taille. Aucun
-  autre réglage touché : ni hauteur de couche, ni profil
-  process/filament, ni température, ni réglage imprimante /
-  multiACE. L'affectation affichée est celle de la palette
-  synchronisée (tête de voie enregistrée à la synchro) ; la
-  fenêtre Imprimer garde son attribution parmi toutes les
-  bobines, inchangée.
-- **Tests** : `test_multiace_nozzles.cpp` étendu rev44
-  (normalisation couleur, titres T1-T4, regroupement Multi
-  2 ACE 8 couleurs, Head ACE sur T3, inconnu visible, Normal
-  uniforme) + `test_nozzles_integration.py` rev44 (onglet
-  Buses après MultiACE avant Calibration, rafraîchi à
-  l'ouverture, couleurs visibles, crédit FOrca AGPL,
-  taille seulement, base gardée) + mise à jour rev44.
-  Suite hors ligne et `git apply --check` : voir le rapport
-  de préparation rev44.
-- **À prouver en vrai, après feu vert de compilation** :
-  ouvrir Buses en Multi 2 ACE = 4 cartes T1-T4 avec les
-  8 couleurs sous leurs têtes ; changer T3 en 0.6 = Préparer
-  T3 passe en 0.6, les autres têtes ne bougent pas ;
-  redécouper un projet T1 0.4 / T3 0.6 et imprimer une
-  petite pièce surveillée ; retour 4×0.4 = comme avant ;
-  Head (Bruno) : couleurs ACE sous la tête câblée.
-  Tant que ce test n'est pas fait : préparé et testé hors
-  ligne, pas « réglé ».
-
-## Rev45 — taille des buses persistante par tête + coût total affiché (2027-01-01)
-
-Base **rev44 complète** (onglet Buses, coût total seulement,
-animation Android exacte Appareil, tarifs ailleurs, buses
-mixtes T1-T4 rev40, convertisseur, Sync, impression directe,
-séchage, onglet MultiACE, mise à jour auto), **rien compilé
-(slicer), rien publié** : zip de test seulement, compilation
-après feu vert de Fabrice. `kCurrentRev = 45`. Demandes :
-« taille buses revient 0,4 après découpage, persister par
-tête », « Faire pareil FOrca AGPL, taille persiste, couleurs
-ACE », « Coût total pas affiché, corriger aussi ».
-
-- **Cause taille** : la taille par tête n'était écrite que
-  dans le profil imprimante modifié, jamais sauvegardé.
-  Tout rechargement de profil (découpage compris) restaurait
-  le profil d'origine uniforme 0,4 et le choix était perdu.
-- **Persistance comme FOrca** : chez **FOrcaSlicer**
-  (jiyang1018/FOrcaSlicer, **AGPL-3.0**) le choix par tête
-  est stocké et survit au redémarrage et au changement de
-  profil. Même idée adaptée ici, **sans copier de code
-  FOrca**, taille seulement : les 4 tailles T1-T4 sont
-  mémorisées dans **deux endroits gardés synchronisés** à
-  chaque changement (onglet Buses, onglets T1-T4 de
-  Préparer, synchro buses depuis l'imprimante) : le
-  **projet** (`multiace_nozzle_diameter`, sauvegardé dans
-  le 3MF et restauré à la réouverture) et la **config de
-  l'application** (`multiace/nozzle_sizes_t1_t4`, survit au
-  redémarrage et à un nouveau projet). À chaque lecture
-  (Buses, Préparer, config de découpage composée) la taille
-  mémorisée **gagne sur le profil rechargé à 0,4** et y est
-  réappliquée : après découpage, redémarrage ou nouveau
-  projet, T1-T4 affichent et découpent les tailles choisies.
-  Uniforme mémorisée comprise (4×0,6 ne revient pas à
-  4×0,4). Rien de mémorisé encore = comportement d'origine.
-  Le sous-titre de l'onglet Buses le dit : « Tailles
-  mémorisées : elles restent après le découpage et au
-  redémarrage. » Changer une taille se fait là où elle se
-  voit : Buses ou Préparer T1-T4.
-- **Couleurs ACE gardées** : rien ne change côté ACE —
-  tête de chaque voie enregistrée à la synchro MultiACE,
-  chaque bobine ACE découpée à la taille de sa tête,
-  couleurs affichées sous leur tête dans Buses (Multi,
-  Head, Normal comme en rev44). Taille seulement, comme
-  rev40/rev44 : ni largeur/vitesse par buse ni paroi
-  extérieure/intérieure séparées, une seule hauteur de
-  couche, aucun autre réglage touché.
-- **Cause coût total** : la page Imprimer lisait les
-  densités des filaments dans `project_config`, où elles
-  n'existent pas (couleurs/types/voies y sont, les densités
-  vivent dans les profils filament) : liste vide, grammes
-  toujours 0, ligne toujours « Coût total : -- € ».
-- **Coût total corrigé** : grammes = volumes du découpage
-  (pièce + supports + tour de purge, voies ACE comprises)
-  × densités **composées** des filaments (config complète,
-  une densité par filament) ; si ça ne donne pas de grammes
-  (densité absente), secours = poids filament écrit par le
-  slicer dans le G-code découpé. Toujours rien d'inventé :
-  inconnu = « -- € ». Ligne « **Coût total : Y €** » seule
-  dans Model Information comme en rev43, tarifs ailleurs
-  (fenêtre Tarifs bobine) inchangés, électricité non
-  comprise, attribution/options/lancement inchangés.
-- **Tests** : `test_multiace_nozzles.cpp` étendu rev45
-  (sérialisation stricte, projet > config > profil, retour
-  0,4 après découpage simulé, redémarrage, uniforme 0,6,
-  une tête changée + expansion ACE) +
-  `test_multiace_cost.cpp` étendu rev45 (grammes volumes ×
-  densités voies ACE comprises, densité absente = inconnu,
-  poids G-code total/par filament, mm/cm3 ignorés) +
-  intégrations rev45 (stores lus/écrits partout, densités
-  composées, couleurs ACE gardées) + mise à jour rev45.
-  Suite hors ligne : 16 C++ verts, 9 Python verts,
-  `git apply --check` OK sur source propre v2.4.3.
-- **À prouver en vrai, après feu vert de compilation** :
-  Buses T3 = 0,6, découper, revenir dans Buses et Préparer
-  = T3 toujours 0,6, autres têtes inchangées, couleurs ACE
-  sous leurs têtes ; fermer/rouvrir le slicer et nouveau
-  projet = tailles toujours là ; sauvegarder/rouvrir le
-  projet = tailles du projet ; retour 4×0,4 = comme avant ;
-  découper puis Imprimer = « Coût total : Y € » avec un vrai
-  montant (plus « -- € »), tarifs réglés ailleurs.
-  Tant que ce test n'est pas fait : préparé et testé hors
-  ligne, pas « réglé ».
+- **Crédits AGPL** : fonction copiée/adaptée de FOrcaSlicer
+  (jiyang1018/FOrcaSlicer, AGPL-3.0 : taille par tête, onglets
+  par buse, choix mémorisé) et Snorca MultiAce
+  (Mnemonic3D/Snorca-MultiAce, AGPL-3.0 : correspondance
+  filament → buse, grille par buse, construit sur
+  FOrcaSlicer). Crédits dans NOTICE-MULTIACE.md et
+  `MultiAceNozzles.hpp` ; code AGPL-3.0, source dans le zip.
+  Aucun patch SSH Companion Snorca, aucun réglage
+  imprimante/multiACE/firmware touché.
+- **Couleurs ACE gardées** : synchro, palette, attribution et
+  impression directe rev37 inchangées ; la tête de chaque voie
+  ACE est enregistrée à MultiACE Sync, chaque filament est
+  découpé à la taille de sa tête et affiché sous elle dans
+  Buses (pastille vraie couleur + numéro). Projet synchronisé
+  avant rev40 et tailles mixtes : relancer MultiACE Sync, le
+  slicer le dit, aucune taille devinée.
+- **Taille seulement** : 0.2 / 0.4 / 0.6 / 0.8 par tête avant
+  découpage (Préparer T1-T4 ou onglet Buses, même donnée),
+  mémorisée dans le projet (3MF) et l'application (redémarrage,
+  nouveau projet, rechargement de profil). Imprimante
+  rapportant des tailles mixtes : appliquées tête par tête.
+  Uniforme = comportement rev37 inchangé.
+- **Limites** : une seule hauteur de couche (≤ plus petite
+  buse utilisée), tour de purge mixte expérimentale, couleur
+  découpée pour une tête à imprimer par une bobine de cette
+  tête. Ni largeur/vitesse par buse ni paroi
+  extérieure/intérieure séparées.
+- **Tests hors ligne** : `test_multiace_nozzles.cpp`,
+  `test_nozzles_integration.py` (crédits FOrca/Snorca, aucun
+  coût/Appareil rev41-45, couleurs ACE, persistance),
+  `test_no_makerworld.py`, `test_multiace_update.cpp` rev46,
+  suite complète du paquet. À prouver en vrai après feu vert
+  de compilation : Buses T1 0,4 / T3 0,6, découpage 2 couleurs
+  ACE, tailles gardées après découpage/redémarrage, pièce ACE
+  surveillée, retour 4×0,4. Pas « réglé » avant ce test.

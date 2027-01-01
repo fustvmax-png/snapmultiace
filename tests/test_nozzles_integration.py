@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rev40+rev44+rev45: mixed nozzle sizes T1..T4, Buses tab, size only,
+"""Rev46 (base rev37 Release, separate): rev40+rev44+rev45 nozzle logic regrouped, mixed nozzle sizes T1..T4, Buses tab, size only,
 persisted per head (back to 0.4 after slicing fixed), ACE colours kept.
 
 Static integration checks only (nothing compiles or publishes
@@ -29,8 +29,8 @@ def check(cond, msg):
         sys.exit(1)
 
 
-# --- Identity: rev45 persisted sizes on base rev44 ---
-check("kCurrentRev = 45" in update, "kCurrentRev 45")
+# --- Identity: rev46 separate, base rev37 Release ---
+check("kCurrentRev = 46" in update, "kCurrentRev 46")
 
 # --- Pure logic present, size only ---
 for needle in ["kNozzleSizes", "set_head_nozzle_size",
@@ -120,8 +120,21 @@ for needle in ["persisted_nozzle_sizes", "serialize_nozzle_sizes",
                "parse_nozzle_sizes", "resolve_nozzle_sizes",
                "NozzleSizeSource"]:
     check(needle in nozzles, f"persistence logic missing: {needle}")
-check("rev45" in nozzles.lower() and "FOrcaSlicer" in nozzles,
-      "rev45 FOrca credit in nozzle header")
+check("rev46" in nozzles.lower() and "FOrcaSlicer" in nozzles
+      and "Snorca" in nozzles and "Mnemonic3D" in nozzles
+      and "AGPL-3.0" in nozzles,
+      "rev46 FOrca + Snorca AGPL credits in nozzle header")
+notice = (ROOT / "NOTICE-MULTIACE.md").read_text()
+check("jiyang1018/FOrcaSlicer" in notice
+      and "Mnemonic3D/Snorca-MultiAce" in notice
+      and notice.count("AGPL-3.0") >= 3,
+      "FOrca + Snorca AGPL credits in NOTICE")
+# Separate version: rev41-45 cost/device/animation NOT included.
+check(not (ROOT / "overlay/src/libslic3r/MultiAceCost.hpp").exists(),
+      "no cost header in rev46 (base rev37 + buses only)")
+for needle in ["MultiAceCost", "multiace_prompt_tariffs",
+               "Coût total", "multiace_live_original"]:
+    check(needle not in patch, f"rev41-45 leftover in patch: {needle}")
 # Project store defined once, written by every change path
 # (Buses, Prepare, printer sync) and read on every read path
 # (Buses refresh, Prepare tabs, composed print config).

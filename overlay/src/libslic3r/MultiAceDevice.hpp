@@ -12,7 +12,6 @@
 #include "MultiAceState.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cctype>
 #include <cmath>
 #include <initializer_list>
@@ -141,14 +140,7 @@ inline CompactPlan print_compact_plan(int avail_w, int avail_h, int colors) {
         for (int columns : {4, 3, 2, 1}) {
             if (columns > colors) continue;
             const int rows = detail::ceil_div(colors, columns);
-            // Rev42: tariffs moved elsewhere (MultiACE tab
-            // bar + Help menu), so the Model card is back to
-            // thumbnail + infos only, cost on the existing
-            // matiere line (no extra line, no extra row):
-            // infos (name + time + matiere/cout) 96, and
-            // 8 colors fit the 886x461 laptop, 16 colors the
-            // 1069x558 one, no scroll, as in rev40.
-            const int model_h = 26 + std::max(t.thumb, 96) + 12;
+            const int model_h = 26 + t.thumb + 12;
             // Printer card + options card (no note line in rev9:
             // the direct/Preflight wording lives on the buttons).
             // Rev12: Select Printer also carries the connection
@@ -197,7 +189,6 @@ struct DeviceView {
     std::vector<int> loaded_lanes; // lane indices loaded on a head
     int active_lane = -1;          // lane actually printing, -1 unknown
     bool printing = false;
-    bool paused = false; // rev43: attached head frozen, Android pause
     bool swap_in_progress = false;
     std::vector<bool> dryer_active; // per ACE unit index 0..3
     // Rev10 (Fabrice 2026-12-30, "comme application"): Android
@@ -246,191 +237,6 @@ inline const char* dryer_button_label(bool known, bool active) {
     return known && active ? "Arrêter" : "Sécher";
 }
 
-// Rev42 (Fabrice: "Appareil ACE comme Android memes images"):
-// exact Android MultiAceProLiveView sprite crops in
-// multiace_live_original.jpg (945x1215, the same file the
-// Android app ships, bundled as-is), head/white geometry in
-// the 725x594 printer space, and the Android origin panel
-// geometry (MultiAceProLayoutLogic.originPanelPlacement +
-// originSpoolGeometry, extraVirtual = 0 on the desktop).
-// The GUI must use these, not approximations.
-inline constexpr int kHeadSpriteRect[4][4] = {
-    {232, 788, 338, 928}, {330, 788, 436, 928},
-    {408, 788, 518, 928}, {520, 788, 626, 928}};
-inline constexpr int kWhiteSpriteRect[4] = {408, 852, 518, 1018};
-inline constexpr double kWhiteRect[4] = {316, 95, 408, 233};
-inline constexpr double kWhiteHomeX = 375.0 - (408.0 - 316.0) / 2.0;
-inline constexpr double kHeadTopY = 16.0;
-inline constexpr double kHeadCenters[4] = {251, 316, 381, 452};
-
-// Origin panel {x, y, width, height} in the 945 virtual
-// space, or nullopt when Android shows none (0 or 4 ACE).
-inline std::optional<std::array<double, 4>> origin_panel_placement(
-    int ace_count) {
-    switch (ace_count) {
-    case 1: return std::array<double, 4>{42, 62, 408, 378};
-    case 2: return std::array<double, 4>{42, 62, 180, 378};
-    case 3: return std::array<double, 4>{42, 54, 180, 537};
-    default: return std::nullopt;
-    }
-}
-
-struct OriginSpoolGeometry {
-    double cx, cy, w, h, label_cx, label_cy;
-};
-
-// One origin spool, Android originSpoolGeometry exactly:
-// 1 ACE = vertical spools side by side in the wide panel,
-// 2 ACE = narrower, 3 ACE = one big vertical spool.
-inline std::optional<OriginSpoolGeometry> origin_spool_geometry(
-    int ace_count, int index, int count) {
-    const auto panel = origin_panel_placement(ace_count);
-    if (!panel || index < 0 || count < 1 || index >= count)
-        return std::nullopt;
-    const double px = (*panel)[0], py = (*panel)[1];
-    const double pw = (*panel)[2];
-    if (ace_count == 1) {
-        const double cell_w = pw / count;
-        const double cx = px + cell_w * (index + 0.5);
-        return OriginSpoolGeometry{cx, py + 188,
-                                   std::min(104.0, cell_w - 24),
-                                   216, cx, py + 332};
-    }
-    if (ace_count == 2) {
-        const double cell_w = pw / count;
-        const double cx = px + cell_w * (index + 0.5);
-        return OriginSpoolGeometry{cx, py + 188,
-                                   std::min(76.0, cell_w - 14),
-                                   216, cx, py + 332};
-    }
-    const double cx = px + pw / 2;
-    return OriginSpoolGeometry{cx, py + 262, 104, 360, cx,
-                               py + 486};
-}
-
-// Rev43 (Fabrice: "animation Android exacte Appareil bobine
-// bon sens tetes bougent imprimante dessous meme page"):
-// the exact U1 Home Android choreography
-// (MultiAceProLiveView.headPositions / drawSpool /
-// drawOriginSpoolVertical, NormalHeadsLiveView same), as pure
-// functions of time so the GUI only draws. The current Device
-// page is kept as-is (stock page beside, ACE above, printer
-// below on the same panel); only the motion becomes Android's:
-// the white shuttle slides to the active head (1.45 s,
-// smoothstep, 4-unit lift), takes it (active head hidden
-// behind the white), comes back to centre (1.2 s), then
-// oscillates left/right with pauses at the ends
-// (amp * sign(sin) * |sin|^0.72) while the one spool really
-// feeding turns in the Android direction: stripes travel
-// left-to-right (+x, offset grows with t) and the ACE hub
-// spokes rotate clockwise on screen (angle grows, y down).
-// Paused = attached at centre, immobile, nothing turns
-// (Android pause). Idle/unknown head = white at home, head 3
-// hidden behind it, nothing moves.
-inline constexpr int kAnimFrameMs = 16; // Android FRAME_MS
-inline constexpr double kAttachSeconds = 1.45;
-inline constexpr double kReturnSeconds = 1.2;
-
-struct HeadAnimPositions {
-    double black_x = 0, black_y = 0;   // taken head (hidden)
-    double white_x = kWhiteHomeX;      // white shuttle
-    double white_y = kWhiteRect[1];
-    bool attached = false;             // white has taken the head
-};
-
-inline HeadAnimPositions head_anim_positions(int head,
-                                             double elapsed_s,
-                                             bool swap,
-                                             bool command_busy,
-                                             bool paused) {
-    HeadAnimPositions pos;
-    if (head < 0 || head > 3)
-        return pos; // white at home, nothing attached
-    const double black_home_x = kHeadCenters[head] - 30.0;
-    const double white_pick_x =
-        kHeadCenters[head] - (kWhiteRect[2] - kWhiteRect[0]) / 2.0;
-    const double white_centre_x = kWhiteHomeX;
-    const double black_centre_x = white_centre_x + 19.0;
-    if (paused) {
-        pos.black_x = black_centre_x;
-        pos.black_y = kHeadTopY;
-        pos.white_x = white_centre_x;
-        pos.white_y = kWhiteRect[1];
-        pos.attached = true;
-        return pos;
-    }
-    const double elapsed = std::max(0.0, elapsed_s);
-    const double p = std::min(1.0, elapsed / kAttachSeconds);
-    const double e = p * p * (3.0 - 2.0 * p); // smoothstep
-    if (p < 1.0) {
-        pos.black_x = black_home_x;
-        pos.black_y = kHeadTopY;
-        pos.white_x = kWhiteHomeX + (white_pick_x - kWhiteHomeX) * e;
-        pos.white_y = kWhiteRect[1] -
-                      4.0 * std::sin(3.141592653589793 * p);
-        return pos; // not attached yet
-    }
-    pos.attached = true;
-    const double q =
-        std::min(1.0, (elapsed - kAttachSeconds) / kReturnSeconds);
-    const double qe = q * q * (3.0 - 2.0 * q);
-    pos.black_x = black_home_x + (black_centre_x - black_home_x) * qe;
-    pos.black_y = kHeadTopY;
-    pos.white_x = white_pick_x + (white_centre_x - white_pick_x) * qe;
-    pos.white_y = kWhiteRect[1];
-    if (q >= 1.0) {
-        const double move_t = elapsed - kAttachSeconds - kReturnSeconds;
-        double amp, speed, lift;
-        if (swap) {
-            amp = 54; speed = 2.55; lift = 4;
-        } else if (command_busy) {
-            amp = 48; speed = 2.3; lift = 3;
-        } else {
-            amp = 52; speed = 2.75; lift = 2.5;
-        }
-        // Wide slide with pauses at the ends, as the Android video.
-        const double wave = std::sin(move_t * speed);
-        const double dx = amp * (wave > 0 ? 1.0 : wave < 0 ? -1.0 : 0.0) *
-                          std::pow(std::abs(wave), 0.72);
-        const double dy = lift * std::sin(move_t * speed * 2.0);
-        pos.black_x += dx;
-        pos.black_y += dy;
-        pos.white_x += dx;
-        pos.white_y += dy;
-    }
-    return pos;
-}
-
-// Android drawSpool (ACE spool really feeding): stripe offset
-// grows with t, stripes travel left-to-right in the spool
-// window; swap turns faster. Hub spokes: angle grows with t,
-// clockwise on screen (y down), 4 spokes a quarter turn apart.
-inline double ace_spool_stripe_offset(double t_s, bool swap) {
-    const double speed = swap ? 2.4 : 1.5;
-    return std::fmod(std::max(0.0, t_s) * speed * 26.0, 16.0);
-}
-inline double ace_spool_hub_angle(double t_s, bool swap, int spoke) {
-    const double speed = swap ? 2.4 : 1.5;
-    return std::max(0.0, t_s) * speed * 3.4 +
-           spoke * 3.141592653589793 / 2.0;
-}
-// Android origin/Normal spool stripes: offset grows with t
-// (left-to-right), period 11 vertical / 13 horizontal.
-inline double origin_spool_stripe_offset(double t_s, bool vertical) {
-    return std::fmod(std::max(0.0, t_s) * 46.0, vertical ? 11.0 : 13.0);
-}
-// Android filament dots: 7 dots travelling spool -> head.
-inline double filament_dot_fraction(double t_s, int dot) {
-    return std::fmod(std::max(0.0, t_s) * 0.30 + dot / 7.0, 1.0);
-}
-// Android active frame pulse: ACE 0.04, origin/Normal 0.012.
-inline double ace_frame_pulse(double t_s) {
-    return 1.0 + 0.04 * std::sin(std::max(0.0, t_s) * 7.0);
-}
-inline double origin_frame_pulse(double t_s) {
-    return 1.0 + 0.012 * std::sin(std::max(0.0, t_s) * 7.0);
-}
-
 inline DeviceView parse_device_view(const Json& state,
                                     const std::string& printer_id = "U1") {
     using namespace detail;
@@ -447,7 +253,6 @@ inline DeviceView parse_device_view(const Json& state,
         lower(as_str(state.value("printer_state",
                                  state.value("print_state", Json()))));
     view.printing = pstate == "printing" || pstate == "paused";
-    view.paused = pstate == "paused";
     view.swap_in_progress = truthy(state.value("swap_in_progress", Json()));
 
     // Dryer state per unit, Android AceStateParser contract:

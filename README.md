@@ -35,94 +35,26 @@ séparée, **artefact seulement, aucune Release, rien publié**.
   Comptes : Normal 4 ; Multi 1/2/3/4 ACE = 4/8/12/16 ;
   Head 1/2/3/4 ACE = 7/10/13/16 feeders inclus ; tête sur ACE
   déconnecté = aucune voie ; voie vide sans couleur inventée.
-- Rev45 (**préparée, rien compilé, rien publié**) : base rev44
-  complète, **taille des buses persistante par tête + coût
-  total affiché**. La taille choisie par tête T1-T4 (onglet
-  Buses ou Préparer) est maintenant **mémorisée** comme chez
-  FOrcaSlicer (AGPL-3.0, idée adaptée sans copier son code) :
-  dans le projet (sauvegardée dans le 3MF) et dans la config
-  de l'application. Elle **reste après le découpage**, après
-  un rechargement de profil, au redémarrage et sur un nouveau
-  projet — fini le retour à 0,4 (avant, seul le profil
-  imprimante modifié non sauvegardé la portait). Uniforme
-  mémorisée comprise (4×0,6 reste 4×0,6). Couleurs ACE
-  inchangées : chaque bobine ACE reste découpée à la taille
-  de sa tête et affichée sous elle dans Buses. **Coût
-  total** : les grammes viennent maintenant des densités
-  composées des filaments (avant lus là où ils n'existent
-  pas, grammes toujours 0, « Coût total : -- € »), secours
-  poids du G-code découpé ; tarifs ailleurs inchangés.
-  Détail dans README-MULTIACE.md.
-- Rev44 (**préparée, rien compilé, rien publié**) : base rev43
-  complète, **onglet Buses comme FOrca, taille par tête,
-  affectation couleurs visible**. Nouvel onglet **Buses** en
-  haut, à côté de MultiACE (idée des onglets par buse de
-  FOrcaSlicer, AGPL-3.0, adaptée sans copier son code) :
-  4 cartes **T1 T2 T3 T4**, chacune avec sa taille
-  (0.2 / 0.4 / 0.6 / 0.8 mm) modifiable avant de découper et,
-  dessous, les **couleurs affectées à cette tête** en
-  pastilles vraie couleur + numéro de filament (bobines ACE
-  comprises, selon la tête enregistrée à la synchro
-  MultiACE). Filament sans tête connue = affiché tel quel
-  avec « relance MultiACE Sync », jamais deviné. Même donnée
-  que les onglets T1-T4 de Préparer (rev40) : changer une
-  taille dans Buses met Préparer à jour, et l'onglet se
-  reconstruit à chaque ouverture. **Taille seulement** :
-  ni largeur/vitesse par buse ni paroi extérieure/intérieure
-  séparées comme FOrca, aucun autre réglage touché, une seule
-  hauteur de couche. Détail dans README-MULTIACE.md.
-- Rev43 (**préparée, rien compilé, rien publié**) : base rev42
-  complète, **coût total seulement + animation Android exacte
-  dans Appareil, page actuelle gardée**. La page Imprimer
-  affiche seulement « **Coût total : Y €** » (ou « Coût total :
-  -- € » si grammes inconnus), plus les grammes sur cette
-  ligne ; les tarifs restent ailleurs (fenêtre **Tarifs
-  bobine**, onglet MultiACE et menu Aide, mêmes valeurs
-  mémorisées). Onglet Appareil, même page qu'en rev42 (page
-  d'origine à côté, ACE en haut, imprimante dessous) : seule
-  l'animation devient celle d'U1 Home Android — image toutes
-  les 16 ms, la navette blanche glisse vers la tête active
-  (1,45 s), la prend (tête cachée derrière la blanche),
-  revient au centre (1,2 s) puis oscille gauche/droite avec
-  pauses aux extrémités, étiquette « T<n> matière » sur la
-  blanche, tube qui suit la blanche ; seule la bobine qui
-  imprime vraiment tourne, dans le bon sens Android (stries
-  de gauche à droite, moyeu ACE dans le sens des aiguilles
-  d'une montre), bobines Origine/Normal comprises ; pause =
-  blanche attachée au centre, immobile, rien ne tourne.
-  Détail dans README-MULTIACE.md.
-- Rev42 (**préparée, rien compilé, rien publié**) : base rev41
-  complète, **tarifs bobine ailleurs + Appareil ACE comme
-  Android mêmes images**. La page Imprimer garde seulement la
-  ligne « Matière estimée : X g · Coût : Y € » ; Prix bobine /
-  Poids bobine se règlent dans la fenêtre **Tarifs bobine**
-  (bouton de l'onglet MultiACE et menu **Aide → Tarifs bobine
-  (coût d'impression)…**), mêmes valeurs mémorisées qu'en
-  rev41, « € par kg » affiché, Annuler sans effet. Onglet
-  Appareil : mêmes images qu'U1 Home Android (photo ACE,
-  U1 blanche, et `multiace_live_original.jpg` exact pour les
-  têtes garées et la navette blanche découpées comme sur le
-  téléphone, étiquette « U1 » au repos / « T<n> matière » en
-  impression), panneau **ORIGINE** Head comme Android
-  (bobines verticales vraies couleurs, pastilles T/matière,
-  « EN ACTION » seulement si impression réelle), Normal
-  inchangé, page d'origine et séchage inchangés. Détail dans
-  README-MULTIACE.md.
-- Rev41 (**préparée, rien compilé, rien publié**) : base rev40
-  complète (buses T1-T4 comprises), **coût d'impression sur la
-  page Imprimer**. Dans la carte Model Information, la ligne
-  matière devient « Matière estimée : X g · Coût : Y € », avec
-  juste en dessous **Prix bobine** (€) et **Poids bobine** (g,
-  bobine pleine, exemple 1000 pour 1 kg), mémorisés d'une fois
-  sur l'autre (défaut 20 € / 1000 g). Coût = grammes découpés
-  (pièce + supports + tour de purge, estimation du découpage)
-  × prix ÷ poids, recalculé en direct quand on change un des
-  deux nombres ; grammes inconnus = « -- € », rien d'inventé.
-  Un seul prix/poids pour toutes les bobines, électricité non
-  comprise. Affichage et réglage local seulement : attribution
-  des bobines, options et lancement direct inchangés, aucun
-  réglage imprimante/multiACE touché. Détail dans
-  README-MULTIACE.md.
+- Rev46 (**version à part, préparée, rien compilé, rien
+  publié**) : base **Release rev37 complète** (v1.2.0-rev37,
+  Latest inchangée) + **multi-diamètre seulement**, regroupé
+  depuis rev40 (taille par tête T1-T4 avant découpage),
+  rev44 (onglet **Buses**, couleurs affectées par tête) et
+  rev45 (tailles mémorisées projet 3MF + application, fini le
+  retour à 0,4 après découpage). Fonction copiée/adaptée de
+  **FOrcaSlicer** (jiyang1018, AGPL-3.0) et **Snorca
+  MultiAce** (Mnemonic3D, AGPL-3.0), crédits dans
+  NOTICE-MULTIACE.md et l'en-tête buses ; aucun patch SSH
+  Companion. **Couleurs ACE inchangées** : chaque bobine ACE
+  est découpée à la taille de sa tête (tête de voie
+  enregistrée à MultiACE Sync) et affichée sous elle dans
+  Buses, pastilles vraie couleur. Taille seulement : ni
+  largeur/vitesse par buse ni paroi extérieure/intérieure,
+  une seule hauteur de couche (≤ plus petite buse utilisée),
+  tour de purge mixte expérimentale. **Sans** les rev41-45
+  coût/Appareil/animation. Zip de test seulement, compilation
+  et publication après feu vert de Fabrice, test avant.
+  Détail dans README-MULTIACE.md (section Rev46).
 - Rev40 (**préparée, rien compilé, rien publié**) : base rev37
   complète, **plusieurs tailles de buses dans le même projet,
   simple, taille seulement**. Onglets buses renommés **T1 T2 T3
