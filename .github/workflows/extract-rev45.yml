@@ -1,6 +1,9 @@
 name: Extract rev45 zip
 on:
   workflow_dispatch:
+  push:
+    branches: [test-snapmaker-durable-etape3-20261229]
+    paths: [.github/workflows/extract-rev45.yml]
 permissions:
   contents: write
 jobs:
